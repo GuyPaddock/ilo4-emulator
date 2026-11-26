@@ -339,9 +339,10 @@ bool bounded_hold_owner_configure(struct fan_worker_frame *owner, uint32_t durat
 }
 
 /* The sole owner applies configuration between complete grouped passes. */
-bool bounded_hold_owner_enabled(const struct fan_worker_frame *owner)
+uint32_t bounded_hold_owner_duration_ms(const struct fan_worker_frame *owner)
 {
-    return owner->bank.duration_ms != 0 && owner->bank.duration_ms <= 5000;
+    uint32_t duration = owner->bank.duration_ms;
+    return duration <= 5000 ? duration : 0;
 }
 
 bool bounded_hold_owner_begin(struct fan_worker_frame *owner, unsigned fan)

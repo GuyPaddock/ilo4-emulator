@@ -425,6 +425,20 @@ def check_issue_completion(program: ArmProgram) -> None:
     policy.complete_issue(0, REGISTER, 86)
     assert stage(3000, 79, prior=86) == 79
 
+    policy.initialize()
+    assert policy.applied_duration_ms() == 0
+    assert policy.configure(750) and policy.applied_duration_ms() == 750
+    assert stage(0, 93) == 93
+    policy.complete_issue(0, REGISTER, 93)
+    assert stage(1000, 86) == 93
+    policy.complete_issue(0, REGISTER, 93)
+    assert not policy.configure(5001) and policy.applied_duration_ms() == 750
+    assert stage(1749, 86) == 93
+    policy.complete_issue(0, REGISTER, 93)
+    assert stage(1750, 86) == 86
+    policy.complete_issue(0, REGISTER, 86)
+    assert policy.configure(0) and policy.applied_duration_ms() == 0
+
 
 if __name__ == "__main__":
     reference = Path(sys.argv[1]).read_bytes()

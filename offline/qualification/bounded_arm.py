@@ -297,11 +297,15 @@ class BoundedHold:
         """
         return bool(self._call("begin", self.bank, fan, self.scratch))
 
-    def is_enabled(self) -> bool:
-        """Read the owner's bounded duration before entering the grouped output path."""
+    def applied_duration_ms(self) -> int:
+        """Read the worker's effective hold duration at a grouped-pass boundary."""
         if self.owner is None:
-            raise ValueError("grouped enable check requires a worker frame")
-        return bool(self._call("owner_enabled", self.owner))
+            raise ValueError("duration readback requires a worker frame")
+        return self._call("owner_duration_ms", self.owner)
+
+    def is_enabled(self) -> bool:
+        """Check whether the next group should run the hold policy."""
+        return self.applied_duration_ms() != 0
 
     def begin_sampled(self, fan: int) -> bool:
         """Begin one channel and discard every sample from its previous activation."""

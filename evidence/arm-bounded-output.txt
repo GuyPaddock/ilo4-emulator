@@ -1,4 +1,4 @@
-standalone ARM policy: 2728 text bytes, 104 state bytes, 16 pass-local bytes
+standalone ARM policy: 2720 text bytes, 104 state bytes, 16 pass-local bytes
 cuda/load shared edge times, silent pass at mid-dip: 7 -> 5 per fan
 cuda/load shared edge times, silent pass at expiry: 7 -> 7 per fan
 qwen/inference shared edge times, silent pass at mid-dip: 3 -> 1 per fan
