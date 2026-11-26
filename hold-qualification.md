@@ -1,5 +1,18 @@
 # Five-second hold qualification result
 
+**Current decision.** The bounded hold for fans 4–6 is qualified for offline replay. Native integration and deployment on HoloShed remain blocked. The current design preserves the stock command cache and substitutes the duty at register issue. The emulator delivers the branch observations and invokes the compiled owner. An integrated iLO worker would have to perform both operations itself. [Implementation and integration status](PROGRESS.md) · [Worker fixture](offline/qualification/worker_stack.py)
+
+| Release question | Evidence and disposition |
+|---|---|
+| Does the hold reduce short dips? | On the two modeled passive schedules, each rear fan went from nine transitions to three. Mean duty rose by 0.331 percentage points. Native pass timing and audible benefit need physical measurement. [Replay results](evidence/arm-bounded-output.txt) · [Listening protocol](low-load-acoustic-trial.md) |
+| What happens if a ceiling changes during a pass? | In the paired schedule the service acknowledged a ceiling of 90 before dispatch. Stock issued 86. The candidate issued 93 once, then 86 on the following pass. A late channel-record read introduces a demonstrated invalid-memory risk when the record is retired. Retain the sampled implementation for replay and carry the ceiling discrepancy into any target integration review. [Differential traces](evidence/arm-bounded-worker.txt) |
+| Can an administrator enable the candidate on the target? | The compiled owner supports bounded configuration and readback. Delivery from an authenticated management request to that owner and execution of the hold inside the native worker remain unqualified. The public Gen9 SDK review found no documented in-process extension point. [Integration assessment](PROGRESS.md#remaining-integration-work) |
+| Can the only server be restored if the application hangs on startup? | The stock package has a verified local baseline. The installed application lacks a byte-verified baseline and the valid-image hang has no qualified authentication-preserving recovery route. [Reference integrity](boot-flash-recovery-integrity.md) · [Recovery decision](holoshed-recovery-decision-tree.md#final-offline-qualification-for-a-valid-image-startup-hang) |
+
+A target development interface that preserves firmware authentication, or a vendor-built test application containing the integration, would allow the native engineering track to advance. An equivalent spare and synchronized acoustic data would address the separate hardware questions. Further runs of the same emulator cannot establish those properties.
+
+## Earlier cache-writing experiment
+
 **Stop before editing the thermal binary.** A host-compiled policy and the stock ARM output tail agree on where ordinary requested history and commanded duty can diverge. A late skip or access error can leave the held value in the command cache without a corresponding register write. The target build's cache readers, reissue behavior, synchronization and complete emergency precedence are still open.
 
 The subsequent [integration qualification](firmware-integration.md) traces two worker contexts and the cache-to-telemetry path. Its ARM tests cover retries, overlapping faults, reload and a failure that clears between passes. That last case leaves a stale pending decrease at the proposed output boundary.
