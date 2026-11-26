@@ -1,0 +1,6 @@
+fan sleep field=1 requested timer=(1, 0)
+fan sleep field=2 requested timer=(2, 0)
+receive timer=(1, 0) result=209 message=None worker_state=4 next=enter scan
+receive timer=(1, 0) result=0 message=0 worker_state=4 next=renew receive
+receive timer=(1, 0) result=0 message=2 worker_state=5 next=renew receive
+receive timer=(1, 0) result=209 message=None worker_state=5 next=enter scan

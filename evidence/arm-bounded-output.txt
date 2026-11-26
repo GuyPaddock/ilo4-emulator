@@ -1,0 +1,65 @@
+standalone ARM policy: 2728 text bytes, 104 state bytes, 16 pass-local bytes
+cuda/load shared edge times, silent pass at mid-dip: 7 -> 5 per fan
+cuda/load shared edge times, silent pass at expiry: 7 -> 7 per fan
+qwen/inference shared edge times, silent pass at mid-dip: 3 -> 1 per fan
+qwen/inference shared edge times, silent pass at expiry: 3 -> 3 per fan
+partial rebound 85 to 86 with 93 held: issued 93 before expiry, 86 at and after expiry
+duration rejection, default-off, disable/re-enable, channel isolation and clock bounds passed
+393 descriptor and register mismatches issued native demand and discarded pending holds
+clock carry issued native after four reads; exceptional, front and disabled routes read no clock
+policy instructions disabled: begin=17, select and finish=0
+policy instructions seed: begin=23, select and finish=83
+policy instructions first down: begin=23, select and finish=114
+policy instructions pending: begin=23, select and finish=115
+policy instructions expiry: begin=23, select and finish=115
+policy instructions rise: begin=23, select and finish=99
+policy instructions fault: begin=23, select and finish=0
+policy instructions recovery: begin=23, select and finish=83
+sampled instructions seed: begin=25, capture=195, select and finish=92, total=312
+sampled instructions hold: begin=25, capture=195, select and finish=124, total=344
+sampled instructions rise: begin=25, capture=195, select and finish=109, total=329
+sampled instructions expiry start: begin=25, capture=195, select and finish=124, total=344
+sampled instructions expiry: begin=25, capture=195, select and finish=125, total=345
+fan 3 enabled=None: 39 native output passes matched expectations
+fan 3 enabled=None: PCI 3/6 winners, register, notification and pass maximum matched
+fan 3 enabled=False: 39 native output passes matched expectations
+fan 3 enabled=False: PCI 3/6 winners, register, notification and pass maximum matched
+fan 3 enabled=True: 39 native output passes matched expectations
+fan 3 enabled=True: PCI 3/6 winners, register, notification and pass maximum matched
+fan 4 enabled=None: 39 native output passes matched expectations
+fan 4 enabled=None: PCI 3/6 winners, register, notification and pass maximum matched
+fan 4 enabled=False: 39 native output passes matched expectations
+fan 4 enabled=False: PCI 3/6 winners, register, notification and pass maximum matched
+fan 4 enabled=True: 39 native output passes matched expectations
+fan 4 enabled=True: PCI 3/6 winners, register, notification and pass maximum matched
+fan 5 enabled=None: 39 native output passes matched expectations
+fan 5 enabled=None: PCI 3/6 winners, register, notification and pass maximum matched
+fan 5 enabled=False: 39 native output passes matched expectations
+fan 5 enabled=False: PCI 3/6 winners, register, notification and pass maximum matched
+fan 5 enabled=True: 39 native output passes matched expectations
+fan 5 enabled=True: PCI 3/6 winners, register, notification and pass maximum matched
+fan 6 enabled=None: 39 native output passes matched expectations
+fan 6 enabled=None: PCI 3/6 winners, register, notification and pass maximum matched
+fan 6 enabled=False: 39 native output passes matched expectations
+fan 6 enabled=False: PCI 3/6 winners, register, notification and pass maximum matched
+fan 6 enabled=True: 39 native output passes matched expectations
+fan 6 enabled=True: PCI 3/6 winners, register, notification and pass maximum matched
+passive fan 4 grid 2.71s: 9 -> 3 transitions; mean extra 0.331 pp; falls on rise 0
+passive fan 4 grid 5.42s: 9 -> 3 transitions; mean extra 0.331 pp; falls on rise 0
+passive fan 5 grid 2.71s: 9 -> 3 transitions; mean extra 0.331 pp; falls on rise 0
+passive fan 5 grid 5.42s: 9 -> 3 transitions; mean extra 0.331 pp; falls on rise 0
+passive fan 6 grid 2.71s: 9 -> 3 transitions; mean extra 0.331 pp; falls on rise 0
+passive fan 6 grid 5.42s: 9 -> 3 transitions; mean extra 0.331 pp; falls on rise 0
+cuda/load fan 4 grid 2.71s: 7 -> 5 transitions; mean extra 0.097 pp; falls on rise 0
+cuda/load fan 4 grid 5.36s: 7 -> 5 transitions; mean extra 0.096 pp; falls on rise 0
+cuda/load fan 5 grid 2.71s: 7 -> 5 transitions; mean extra 0.097 pp; falls on rise 0
+cuda/load fan 5 grid 5.36s: 7 -> 5 transitions; mean extra 0.096 pp; falls on rise 0
+cuda/load fan 6 grid 2.71s: 7 -> 5 transitions; mean extra 0.097 pp; falls on rise 0
+cuda/load fan 6 grid 5.36s: 7 -> 5 transitions; mean extra 0.096 pp; falls on rise 0
+qwen/inference fan 4 grid 5.36s: 3 -> 1 transitions; mean extra 0.049 pp; falls on rise 0
+qwen/inference fan 4 grid 5.42s: 3 -> 1 transitions; mean extra 0.050 pp; falls on rise 0
+qwen/inference fan 5 grid 5.36s: 3 -> 1 transitions; mean extra 0.049 pp; falls on rise 0
+qwen/inference fan 5 grid 5.42s: 3 -> 1 transitions; mean extra 0.050 pp; falls on rise 0
+qwen/inference fan 6 grid 5.36s: 3 -> 1 transitions; mean extra 0.049 pp; falls on rise 0
+qwen/inference fan 6 grid 5.42s: 3 -> 1 transitions; mean extra 0.050 pp; falls on rise 0
+direct ARM sampled decision matched every ordinary replay issue on all 18 channel grids

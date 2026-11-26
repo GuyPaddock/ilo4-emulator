@@ -1,0 +1,117 @@
+{
+  "package_sha256": "164f8402806602642e88db55969653ae047cb3a59b4c44291d95b3429006c5c1",
+  "image_sha256": "17d8fd850806f8bd6bc288920e3e9d5e88ae3df9dde88bb0cc3e1dccee59fbb9",
+  "complete_boot_block_sha256": "0a76545cee5107474c58c0da6b5c03d23549aabb4a276da66b9ef9b2b4cc09a9",
+  "image_regions": [
+    {
+      "name": "signed wrapper, certificates, HPIMAGE and target",
+      "start": "0x0",
+      "end_exclusive": "0x1b1c",
+      "bytes": 6940,
+      "sha256": "3e9acbb0958622bdbcc798af503af7267491f95cd1614c267a8ba182e35d29ef"
+    },
+    {
+      "name": "outer boot header",
+      "start": "0x1b1c",
+      "end_exclusive": "0x1f5c",
+      "bytes": 1088,
+      "sha256": "863b493a0ac6151c05960c8abd66133c52b4f7fc30d44592218404f0f77265da"
+    },
+    {
+      "name": "application header and length",
+      "start": "0x1f5c",
+      "end_exclusive": "0x23a0",
+      "bytes": 1092,
+      "sha256": "fdb82dfaa100d1b04ea0cbaee74c2b61153c2bd31429849d991bb5db0d494f2d"
+    },
+    {
+      "name": "application compressed payload",
+      "start": "0x23a0",
+      "end_exclusive": "0xd24cc8",
+      "bytes": 13773096,
+      "sha256": "5a20111da23705340c757957191cbd793bc84e7d3264df9cedbce96ab5d5c788"
+    },
+    {
+      "name": "padding before main_kernel",
+      "start": "0xd24cc8",
+      "end_exclusive": "0xef1b1c",
+      "bytes": 1887828,
+      "sha256": "14676daef135bc834ab37bd8995edb740d5b456276a382fc55a8fff24193112f"
+    },
+    {
+      "name": "main_kernel header and length",
+      "start": "0xef1b1c",
+      "end_exclusive": "0xef1f60",
+      "bytes": 1092,
+      "sha256": "351016e2c8c18ffe16189a569e14e2c4439670958b6dc205e156c752ac38fc03"
+    },
+    {
+      "name": "main_kernel compressed payload",
+      "start": "0xef1f60",
+      "end_exclusive": "0xf68b1f",
+      "bytes": 486335,
+      "sha256": "bb1efc8b3ce9dfc94239b50b659f2b2643e6236c11b7eb3b8e0b86b4a32e62db"
+    },
+    {
+      "name": "padding before recovery_kernel",
+      "start": "0xf68b1f",
+      "end_exclusive": "0xf71b1c",
+      "bytes": 36861,
+      "sha256": "69d1ffcba30c25f633b4dbeaa065640a3da3c26f0190fda9011bea7c993b63e5"
+    },
+    {
+      "name": "recovery_kernel header and length",
+      "start": "0xf71b1c",
+      "end_exclusive": "0xf71f60",
+      "bytes": 1092,
+      "sha256": "351016e2c8c18ffe16189a569e14e2c4439670958b6dc205e156c752ac38fc03"
+    },
+    {
+      "name": "recovery_kernel compressed payload",
+      "start": "0xf71f60",
+      "end_exclusive": "0xfe8b1f",
+      "bytes": 486335,
+      "sha256": "bb1efc8b3ce9dfc94239b50b659f2b2643e6236c11b7eb3b8e0b86b4a32e62db"
+    },
+    {
+      "name": "padding before boot block",
+      "start": "0xfe8b1f",
+      "end_exclusive": "0xff1b1c",
+      "bytes": 36861,
+      "sha256": "69d1ffcba30c25f633b4dbeaa065640a3da3c26f0190fda9011bea7c993b63e5"
+    },
+    {
+      "name": "boot block body and padding",
+      "start": "0xff1b1c",
+      "end_exclusive": "0x10016dc",
+      "bytes": 64448,
+      "sha256": "b22a1ba1e16bd0f405f10dcac3ac6d01c4516435bcbf101559d5bd2765e70858"
+    },
+    {
+      "name": "boot block trailer",
+      "start": "0x10016dc",
+      "end_exclusive": "0x1001adc",
+      "bytes": 1024,
+      "sha256": "669869a088abb4c1249f40143ca964a8c52413ae600836ca1c29ffdbcddf6609"
+    },
+    {
+      "name": "boot footer",
+      "start": "0x1001adc",
+      "end_exclusive": "0x1001b1c",
+      "bytes": 64,
+      "sha256": "d7833997b08eca0919088e0a5815b48c8fd2c8837d591f28425cad7394bc872e"
+    }
+  ],
+  "decoded_sha256": {
+    "application": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+    "main_kernel": "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d",
+    "recovery_kernel": "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+  },
+  "elf_sections_sha256": {
+    "health.text": "08c27139d628cfee48d25db2c369428b7a7eb9daf8aa09172a9d179c8acf5982",
+    "health.data": "b9c909d94679b1a852f43ab5527bd80d730265c667ccdafe1c66591b69c73b16",
+    "fum.text": "d7c8be141741dda4bafdf2ac987a958a92e20b22355eb338694762fec21ba8d8",
+    "fum.data": "ad8341f1bdc14fdc8dbd9e04ae000e07b6f4f526ddd8274c834fbb6c8b124ecb",
+    "boottable": "6c5e10de9021a6b22a270c79bb214106cd7ab7152c3cd09b4607900ea426ac50"
+  }
+}

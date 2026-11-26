@@ -1,0 +1,24 @@
+seed (93, 93, 93, 0) [93] access=0
+unissued (86, 86, 93, 0) [] skipped
+hold=False failure=False reissue=False cache_before_clear=86 stop_writes=[57] group/cache/history/register/status=(0, 0, 86, 57, 0)
+seed (93, 93, 93, 0) [93] access=0
+unissued (86, 86, 93, 0) [] skipped
+hold=False failure=False reissue=True cache_before_clear=86 stop_writes=[57, 0] group/cache/history/register/status=(0, 0, 86, 0, 0)
+seed (93, 93, 93, 0) [93] access=0
+unissued (86, 86, 93, 8) [] access=1
+hold=False failure=True reissue=False cache_before_clear=86 stop_writes=[57] group/cache/history/register/status=(0, 0, 86, 57, 8)
+seed (93, 93, 93, 0) [93] access=0
+unissued (86, 86, 93, 8) [] access=1
+hold=False failure=True reissue=True cache_before_clear=86 stop_writes=[57, 0] group/cache/history/register/status=(0, 0, 86, 0, 8)
+seed (93, 93, 93, 0) [93] access=0
+unissued (86, 93, 93, 0) [] skipped
+hold=True failure=False reissue=False cache_before_clear=93 stop_writes=[57] group/cache/history/register/status=(0, 0, 86, 57, 0)
+seed (93, 93, 93, 0) [93] access=0
+unissued (86, 93, 93, 0) [] skipped
+hold=True failure=False reissue=True cache_before_clear=93 stop_writes=[57, 0] group/cache/history/register/status=(0, 0, 86, 0, 0)
+seed (93, 93, 93, 0) [93] access=0
+unissued (86, 93, 93, 8) [] access=1
+hold=True failure=True reissue=False cache_before_clear=93 stop_writes=[57] group/cache/history/register/status=(0, 0, 86, 57, 8)
+seed (93, 93, 93, 0) [93] access=0
+unissued (86, 93, 93, 8) [] access=1
+hold=True failure=True reissue=True cache_before_clear=93 stop_writes=[57, 0] group/cache/history/register/status=(0, 0, 86, 0, 8)

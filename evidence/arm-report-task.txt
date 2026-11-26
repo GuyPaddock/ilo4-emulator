@@ -1,0 +1,10 @@
+selector=0 fan=127 scan=127 health_service=133 child=127 schedule=stock-before register/report=(93, 84) final_issue/cache=84/84 reply_length=1100 parent_stack_round_trip=yes
+selector=0 fan=127 scan=127 health_service=133 child=127 schedule=stock-after register/report=(84, 84) final_issue/cache=84/84 reply_length=1100 parent_stack_round_trip=yes
+selector=0 fan=127 scan=127 health_service=133 child=127 schedule=publish-after/reader-after-issue register/report=(86, 84) final_issue/cache=86/86 reply_length=1100 parent_stack_round_trip=yes
+selector=0 fan=127 scan=127 health_service=133 child=127 schedule=publish-before/reader-before-issue register/report=(93, 86) final_issue/cache=86/86 reply_length=1100 parent_stack_round_trip=yes
+selector=0 fan=127 scan=127 health_service=133 child=127 schedule=publish-before/reader-after-issue register/report=(86, 86) final_issue/cache=86/86 reply_length=1100 parent_stack_round_trip=yes
+selector=1 fan=127 scan=127 health_service=133 child=127 schedule=stock-before register/report=(93, 84) final_issue/cache=84/84 reply_length=1100 parent_stack_round_trip=yes
+selector=1 fan=127 scan=127 health_service=133 child=127 schedule=stock-after register/report=(84, 84) final_issue/cache=84/84 reply_length=1100 parent_stack_round_trip=yes
+selector=1 fan=127 scan=127 health_service=133 child=127 schedule=publish-after/reader-after-issue register/report=(86, 84) final_issue/cache=86/86 reply_length=1100 parent_stack_round_trip=yes
+selector=1 fan=127 scan=127 health_service=133 child=127 schedule=publish-before/reader-before-issue register/report=(93, 86) final_issue/cache=86/86 reply_length=1100 parent_stack_round_trip=yes
+selector=1 fan=127 scan=127 health_service=133 child=127 schedule=publish-before/reader-after-issue register/report=(86, 86) final_issue/cache=86/86 reply_length=1100 parent_stack_round_trip=yes

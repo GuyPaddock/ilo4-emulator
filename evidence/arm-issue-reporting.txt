@@ -1,0 +1,15 @@
+t=0 issue request=93 report_early/mid/final=93/93/93 register=93 stores=[93]
+t=1000 issue request=86 report_early/mid/final=86/86/93 register=93 stores=[93]
+t=6000 issue request=84 report_early/mid/final=84/84/86 register=86 stores=[86]
+t=11000 issue request=84 report_early/mid/final=84/84/84 register=84 stores=[84]
+t=11001 issue request=150 report_early/mid/final=150/150/150 register=150 stores=[150]
+t=12000 reject request=80 report_early/mid/final=80/None/80 register=150 stores=[]
+t=12001 issue request=78 report_early/mid/final=78/78/78 register=78 stores=[78]
+t=13000 noop request=70 report_early/mid/final=70/None/70 register=78 stores=[]
+t=13001 issue request=72 report_early/mid/final=72/72/72 register=72 stores=[72]
+t=14000 skip request=68 report_early/mid/final=68/None/68 register=72 stores=[]
+t=14001 issue request=69 report_early/mid/final=69/69/69 register=69 stores=[69]
+seed for handover (93, 93, 93, 0) [93] access=0
+seed for handover (93, 93, 93, 0) [93] access=0
+matching automatic and released-manual endpoint snapshots; selection-path policy outputs now/next=[[93, 93], [86, 84]]
+132 passes checked across six archived descriptors at 0 and 5000 ms

@@ -1,0 +1,2 @@
+26 explicit lifecycle and boundary results passed
+21901 ARM event results matched host C, including 3125 five-pass histories

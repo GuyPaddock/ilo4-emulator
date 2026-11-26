@@ -1,0 +1,42 @@
+
+2026-11-23T23:07:41.921777-05:00 fan info p
+
+fan info p
+
+PWMs:
+No.  PWM   Min   Max  Hyst  BLOW LOCK   PCT   Status                       Access Primitive                Access Method
+ 0    38    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 10 00 00 00 00 00 00 00 00 00 (Fan Register [16])
+ 1    76    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 11 00 00 00 00 00 00 00 00 00 (Fan Register [17])
+ 2    76    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 12 00 00 00 00 00 00 00 00 00 (Fan Register [18])
+ 3    93    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 13 00 00 00 00 00 00 00 00 00 (Fan Register [19])
+ 4    93    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 14 00 00 00 00 00 00 00 00 00 (Fan Register [20])
+ 5    93    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 15 00 00 00 00 00 00 00 00 00 (Fan Register [21])
+
+
+Global PWMs:
+No.  PWM   Min  Max  Hyst  BLOW  LOCK  PCT   Flags
+ 6     0     0    0     0     0     0    0   0x1000
+
+
+</>hpiLO-> 
+
+2026-11-23T23:08:53.035724-05:00 fan info p
+
+fan info p
+
+PWMs:
+No.  PWM   Min   Max  Hyst  BLOW LOCK   PCT   Status                       Access Primitive                Access Method
+ 0    38    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 10 00 00 00 00 00 00 00 00 00 (Fan Register [16])
+ 1    76    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 11 00 00 00 00 00 00 00 00 00 (Fan Register [17])
+ 2    76    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 12 00 00 00 00 00 00 00 00 00 (Fan Register [18])
+ 3    86    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 13 00 00 00 00 00 00 00 00 00 (Fan Register [19])
+ 4    86    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 14 00 00 00 00 00 00 00 00 00 (Fan Register [20])
+ 5    86    35   255    0   255    0      0   0x0001    -  00 00 0c 14 00 00 15 00 00 00 00 00 00 00 00 00 (Fan Register [21])
+
+
+Global PWMs:
+No.  PWM   Min  Max  Hyst  BLOW  LOCK  PCT   Flags
+ 6     0     0    0     0     0     0    0   0x1000
+
+
+</>hpiLO-> 

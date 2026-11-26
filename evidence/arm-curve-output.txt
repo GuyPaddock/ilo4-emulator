@@ -1,0 +1,28 @@
+fan output during fault
+    0 drives=(93, 76) winner=33 group=93 stock=93 held=93 message/max before=(93,93) after=(93,93) fault=False
+ 1000 drives=(86, 76) winner=33 group=86 stock=86 held=93 message/max before=(86,86) after=(93,93) fault=False
+ 2000 drives=(93, 76) winner=33 group=93 stock=93 held=93 message/max before=(93,93) after=(93,93) fault=False
+ 3000 drives=(86, 76) winner=33 group=86 stock=86 held=93 message/max before=(86,86) after=(93,93) fault=False
+ 7999 drives=(86, 76) winner=33 group=86 stock=86 held=93 message/max before=(86,86) after=(93,93) fault=False
+ 8000 drives=(86, 76) winner=33 group=86 stock=86 held=86 message/max before=(86,86) after=(86,86) fault=False
+ 8001 drives=(86, 94) winner=36 group=94 stock=94 held=94 message/max before=(94,94) after=(94,94) fault=False
+ 9000 drives=(86, 76) winner=33 group=86 stock=86 held=94 message/max before=(86,86) after=(94,94) fault=False
+ 9500 drives=(86, 76) winner=33 group=86 stock=160 held=160 message/max before=(160,160) after=(160,160) fault=True
+10000 drives=(86, 76) winner=33 group=86 stock=86 held=86 message/max before=(86,86) after=(86,86) fault=False
+11000 drives=(93, 76) winner=33 group=93 stock=93 held=93 message/max before=(93,93) after=(93,93) fault=False
+fault and recovery between fan passes
+    0 drives=(93, 76) winner=33 group=93 stock=93 held=93 message/max before=(93,93) after=(93,93) fault=False
+ 1000 drives=(86, 76) winner=33 group=86 stock=86 held=93 message/max before=(86,86) after=(93,93) fault=False
+ 2000 drives=(93, 76) winner=33 group=93 stock=93 held=93 message/max before=(93,93) after=(93,93) fault=False
+ 3000 drives=(86, 76) winner=33 group=86 stock=86 held=93 message/max before=(86,86) after=(93,93) fault=False
+ 7999 drives=(86, 76) winner=33 group=86 stock=86 held=93 message/max before=(86,86) after=(93,93) fault=False
+ 8000 drives=(86, 76) winner=33 group=86 stock=86 held=86 message/max before=(86,86) after=(86,86) fault=False
+ 8001 drives=(86, 94) winner=36 group=94 stock=94 held=94 message/max before=(94,94) after=(94,94) fault=False
+ 9000 drives=(86, 76) winner=33 group=86 stock=86 held=94 message/max before=(86,86) after=(94,94) fault=False
+10000 drives=(86, 76) winner=33 group=86 stock=86 held=86 message/max before=(86,86) after=(86,86) fault=False
+11000 drives=(93, 76) winner=33 group=93 stock=93 held=93 message/max before=(93,93) after=(93,93) fault=False
+reject: native=79 store=[] register=93 message=79 maximum=79 status=8
+noop: native=79 store=[] register=93 message=79 maximum=79 status=0
+skip: native=79 store=[] register=93 message=158 maximum=0 status=0
+percent: native=79 store=[30] register=30 message=30 maximum=0 status=0
+scaled: native=79 store=[158] register=158 message=158 maximum=0 status=0

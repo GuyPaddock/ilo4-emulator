@@ -1,0 +1,43 @@
+completion matching: following native 86 issued 93
+completion access error: following native 86 issued 86
+completion other channel: following native 86 issued 86
+completion different byte: following native 86 issued 86
+completion wide return: following native 86 issued 86
+completion no return: following native 86 issued 86
+stack issue/pass copies=False: held 86 at 93 with saved caller words intact; deepest selector write 248 bytes below task entry
+stock writes in exercised worker path reached 312 bytes below entry at 0xe7992c
+stack issue/pass copies=True: held 86 at 93 with saved caller words intact; deepest selector write 304 bytes below task entry
+stock writes in exercised worker path reached 312 bytes below entry at 0xe7992c
+entry SP=0x192000 mod 8=0, depths=(60, 188, 188, 188), raw SP mod 8=4
+stack issue/pass copies=False: held 86 at 93 with saved caller words intact; deepest selector write 248 bytes below task entry
+stock writes in exercised worker path reached 312 bytes below entry at 0xe7992c
+stack issue/pass copies=True: held 86 at 93 with saved caller words intact; deepest selector write 304 bytes below task entry
+stock writes in exercised worker path reached 312 bytes below entry at 0xe7992c
+entry SP=0x191ec0 mod 8=0, depths=(60, 188, 188, 188), raw SP mod 8=4
+stack issue/pass copies=False: held 86 at 93 with saved caller words intact; deepest selector write 252 bytes below task entry
+stock writes in exercised worker path reached 312 bytes below entry at 0xe7992c
+entry SP=0x90004 mod 8=4, depths=(60, 188, 188, 188), raw SP mod 8=0
+recycled worker stack top 0x1c2000, completed=False, faults=False, sampled=False, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 86, 93, 86, 93, 93, 86, 93, 93, 86, 86, 93, 93]
+disabled grouped passes 4: one owner-word read each, zero state writes
+recycled worker stack top 0x1c2000, completed=False, faults=False, sampled=True, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 86, 93, 86, 93, 93, 86, 93, 93, 86, 86, 93, 93]
+recycled worker stack top 0x1c2000, completed=False, faults=True, sampled=False, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 160, 160, 86, 93, 93, 160, 160, 86]
+disabled grouped passes 3: one owner-word read each, zero state writes
+recycled worker stack top 0x1c2000, completed=False, faults=True, sampled=True, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 160, 160, 86, 93, 93, 160, 160, 86]
+recycled worker stack top 0x1c2000, completed=True, faults=False, sampled=False, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 86, 93, 86, 93, 93, 86, 93, 93, 86, 86, 93, 93]
+disabled grouped passes 4: one owner-word read each, zero state writes
+recycled worker stack top 0x1c2000, completed=True, faults=False, sampled=True, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 86, 93, 86, 93, 93, 86, 93, 93, 86, 86, 93, 93]
+recycled worker stack top 0x1c2000, completed=True, faults=True, sampled=False, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 160, 160, 86, 93, 93, 160, 160, 86]
+disabled grouped passes 3: one owner-word read each, zero state writes
+recycled worker stack top 0x1c2000, completed=True, faults=True, sampled=True, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 160, 160, 86, 93, 93, 160, 160, 86]
+recycled worker stack top 0x1c1ec0, completed=False, faults=False, sampled=False, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 86, 93, 86, 93, 93, 86, 93, 93, 86, 86, 93, 93]
+disabled grouped passes 4: one owner-word read each, zero state writes
+recycled worker stack top 0x1c1ec0, completed=False, faults=False, sampled=True, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 86, 93, 86, 93, 93, 86, 93, 93, 86, 86, 93, 93]
+recycled worker stack top 0x1c1ec0, completed=False, faults=True, sampled=False, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 160, 160, 86, 93, 93, 160, 160, 86]
+disabled grouped passes 3: one owner-word read each, zero state writes
+recycled worker stack top 0x1c1ec0, completed=False, faults=True, sampled=True, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 160, 160, 86, 93, 93, 160, 160, 86]
+recycled worker stack top 0x1c1ec0, completed=True, faults=False, sampled=False, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 86, 93, 86, 93, 93, 86, 93, 93, 86, 86, 93, 93]
+disabled grouped passes 4: one owner-word read each, zero state writes
+recycled worker stack top 0x1c1ec0, completed=True, faults=False, sampled=True, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 86, 93, 86, 93, 93, 86, 93, 93, 86, 86, 93, 93]
+recycled worker stack top 0x1c1ec0, completed=True, faults=True, sampled=False, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 160, 160, 86, 93, 93, 160, 160, 86]
+disabled grouped passes 3: one owner-word read each, zero state writes
+recycled worker stack top 0x1c1ec0, completed=True, faults=True, sampled=True, 168 bytes reserved, lowest observed store 480 bytes below entry: issues on each rear fan [93, 93, 160, 160, 86, 93, 93, 160, 160, 86]

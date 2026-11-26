@@ -1,0 +1,20 @@
+fan child context: entry=0x390d0, stack bounds=0x190000..0x192000 exclusive, initial SP=0x192000, 8192 bytes above base
+creation=0xe1afe4 selector=0 priority=127 timer_index=0 creator_words=(0, 23000) child_words=(0, 23000)
+fan child context: entry=0x390d0, stack bounds=0x190000..0x192000 exclusive, initial SP=0x192000, 8192 bytes above base
+creation=0xe1afe4 selector=0 priority=127 timer_index=0 creator_words=(1, 17) child_words=(1, 17)
+creation=0xdf17b0 selector=0 priority=127 timer_index=0 creator_words=(0, 23000) child_words=(0, 23000)
+creation=0xdf17b0 selector=0 priority=127 timer_index=0 creator_words=(1, 17) child_words=(1, 17)
+creation=0xdf14bc selector=0 priority=133 timer_index=0 creator_words=(0, 23000) child_words=(0, 23000)
+creation=0xdf14bc selector=0 priority=133 timer_index=0 creator_words=(1, 17) child_words=(1, 17)
+creation=0xdf1884 selector=0 priority=133 timer_index=0 creator_words=(0, 23000) child_words=(0, 23000)
+creation=0xdf1884 selector=0 priority=133 timer_index=0 creator_words=(1, 17) child_words=(1, 17)
+fan child context: entry=0x390d0, stack bounds=0x190000..0x191ec4 exclusive, initial SP=0x191ec0, 7872 bytes above base
+creation=0xe1afe4 selector=1 priority=127 timer_index=0 creator_words=(0, 23000) child_words=(0, 23000)
+fan child context: entry=0x390d0, stack bounds=0x190000..0x191ec4 exclusive, initial SP=0x191ec0, 7872 bytes above base
+creation=0xe1afe4 selector=1 priority=127 timer_index=0 creator_words=(1, 17) child_words=(1, 17)
+creation=0xdf17b0 selector=1 priority=127 timer_index=0 creator_words=(0, 23000) child_words=(0, 23000)
+creation=0xdf17b0 selector=1 priority=127 timer_index=0 creator_words=(1, 17) child_words=(1, 17)
+creation=0xdf14bc selector=1 priority=133 timer_index=0 creator_words=(0, 23000) child_words=(0, 23000)
+creation=0xdf14bc selector=1 priority=133 timer_index=0 creator_words=(1, 17) child_words=(1, 17)
+creation=0xdf1884 selector=1 priority=133 timer_index=0 creator_words=(0, 23000) child_words=(0, 23000)
+creation=0xdf1884 selector=1 priority=133 timer_index=0 creator_words=(1, 17) child_words=(1, 17)

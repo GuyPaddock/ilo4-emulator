@@ -1,0 +1,40 @@
+bits writer  switch          policy     pwm7 pwm8 pwm9 writer_visits
+32 pair    between         stock       84  82 185 2
+32 pair    between         generation  84  84 185 2
+32 pair    between         clear       84  84 185 2
+32 pair    before-check    stock       84  82 185 2
+32 pair    before-check    generation  84  82 185 2
+32 pair    before-check    clear       86  86 185 2
+32 pair    after-check     stock       84  82 185 2
+32 pair    after-check     generation  86  82 185 2
+32 pair    after-check     clear       86  86 185 2
+32 pair    before-store    stock       84  82 185 2
+32 pair    before-store    generation  86  82 185 2
+32 pair    before-store    clear       86  86 185 2
+32 pair    before-complete stock       84  82 185 2
+32 pair    before-complete generation  86  82 185 2
+32 pair    before-complete clear       86  86 185 2
+32 pair    after-complete  stock       84  82 185 2
+32 pair    after-complete  generation  86  82 185 2
+32 pair    after-complete  clear       86  82 185 2
+32 entry   between         stock      160 160 185 1
+32 entry   between         generation 160 160 185 1
+32 entry   between         clear      160 160 185 1
+32 entry   before-check    stock       84 160 185 1
+32 entry   before-check    generation  84 160 185 1
+32 entry   before-check    clear       86 160 185 1
+32 entry   before-store    stock       84 160 185 1
+32 entry   before-store    generation  86 160 185 1
+32 entry   before-store    clear       86 160 185 1
+32 manual  between         stock       84  82 185 0
+32 manual  between         generation  86  86 185 0
+32 manual  between         clear       86  86 185 0
+32 manual+ between         stock       84  82 185 2
+32 manual+ between         generation  84  84 185 2
+32 manual+ between         clear       84  84 185 2
+ 1 pair    between         stock       84  82 185 2
+ 1 pair    between         generation  86  86 185 2
+ 1 pair    between         clear       84  84 185 2
+split writer (generation, flags, register): during=(0, 4096, 84) after=(0, 4160, 160)
+mode request=4 (mode, mailbox, consumer visited)=(4, 0, False)
+mode request=6 (mode, mailbox, consumer visited)=(3, 0, False)

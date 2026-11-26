@@ -1,0 +1,47 @@
+stock
+baseline (93, 93, 93, 0) [93] access=0
+pending (86, 86, 86, 0) [86] access=0
+source=0x101 active=1 counts=(1, 0) flags=0x1040 writes=[64]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x101 active=1 counts=(2, 0) flags=0x1040 writes=[]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x102 active=1 counts=(2, 1) flags=0x1040 writes=[]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x101 active=0 counts=(1, 1) flags=0x1040 writes=[]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x101 active=0 counts=(0, 1) flags=0x1040 writes=[]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x102 active=0 counts=(0, 0) flags=0x1000 writes=[0]
+fan 4 (86, 86, 86, 0) [86] access=0
+reload guard (160, 160, 160, 0) [160] access=0
+reload guard (160, 160, 160, 0) [160] access=0
+final event count zero, platform blowout remains active
+seed (93, 93, 93, 0) [93] access=0
+pending before event (86, 86, 86, 0) [86] access=0
+after both event edges (84, 84, 84, 0) [84] access=0
+next request rises (105, 105, 105, 0) [105] access=0
+hold
+baseline (93, 93, 93, 0) [93] access=0
+pending (86, 93, 93, 0) [93] access=0
+source=0x101 active=1 counts=(1, 0) flags=0x1040 writes=[64]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x101 active=1 counts=(2, 0) flags=0x1040 writes=[]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x102 active=1 counts=(2, 1) flags=0x1040 writes=[]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x101 active=0 counts=(1, 1) flags=0x1040 writes=[]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x101 active=0 counts=(0, 1) flags=0x1040 writes=[]
+fan 4 (160, 160, 160, 0) [160] access=0
+source=0x102 active=0 counts=(0, 0) flags=0x1000 writes=[0]
+fan 4 (86, 86, 86, 0) [86] access=0
+reload guard (160, 160, 160, 0) [160] access=0
+reload guard (160, 160, 160, 0) [160] access=0
+final event count zero, platform blowout remains active
+seed (93, 93, 93, 0) [93] access=0
+pending before event (86, 93, 93, 0) [93] access=0
+after both event edges (84, 86, 86, 0) [86] access=0
+next request rises (105, 105, 105, 0) [105] access=0
+report id=39 mode=1 sample/state/reply/register=(42, 93, 93, 57)
+report id=40 mode=1 sample/state/reply/register=(42, 42, 42, 57)
+report id=39 mode=2 sample/state/reply/register=(42, 0, 0, 57)

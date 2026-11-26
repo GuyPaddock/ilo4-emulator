@@ -1,0 +1,25 @@
+/.agents/
+/.aws/
+/.codex/
+/ilo4_toolbox/
+__pycache__/
+*.py[cod]
+*.o
+*.elf
+*.bin
+*.scexe
+
+# Raw host inventories and management-session captures stay local.
+/evidence/*
+!/evidence/arm-*.txt
+!/evidence/bounded-rebounds.txt
+!/evidence/dip-timing.txt
+!/evidence/ilo277-boot-baseline.json
+!/evidence/ilo277-segment-encoding.md
+!/evidence/passive-fan-pwm-1s.csv
+!/evidence/m40-stock-cuda-run.ndjson
+!/evidence/m40-stock-qwen-fp16.ndjson
+!/evidence/approved-ilo-reset/
+/evidence/approved-ilo-reset/*
+!/evidence/approved-ilo-reset/fan-info-a.txt
+!/evidence/approved-ilo-reset/fan-info-p.txt

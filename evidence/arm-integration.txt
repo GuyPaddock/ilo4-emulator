@@ -1,0 +1,77 @@
+stock
+seed (93, 93, 93, 0) [93] access=0
+skip (86, 86, 93, 0) [] skipped
+repeat skip (86, 86, 93, 0) [] skipped
+resume (86, 86, 86, 0) [86] access=0
+rise (93, 93, 93, 0) [93] access=0
+invalid descriptor (86, 86, 93, 8) [] access=1
+repeat failure (86, 86, 93, 8) [] access=1
+repair (86, 86, 86, 8) [86] access=0
+repeat success (86, 86, 86, 8) [86] access=0
+unsupported descriptor type (105, 105, 86, 8) [] access=0
+restore descriptor (105, 105, 105, 8) [105] access=0
+seed (93, 93, 93, 0) [93] access=0
+pending (86, 86, 86, 0) [86] access=0
+two sensor faults (160, 160, 160, 0) [160] access=0
+one sensor fault (160, 160, 160, 0) [160] access=0
+local lock with fault (77, 77, 77, 0) [77] access=0
+global and local lock with fault (69, 69, 69, 0) [69] access=0
+forced zero with both locks and fault (0, 0, 0, 0) [0] access=0
+re-entry (86, 86, 86, 0) [86] access=0
+rise (93, 93, 93, 0) [93] access=0
+manual after selection (86, 86, 86, 0) [86] access=0
+next pass sees lock (180, 180, 180, 0) [180] access=0
+clear bytes then reissue (0, 0, 180, 0) [0]
+seed low-duty limiter (48, 48, 48, 0) [48] access=0
+decline through limiter (46, 46, 46, 0) [46] access=0
+decline through limiter (44, 44, 44, 0) [44] access=0
+alternate dispatch, cache report / register 44 57
+seed zone (93, 93, 93, 0) [93] access=0
+pending before zone (86, 86, 86, 0) [86] access=0
+mapped OCSD blowout (160, 160, 160, 0) [160] access=0
+zone clears with fault active (160, 160, 160, 0) [160] access=0
+zone and sensor fault clear (86, 86, 86, 0) [86] access=0
+unassociated active zone (86, 86, 86, 0) [86] access=0
+seed early exit (93, 93, 93, 0) [93] access=0
+pending before disable (86, 86, 86, 0) [86] access=0
+reentry with no invalidation on skipped channel (84, 84, 84, 0) [84] access=0
+mode 3 non-auxiliary channel (0, 0, 0, 0) [0] access=0
+hold
+seed (93, 93, 93, 0) [93] access=0
+skip (86, 93, 93, 0) [] skipped
+repeat skip (86, 86, 93, 0) [] skipped
+resume (86, 86, 86, 0) [86] access=0
+rise (93, 93, 93, 0) [93] access=0
+invalid descriptor (86, 93, 93, 8) [] access=1
+repeat failure (86, 86, 93, 8) [] access=1
+repair (86, 86, 86, 8) [86] access=0
+repeat success (86, 86, 86, 8) [86] access=0
+unsupported descriptor type (105, 105, 86, 8) [] access=0
+restore descriptor (105, 105, 105, 8) [105] access=0
+seed (93, 93, 93, 0) [93] access=0
+pending (86, 93, 93, 0) [93] access=0
+two sensor faults (160, 160, 160, 0) [160] access=0
+one sensor fault (160, 160, 160, 0) [160] access=0
+local lock with fault (77, 77, 77, 0) [77] access=0
+global and local lock with fault (69, 69, 69, 0) [69] access=0
+forced zero with both locks and fault (0, 0, 0, 0) [0] access=0
+re-entry (86, 86, 86, 0) [86] access=0
+rise (93, 93, 93, 0) [93] access=0
+manual after selection (86, 93, 93, 0) [93] access=0
+next pass sees lock (180, 180, 180, 0) [180] access=0
+clear bytes then reissue (0, 0, 180, 0) [0]
+seed low-duty limiter (48, 48, 48, 0) [48] access=0
+decline through limiter (46, 48, 48, 0) [48] access=0
+decline through limiter (44, 48, 48, 0) [48] access=0
+alternate dispatch, cache report / register 48 57
+seed zone (93, 93, 93, 0) [93] access=0
+pending before zone (86, 93, 93, 0) [93] access=0
+mapped OCSD blowout (160, 160, 160, 0) [160] access=0
+zone clears with fault active (160, 160, 160, 0) [160] access=0
+zone and sensor fault clear (86, 86, 86, 0) [86] access=0
+unassociated active zone (86, 86, 86, 0) [86] access=0
+seed early exit (93, 93, 93, 0) [93] access=0
+pending before disable (86, 93, 93, 0) [93] access=0
+reentry with no invalidation on skipped channel (84, 86, 86, 0) [86] access=0
+mode 3 non-auxiliary channel (0, 0, 0, 0) [0] access=0
+clock rollover, low/high/retry-loop reads (5, 8, 2)

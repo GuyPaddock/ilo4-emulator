@@ -1,0 +1,11 @@
+scan=2 reaction=() blowout=0x1000 change_stores=() record+0x2c=0
+scan=3 reaction=(1,) blowout=0x1040 change_stores=(1, 0) record+0x2c=1
+  at blowout store: low flags=0x40 scan count=2 change word=0
+scan=4 reaction=(0,) blowout=0x1000 change_stores=(1, 0) record+0x2c=1
+  at blowout store: low flags=0x0 scan count=3 change word=0
+scan=5 reaction=() blowout=0x1000 change_stores=() record+0x2c=0
+equal final HEALTH data (593920 bytes), scan count and global flags
+reaction-informed ARM policy: quiet=[86, 185], fault/recovery=[84, 185]
+earlier cache sample 84 vs 86 with final cache 86: four divergent replies, then six matching replies at 86; duty acquisitions on scans [5, 10]; no sampled-word reads by the scans; matching blowout entry/exit
+LogService transport unavailable: entry append returned 7 before blowout; exit lookup and fallback append both returned 7 before recovery
+sensor event IDs=['0x0', '0xffffffff', '0x0', '0x0']; matched native blowout stores and final quiet snapshot

@@ -1,0 +1,77 @@
+boot backing: HEALTH 11, CHIF 14 and BMC 11 select segment 140, platdef_health, 192 KiB
+ARM record guard: accepted inclusive range 0x18f000..0x1bef9e, rejected overflow and wrong descriptor
+stock publication 0xe78110: base=0x60000, fan 4 slot=11, stored offset=0x3600, resolved record=0x63600
+stock publication 0xe78260: base=0x70000, fan 4 slot=11, stored offset=0x5400, resolved record=0x75400
+CHIF direct constructor: platdef_init_task entry=0x78ac4, object=14, published boot-table base 0x127000 to CHIF virtual slots 0x96704 and 0x96708
+reload failed wait=None, self-halt returns=False: kernel requests=[(153, 101), (153, 102), (153, 103)], reached loader=True
+reload failed wait=101, self-halt returns=False: kernel requests=[(153, 101), (55, 104)], reached loader=False
+reload failed wait=102, self-halt returns=False: kernel requests=[(153, 101), (153, 102), (55, 104)], reached loader=False
+reload failed wait=103, self-halt returns=False: kernel requests=[(153, 101), (153, 102), (153, 103), (55, 104)], reached loader=False
+reload failed wait=102, self-halt returns=True: kernel requests=[(153, 101), (153, 102), (55, 104), (153, 103)], reached loader=True
+publisher 0xe780d0 query status=0: 2 base writes, final base=0x18f000, flag=1, return=1
+publisher 0xe780d0 query status=1: 0 base writes, final base=0x60000, flag=0, return=1
+publisher 0xe78238 query status=0: 2 base writes, final base=0x18f000, flag=1, return=0
+publisher 0xe78238 query status=1: 2 base writes, final base=0x0, flag=1, return=6
+compiled sample state 8 bytes: 720 orderings, six omissions and six duplicates checked
+direct sampled decision: nine invalid inputs passed native operands, consumed samples, and left the next pass unseeded; channel entry discarded abandoned samples
+register samples ordinary, enabled=False: actual issues [93, 86, 86, 100]
+register samples ordinary, enabled=True: actual issues [93, 93, 93, 100]
+shared CPU ordinary: actual issues [93, 93, 93, 100], deepest compiler frame write 32
+register samples retired, enabled=False: actual issues [93, 86, 86, 100]
+register samples retired, enabled=True: actual issues [93, 93, 86, 100]
+shared CPU retired: actual issues [93, 93, 86, 100], deepest compiler frame write 32
+register samples late ceiling, enabled=False: actual issues [93, 86, 86, 90]
+register samples late ceiling, enabled=True: actual issues [93, 93, 86, 90]
+shared CPU late ceiling: actual issues [93, 93, 86, 90], deepest compiler frame write 32
+register samples existing ceiling, enabled=False: actual issues [93, 86, 86, 90]
+register samples existing ceiling, enabled=True: actual issues [93, 86, 86, 90]
+shared CPU existing ceiling: actual issues [93, 86, 86, 90], deepest compiler frame write 32
+register samples manual, enabled=False: actual issues [93, 86, 86, 100]
+register samples manual, enabled=True: actual issues [93, 86, 86, 100]
+shared CPU manual: actual issues [93, 86, 86, 100], deepest compiler frame write 32
+register samples unread byte, enabled=False: actual issues [93, 86, 86, 100]
+register samples unread byte, enabled=True: actual issues [93, 93, 93, 100]
+shared CPU unread byte: actual issues [93, 93, 93, 100], deepest compiler frame write 32
+register samples mixed records, enabled=False: actual issues [93, 86, 86, 90]
+register samples mixed records, enabled=True: actual issues [93, 86, 86, 90]
+shared CPU mixed records: actual issues [93, 86, 86, 90], deepest compiler frame write 32
+register samples fan fault, enabled=False: actual issues [93, 86, 160, 100]
+register samples fan fault, enabled=True: actual issues [93, 93, 160, 100]
+shared CPU fan fault: actual issues [93, 93, 160, 100], deepest compiler frame write 32
+register samples reject, enabled=False: actual issues [93, 86, 85]
+register samples reject, enabled=True: actual issues [93, 93, 85]
+shared CPU reject: actual issues [93, 93, 85], deepest compiler frame write 32
+register samples no issue, enabled=False: actual issues [93, 86, 85]
+register samples no issue, enabled=True: actual issues [93, 93, 85]
+shared CPU no issue: actual issues [93, 93, 85], deepest compiler frame write 32
+ordinary fan 4: native descriptor offsets [0, 1, 2, 3, 6, 7]; changing offset 15 preserved native loads, byte operands and issue 86, changed policy 93 to 86
+ordinary group and ceiling read sites: [('0xe10054', '0x5d'), ('0xe1040c', '0x61')]
+late ceiling 90: stock issued 86; early record snapshot selected 93; current ceiling selected 86
+withdrawn record: ordinary stock dispatch issued 86 successfully; adapter read unmapped
+pulse=False enabled=None: interrupted=(86, 160, 160), recovered=(86, 86, 86), after reissue=(86, 86, 86), expiry=(86, 86, 86), stop/resume=93/86, auto clear=86, relocated and out-of-range fan 5=(86, 86, 86); 60 register read/write pairs
+pulse=False enabled=False: interrupted=(86, 160, 160), recovered=(86, 86, 86), after reissue=(86, 86, 86), expiry=(86, 86, 86), stop/resume=93/86, auto clear=86, relocated and out-of-range fan 5=(86, 86, 86); 60 register read/write pairs
+pulse=False enabled=True: interrupted=(93, 160, 160), recovered=(93, 86, 86), after reissue=(86, 86, 86), expiry=(86, 86, 86), stop/resume=93/86, auto clear=86, relocated and out-of-range fan 5=(93, 86, 93); 60 register read/write pairs
+pulse=True enabled=None: interrupted=(86, 86, 86), recovered=(86, 86, 86), after reissue=(86, 86, 86), expiry=(86, 86, 86), stop/resume=93/86, auto clear=86, relocated and out-of-range fan 5=(86, 86, 86); 57 register read/write pairs
+pulse=True enabled=False: interrupted=(86, 86, 86), recovered=(86, 86, 86), after reissue=(86, 86, 86), expiry=(86, 86, 86), stop/resume=93/86, auto clear=86, relocated and out-of-range fan 5=(86, 86, 86); 57 register read/write pairs
+pulse=True enabled=True: interrupted=(93, 86, 93), recovered=(93, 86, 93), after reissue=(86, 86, 93), expiry=(86, 86, 86), stop/resume=93/86, auto clear=86, relocated and out-of-range fan 5=(93, 86, 93); 57 register read/write pairs
+sampled worker: 6 out-of-frame sample sites ignored
+pulse=False enabled=True: interrupted=(93, 160, 160), recovered=(93, 86, 86), after reissue=(86, 86, 86), expiry=(86, 86, 86), stop/resume=93/86, auto clear=86, relocated and out-of-range fan 5=(93, 86, 93); 60 register read/write pairs
+sampled worker: 6 out-of-frame sample sites ignored
+pulse=True enabled=True: interrupted=(93, 86, 93), recovered=(93, 86, 93), after reissue=(86, 86, 93), expiry=(86, 86, 86), stop/resume=93/86, auto clear=86, relocated and out-of-range fan 5=(93, 86, 93); 57 register read/write pairs
+six fans enabled=None: decrease=(86, 86, 86, 86, 86, 86), rise=100 on all six; remap and fan 4 record withdrawal: native 93 on both banks, next rear outputs=(86, 86, 86)
+limit 80 returned after selection: issued 90 then 80; limit 75 returned before sampling: issued 75 on that pass
+wait failures enabled=None: rear channel issues (93, 86, 86, 79, 93, 86, 100, 93); fan 6 record withdrawn during failed wait's output; all 24 notifications native
+HEALTH handler returned success setting ceiling 90 before register store (service handle 103, fan handle 107): fan 4 issued 86, 86, 90; native notifications 86, 86, 90
+six fans enabled=False: decrease=(86, 86, 86, 86, 86, 86), rise=100 on all six; remap and fan 4 record withdrawal: native 93 on both banks, next rear outputs=(86, 86, 86)
+limit 80 returned after selection: issued 90 then 80; limit 75 returned before sampling: issued 75 on that pass
+wait failures enabled=False: rear channel issues (93, 86, 86, 79, 93, 86, 100, 93); fan 6 record withdrawn during failed wait's output; all 24 notifications native
+HEALTH handler returned success setting ceiling 90 before register store (service handle 103, fan handle 107): fan 4 issued 86, 86, 90; native notifications 86, 86, 90
+six fans enabled=True: decrease=(86, 86, 86, 93, 93, 93), rise=100 on all six; remap and fan 4 record withdrawal: native 93 on both banks, next rear outputs=(86, 93, 93)
+limit 80 returned after selection: issued 90 then 80; limit 75 returned before sampling: issued 75 on that pass
+wait failures enabled=True: rear channel issues (93, 93, 86, 79, 93, 93, 100, 93); fan 6 record withdrawn during failed wait's output; all 24 notifications native
+HEALTH handler returned success setting ceiling 90 before register store (service handle 103, fan handle 107): fan 4 issued 93, 86, 90; native notifications 86, 86, 90
+six fans enabled=True: decrease=(86, 86, 86, 93, 93, 93), rise=100 on all six; remap and fan 4 record withdrawal: native 93 on both banks, next rear outputs=(86, 93, 93)
+sampled successful wait: fan 6 issued 100 before and during same-bank withdrawal, then 93 on the replacement; fan 5 kept its own 100
+limit 80 returned after selection: issued 90 then 80; limit 75 returned before sampling: issued 75 on that pass
+wait failures enabled=True: rear channel issues (93, 93, 86, 79, 93, 93, 100, 93); fan 6 record withdrawn during failed wait's output; all 24 notifications native
+HEALTH handler returned success setting ceiling 90 before register store (service handle 103, fan handle 107): fan 4 issued 93, 86, 90; native notifications 86, 86, 90

@@ -1,0 +1,8 @@
+active stock: report during interruption=[(79, 86, 86)]; interrupted pass=(79, 160, 160); following passes=[(86, 86, 86), (76, 76, 76), (93, 93, 93)]
+active disabled: report during interruption=[(79, 86, 86)]; interrupted pass=(79, 160, 160); following passes=[(86, 86, 86), (76, 76, 76), (93, 93, 93)]
+active prepared: report during interruption=[(86, 93, 93)]; interrupted pass=(86, 160, 160); following passes=[(86, 86, 86), (86, 86, 86), (93, 93, 93)]
+active recheck: report during interruption=[(86, 93, 93)]; interrupted pass=(79, 160, 160); following passes=[(86, 86, 86), (86, 86, 86), (93, 93, 93)]
+pulse stock: report during interruption=[(79, 86, 86), (79, 86, 86)]; interrupted pass=(79, 79, 79); following passes=[(76, 76, 76), (93, 93, 93)]
+pulse disabled: report during interruption=[(79, 86, 86), (79, 86, 86)]; interrupted pass=(79, 79, 79); following passes=[(76, 76, 76), (93, 93, 93)]
+pulse prepared: report during interruption=[(86, 93, 93), (86, 93, 93)]; interrupted pass=(86, 79, 79); following passes=[(76, 79, 79), (93, 93, 93)]
+pulse recheck: report during interruption=[(86, 93, 93), (86, 93, 93)]; interrupted pass=(79, 79, 79); following passes=[(76, 79, 79), (93, 93, 93)]

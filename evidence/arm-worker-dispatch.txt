@@ -1,0 +1,21 @@
+fan mode=0 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101)] stores=[] cache/register=(0, 42)
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101)] stores=[87] cache/register=(87, 87)
+fan mode=3 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101)] stores=[119] cache/register=(119, 119)
+reader with fan held: hold=False reply=87 register=42
+reader after release: outcome=success hold=False history/reply/register/status=(87, 87, 87, 0) access=[0]
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('wait', 103), ('release', 103), ('release', 101), ('wait', 103), ('release', 103)] stores=[87] cache/register=(87, 87)
+reader with fan held: hold=True reply=93 register=42
+reader after release: outcome=success hold=True history/reply/register/status=(87, 93, 93, 0) access=[0]
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('wait', 103), ('release', 103), ('release', 101), ('wait', 103), ('release', 103)] stores=[93] cache/register=(93, 93)
+reader after release: outcome=skip hold=False history/reply/register/status=(87, 87, 42, 0) access=[]
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101), ('wait', 103), ('release', 103)] stores=[] cache/register=(87, 42)
+reader after release: outcome=skip hold=True history/reply/register/status=(87, 93, 42, 0) access=[]
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101), ('wait', 103), ('release', 103)] stores=[] cache/register=(93, 42)
+reader after release: outcome=rejected hold=False history/reply/register/status=(87, 87, 42, 8) access=[1]
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101), ('wait', 103), ('release', 103)] stores=[] cache/register=(87, 42)
+reader after release: outcome=rejected hold=True history/reply/register/status=(87, 93, 42, 8) access=[1]
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101), ('wait', 103), ('release', 103)] stores=[] cache/register=(93, 42)
+reader after release: outcome=unhandled hold=False history/reply/register/status=(87, 87, 42, 0) access=[0]
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101), ('wait', 103), ('release', 103)] stores=[] cache/register=(87, 42)
+reader after release: outcome=unhandled hold=True history/reply/register/status=(87, 93, 42, 0) access=[0]
+fan mode=1 operations=[('wait', 101), ('wait', 102), ('release', 102), ('release', 101), ('wait', 103), ('release', 103)] stores=[] cache/register=(93, 42)
