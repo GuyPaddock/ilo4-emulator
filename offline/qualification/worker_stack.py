@@ -148,27 +148,20 @@ def sample_worker_channel(cpu: Uc, policy: BoundedHold, start: int, fan: int, ti
         execute(cpu, 0xE10010, RAW_OPERAND)
         return record
     fields = SampledFields(cpu.reg_read(UC_ARM_REG_SP), policy)
-    excluded = False
-
     def observe(machine: Uc, pc: int, size: int, data: object) -> None:
-        """Bypass exceptional native branches and retain only this activation's samples."""
-        nonlocal excluded
+        """Deliver stock branch and operand observations to the compiled owner."""
         if pc in EXCLUDED_SELECTIONS:
-            excluded = True
             policy.exclude()
-        elif not excluded:
+        else:
             assert fields.capture(machine, pc)
 
     run_shared_selection(cpu, observe, RAW_OPERAND, start=0xE10010)
-    if not excluded:
-        demand = cpu.reg_read(UC_ARM_REG_R1)
-        assert policy.sampled_group(record) == demand
-        duty = policy.select_sampled(
-            tick, demand, record_id=record, descriptor_address=cpu.reg_read(UC_ARM_REG_R0),
-            mode=read(cpu, 0xC0A7C, 4), history=read(cpu, HISTORY + (fan - 4) * 4, 4),
-            register_offset=cpu.reg_read(UC_ARM_REG_R12), prior_register=cpu.reg_read(UC_ARM_REG_R2),
-            resolved_bank=cpu.reg_read(UC_ARM_REG_R3), mapped_bank=read(cpu, FAN_BANK_SLOT, 4))
-        cpu.reg_write(UC_ARM_REG_R1, duty)
+    duty = policy.select_sampled(
+        tick, cpu.reg_read(UC_ARM_REG_R1), record_id=record, descriptor_address=cpu.reg_read(UC_ARM_REG_R0),
+        mode=read(cpu, 0xC0A7C, 4), history=read(cpu, HISTORY + (fan - 4) * 4, 4),
+        register_offset=cpu.reg_read(UC_ARM_REG_R12), prior_register=cpu.reg_read(UC_ARM_REG_R2),
+        resolved_bank=cpu.reg_read(UC_ARM_REG_R3), mapped_bank=read(cpu, FAN_BANK_SLOT, 4))
+    cpu.reg_write(UC_ARM_REG_R1, duty)
     return record
 
 
@@ -389,13 +382,15 @@ def check_issue_completion(program: ArmProgram) -> None:
     record = 0x192000
     descriptor = record + 0x30
 
-    def stage(tick: int, demand: int) -> int:
-        """Present an ordinary fan-4 pass with the prior register still at 93."""
+    def stage(tick: int, demand: int, *, prior: int = 93, excluded: bool = False) -> int:
+        """Present fan-4 operands, optionally latching a nonautomatic selection."""
         assert policy.begin_sampled(4)
+        if excluded:
+            policy.exclude()
         for kind, value in enumerate((demand, 0, 0, 12, 20, 0)):
             policy.capture_sample(kind, 0 if kind == 2 else record, value)
         return policy.select_sampled(tick, demand, record_id=record, descriptor_address=descriptor,
-                                     mode=1, history=demand, register_offset=19, prior_register=93,
+                                     mode=1, history=demand, register_offset=19, prior_register=prior,
                                      resolved_bank=0x30000, mapped_bank=0x30000)
 
     outcomes = (
@@ -418,6 +413,17 @@ def check_issue_completion(program: ArmProgram) -> None:
         issued = stage(2000, 86)
         assert issued == expected, (label, issued)
         print(f"completion {label}: following native 86 issued {issued}")
+
+    # Identical operand values can follow manual or ordinary selection.
+    # A latched exception must win even when every later sample looks ordinary.
+    policy.initialize()
+    assert policy.configure(5000) and stage(0, 93) == 93
+    policy.complete_issue(0, REGISTER, 93)
+    assert stage(1000, 86) == 93
+    policy.complete_issue(0, REGISTER, 93)
+    assert stage(2000, 86, excluded=True) == 86
+    policy.complete_issue(0, REGISTER, 86)
+    assert stage(3000, 79, prior=86) == 79
 
 
 if __name__ == "__main__":
