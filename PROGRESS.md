@@ -67,6 +67,8 @@ The cache reissue and normal output calls observed in the reference are differen
 
 For the full regression run, extract the [archive](holoshed-replay-complete.zip) and run `bash offline/verify-replay.sh /path/to/stock/app.elf` with Unicorn available to Python. Set `REPLAY_PYTHON` to choose a virtual environment. The script checks the manifest, runs the bundled unit suite and compares all archived reference outputs.
 
+From the project checkout, use `bash offline/verify-replay.sh --worktree /path/to/stock/app.elf` with the same dependencies. This compiles and executes the working sources. It checks the six tracked evidence files and archived expected outputs against the replay manifest before the first test. This lets a source edit be tested against the previous reference results without repackaging it. A clean Git export contains all required project files. The stock application ELF is supplied separately in both modes.
+
 ### Compiled worker state and controls
 
 The sampled candidate now exposes nine C entry points that take one worker-frame pointer. Initialization, configuration, the grouped enable check, channel entry, sample capture, exclusion, selection, completion and invalidation address their own state through that pointer. The ARM compiler lays out the 168-byte frame on an eight-byte boundary. The test reads the layout from a dedicated object section when placing the frame and checking bounds. Stock fan instructions run on the stack below it. The harness still supplies the entry calls, the nine issue words and the clock address. [C implementation](offline/qualification/bounded_hold.c) · [Emulator binding](offline/qualification/bounded_arm.py)
