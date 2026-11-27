@@ -28,7 +28,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x200B2C94
     child = 0x10A00  # Native task record pointers can be encoded in 512-byte units.
     for address, value in ((0x10810, child), (0x203B5B40, 0x10600), (0x10620, 0x10400 >> 9),
-                           (0x10478, 0x10300), (child + 0x158, 4)):
+                           (0x10478, 0x12000 if linked is not None else 0x10300), (child + 0x158, 4)):
         cpu.mem_write(address, struct.pack("<I", value))
     # Fields established earlier on this specific successful constructor path.
     cpu.mem_write(child + 0x90, struct.pack("<4I", 190, 255, 1, 1))
@@ -103,6 +103,14 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert cpu.mem_read(child, len(expected)) == expected
 
     association = ChildAssociation(cpu, kernel, child, linked) if linked is not None else None
+    if association:
+        # Model HEALTH as the current space in slot zero, with its five initial stack pages.
+        stack_pages = 0x18000
+        cpu.mem_map(stack_pages, 4096, 3)
+        cpu.mem_write(0x203B5BE0, struct.pack("<I", association.space))
+        cpu.mem_write(association.space + 0x64, struct.pack("<I", stack_pages))
+        for page in range(lower, upper, 4096):
+            cpu.mem_write(stack_pages + 4 * (page >> 12), struct.pack("<I", page | 0xFFE))
     try:
         result = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
                          missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True,
@@ -141,7 +149,7 @@ def main() -> None:
                 result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
                                    True, linked)
             boundary = result["application"]
-            assert (boundary["r0"], boundary["r1"]) == ((1, 58) if linked else (4, 162))
+            assert (boundary["r0"], boundary["r1"]) == ((276, 54) if linked else (4, 162))
             results[name] = result
         print(json.dumps(results, indent=2))
         return

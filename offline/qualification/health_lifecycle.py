@@ -382,7 +382,10 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             boundary["operation_179"] = dict(argument=block, words=words)
             if (complete_first_packet and words == (384, 40, 0, 0) and namespace.completed_request is None
                     and namespace.tasks[boundary["r0"]].stack_bounds is not None):
-                assumptions.append("operation 179 uses a free request record and direct caller buffer")
+                if child_association:
+                    assumptions.append("operation 179 uses a free request record and five modeled current-space stack pages")
+                else:
+                    assumptions.append("operation 179 uses a free request record and direct caller buffer")
                 store(machine, block + 12, 1, 4)
                 namespace.completed_request = (block, 0x80000000)
                 boundary["first_packet"] = dict(task=boundary["r0"], address=block, result=(384, 40, 0, 1),
@@ -448,9 +451,27 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             assumptions.append("operation 137 uses a pre-dispatch child with zero initial flags and queue link")
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif (child_association and "child_mask_request" in boundary and number == 2
-              and (boundary["r0"], boundary["r1"]) == (1, 58)):
+              and (boundary["r0"], boundary["r1"]) == (1, 58) and "peer_handles" not in boundary):
             boundary["object_1_request"] = [machine.reg_read(reg) for reg in
                                             (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)]
+            assert boundary["object_1_request"][:2] == [0, 0]
+            # The operation wrapper keeps its two destination pointers in R5/R6,
+            # saved by the generic supervisor wrapper before loading its arguments.
+            boundary["peer_destinations"] = struct.unpack("<II", machine.mem_read(machine.reg_read(UC_ARM_REG_SP), 8))
+            outputs = child_association.allocate_peer_pair((namespace.allocate(), namespace.allocate()))
+            boundary["peer_handles"] = outputs
+            assumptions.append("local object 1 backs the current address space with two free records")
+            machine.reg_write(UC_ARM_REG_R3, outputs[0])
+            machine.reg_write(UC_ARM_REG_R5, outputs[1])
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif (child_association and "peer_handles" in boundary and number == 2
+              and (boundary["r0"], boundary["r1"]) == (boundary["accepted_frame"]["task"], 54)
+              and "child_activation" not in boundary):
+            published = tuple(struct.unpack("<I", machine.mem_read(address, 4))[0]
+                              for address in boundary["peer_destinations"])
+            assert published == boundary["peer_handles"]
+            boundary["published_peers"] = published
+            boundary["child_activation"] = dict(state=0, scheduler_entry=child_association.trace_child_activation())
             machine.emu_stop()
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)

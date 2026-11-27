@@ -4,7 +4,7 @@ import struct
 
 from unicorn import UC_HOOK_CODE, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R5, UC_ARM_REG_R9, UC_ARM_REG_SP)
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
 
 class ChildAssociation:
@@ -29,22 +29,26 @@ class ChildAssociation:
         assert (self.pair_setter, adapter, kind) == (0x200AD27C, 2, 6)
         self.mask_setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 137)
         assert (self.mask_setter, adapter, kind) == (0x200ACDCC, 2, 6)
-        cpu.mem_map(self.space, 5 * 4096, 3)
+        self.pair_allocator, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 58)
+        assert (self.pair_allocator, adapter, kind) == (0x200A6774, 24, 3)
+        self.activate, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 54)
+        assert self.activate == 0x200AC68C and kind == 6
+        cpu.mem_map(self.space, 6 * 4096, 3)
 
     def create(self, task: int, handle: int) -> None:
         """Run the constructor tail with its allocator returning the reserved companion slot."""
         assert (task, handle) == (276, 277) and self.handle == 0
         self.handle = handle
         cpu = self.cpu
-        # Model 21 directly indexed slots and four 64-object pages, ending in slot 277.
+        # Model 21 directly indexed slots and five 64-object pages, with two free slots following the companion.
         direct = 21
         companion = self.page + (handle - 1 - direct) * 64
         self.companion = companion
         cpu.mem_write(self.space + 8, struct.pack("<I", 1))
         page_table = self.space + 0x100
-        cpu.mem_write(self.space + 0x38, struct.pack("<5I", handle, self.space + 0x200, direct, page_table, 2))
+        cpu.mem_write(self.space + 0x38, struct.pack("<5I", handle + 2, self.space + 0x200, direct, page_table, 2))
         cpu.mem_write(self.space + 0x54, struct.pack("<I", 6))
-        cpu.mem_write(page_table, struct.pack("<4I", *(self.page + i * 4096 for i in range(4))))
+        cpu.mem_write(page_table, struct.pack("<5I", *(self.page + i * 4096 for i in range(5))))
         cpu.mem_write(0x203B5B50, struct.pack("<I", self.space))
         saved = cpu.context_save()
         stack = 0x11F00
@@ -146,3 +150,66 @@ class ChildAssociation:
         assert struct.unpack_from("<I", expected, 0x158)[0] == 4
         struct.pack_into("<I", expected, 0x178, flags & ~mask)
         self.apply_child_request(self.mask_setter, mask, bits, expected)
+
+    def allocate_peer_pair(self, handles: tuple[int, int]) -> tuple[int, int]:
+        """Consume a modeled two-slot free list using the ordinary stock pair allocator."""
+        cpu = self.cpu
+        assert handles == (self.handle + 1, self.handle + 2)
+        first = self.companion + 64
+        second = first + 64
+        descriptor = self.space + 0x200
+        assert cpu.mem_read(0x10478, 4) == struct.pack("<I", self.space)
+        cpu.mem_write(descriptor, struct.pack("<I", 1 << 6 | 3))
+        cpu.mem_write(self.space + 0x34, struct.pack("<I", first))
+        for record, other, handle in ((first, second, handles[0]), (second, first, handles[1])):
+            cpu.mem_write(record, struct.pack("<I", handle << 6))
+            cpu.mem_write(record + 16, struct.pack("<II", other, other))
+        output = 0x10110
+        cpu.mem_write(output, bytes.fromhex("cccccccccccccccc"))
+        # First vary only the target backing pointer. The handler must reject this
+        # request before consuming either slot or publishing either output word.
+        free_records = bytes(cpu.mem_read(first, 128))
+        stack = cpu.reg_read(UC_ARM_REG_SP) - 8
+        for backing, expected_status in ((0, 96), (self.space, 0)):
+            cpu.mem_write(descriptor + 16, struct.pack("<I", backing))
+            cpu.reg_write(UC_ARM_REG_R0, descriptor)
+            cpu.reg_write(UC_ARM_REG_R1, output)
+            cpu.reg_write(UC_ARM_REG_R2, output + 4)
+            cpu.reg_write(UC_ARM_REG_R3, 0)
+            cpu.reg_write(UC_ARM_REG_SP, stack)
+            cpu.mem_write(stack, bytes(4))
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(self.pair_allocator, 0x11000, count=1024)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == expected_status
+            assert cpu.reg_read(UC_ARM_REG_SP) == stack
+            cpu.reg_write(UC_ARM_REG_SP, stack + 8)
+            if expected_status:
+                assert cpu.mem_read(output, 8) == bytes.fromhex("cccccccccccccccc")
+                assert cpu.mem_read(first, 128) == free_records
+                assert cpu.mem_read(self.space + 0x34, 4) == struct.pack("<I", first)
+        assert cpu.mem_read(self.space + 0x34, 4) == bytes(4)
+        for record, other, handle in ((first, second, handles[0]), (second, first, handles[1])):
+            assert cpu.mem_read(record, 4) == struct.pack("<I", handle << 6 | 2)
+            assert cpu.mem_read(record + 16, 8) == struct.pack("<II", other, 0)
+        result = struct.unpack("<II", cpu.mem_read(output, 8))
+        assert result == handles
+        return result
+
+    def trace_child_activation(self) -> int:
+        """Follow operation 54 up to the first scheduler helper, before acknowledging the syscall."""
+        cpu = self.cpu
+        task_object = 0x10800
+        assert cpu.mem_read(task_object + 16, 4) == struct.pack("<I", self.child)
+        # The stock class-six constructor sets the reciprocal pointer at 0x200ab1e4.
+        cpu.mem_write(self.child + 0x88, struct.pack("<I", task_object))
+        for offset in (0x118, 0x124):
+            assert cpu.mem_read(self.child + offset, 4) == struct.pack("<I", self.companion)
+        assert cpu.mem_read(self.child + 0x158, 4) == struct.pack("<I", 4)
+        cpu.reg_write(UC_ARM_REG_R0, task_object)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        scheduler = 0x2009BB78
+        cpu.emu_start(self.activate, scheduler, count=1024)
+        assert cpu.reg_read(UC_ARM_REG_PC) == scheduler
+        assert cpu.reg_read(UC_ARM_REG_R0) == self.child and cpu.reg_read(UC_ARM_REG_R1) == 0
+        assert cpu.mem_read(self.child + 0x158, 4) == bytes(4)
+        return scheduler

@@ -153,7 +153,7 @@
         "initial scheduling fields use fixture values 255 and 1",
         "first transfer uses two unqueued task records and zero child scheduling fields",
         "caller-to-task copy completes in full",
-        "operation 179 uses a free request record and direct caller buffer"
+        "operation 179 uses a free request record and five modeled current-space stack pages"
       ]
     },
     "stop": "kernel interface",
@@ -177,9 +177,9 @@
         "launch_sp": 1404928
       },
       "interrupt": 2,
-      "r0": 1,
-      "r1": 58,
-      "lr": 24649968,
+      "r0": 276,
+      "r1": 54,
+      "lr": 24650172,
       "creation_sizes": [
         18,
         0
@@ -294,6 +294,22 @@
         0,
         1404600
       ],
+      "peer_destinations": [
+        1378424,
+        1378444
+      ],
+      "peer_handles": [
+        278,
+        279
+      ],
+      "published_peers": [
+        278,
+        279
+      ],
+      "child_activation": {
+        "state": 0,
+        "scheduler_entry": 537508728
+      },
       "allocated_semaphores": {
         "272": null,
         "273": null,
@@ -329,12 +345,13 @@
         "initial scheduling fields use fixture values 255 and 1",
         "first transfer uses two unqueued task records and zero child scheduling fields",
         "caller-to-task copy completes in full",
-        "operation 179 uses a free request record and direct caller buffer",
-        "operation 137 uses a pre-dispatch child with zero initial flags and queue link"
+        "operation 179 uses a free request record and five modeled current-space stack pages",
+        "operation 137 uses a pre-dispatch child with zero initial flags and queue link",
+        "local object 1 backs the current address space with two free records"
       ]
     },
     "stop": "kernel interface",
-    "pc": 24644208,
-    "instruction_events": 58461
+    "pc": 24644108,
+    "instruction_events": 58487
   }
 }
