@@ -129,6 +129,22 @@ class MissingChildContext(Exception):
     """Stop the zero-table control before acknowledging an unusable saved context."""
 
 
+def parent_continuation(trace: Path, interrupted: bool) -> list[int]:
+    """Read parent instruction addresses after activation returns or the child yields."""
+    addresses = []
+    recording = False
+    with gzip.open(trace, "rt") as stream:
+        for line in stream:
+            _, task, kind, *fields = json.loads(line)
+            if interrupted:
+                recording = task == "resumed-parent"
+            elif kind == "kernel" and fields[1:3] == [276, 54]:
+                recording = True
+            if recording and kind == "instruction":
+                addresses.append(fields[0])
+    return addresses
+
+
 def main() -> None:
     """Run both fixtures and retain the successful application instruction and service trace."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -146,13 +162,17 @@ def main() -> None:
         results = {}
         for linked, name, priority, stop in ((False, "missing", 255, (4, 162)),
                                              (True, "linked", 255, (4, 116)),
-                                             (True, "child-selected", 127, (276, 63))):
+                                             (True, "child-selected", 127, (4, 116))):
             with gzip.open(args.output / f"companion-{name}.ndjson.gz", "wt") as stream:
                 result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
                                    True, linked, priority)
             boundary = result["application"]
             assert (boundary["r0"], boundary["r1"]) == stop
             results[name] = result
+        resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
+        uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)
+        assert resumed == uninterrupted and len(resumed) == 101
+        results["matched_parent_instructions"] = len(resumed)
         print(json.dumps(results, indent=2))
         return
     with gzip.open(args.output / "frame-events.ndjson.gz", "wt") as stream:

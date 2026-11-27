@@ -350,7 +350,7 @@
         "caller-to-task copy completes in full",
         "operation 179 uses a free request record and five modeled current-space stack pages",
         "operation 137 uses a pre-dispatch child with zero initial flags and queue link",
-        "local object 1 backs the current address space with two free records",
+        "local object 1 backs the current address space with three free records",
         "initial task is the sole runnable task before child activation with effective weight one"
       ]
     },
@@ -375,9 +375,9 @@
         "launch_sp": 1404928
       },
       "interrupt": 2,
-      "r0": 276,
-      "r1": 63,
-      "lr": 24649700,
+      "r0": 4,
+      "r1": 116,
+      "lr": 24647532,
       "creation_sizes": [
         18,
         0
@@ -511,20 +511,37 @@
         "reschedule": true
       },
       "child_service_inputs": [
-        2,
-        0,
-        0
+        1,
+        1405432,
+        1405392
       ],
       "suspended_parent": {
         "pc": 24644108,
         "sp": 1404588,
         "status": 0
       },
+      "child_allocation": {
+        "owner": 276,
+        "handle": 280,
+        "destination": 1405404
+      },
+      "peer_request": {
+        "source": 280,
+        "peer": 279,
+        "argument": 1405432
+      },
+      "child_wait": {
+        "state": 21,
+        "selected_record": 66560,
+        "child_pc": 24644208,
+        "child_sp": 1405328
+      },
       "allocated_semaphores": {
         "272": null,
         "273": null,
         "274": null,
-        "275": null
+        "275": null,
+        "281": null
       },
       "constructor_events": [
         {
@@ -557,13 +574,14 @@
         "caller-to-task copy completes in full",
         "operation 179 uses a free request record and five modeled current-space stack pages",
         "operation 137 uses a pre-dispatch child with zero initial flags and queue link",
-        "local object 1 backs the current address space with two free records",
+        "local object 1 backs the current address space with three free records",
         "initial task is the sole runnable task before child activation with effective weight one",
         "modeled context switch restores submitted child registers; other registers use launch defaults"
       ]
     },
     "stop": "kernel interface",
     "pc": 24644208,
-    "instruction_events": 58522
-  }
+    "instruction_events": 58718
+  },
+  "matched_parent_instructions": 101
 }

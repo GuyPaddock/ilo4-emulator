@@ -197,10 +197,11 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
 
     cold_context = cpu.context_save() if child_association else None
     suspended_parent = None
+    waiting_child = None
 
     def kernel(machine: Uc, number: int, data: object) -> None:
         """Stop at the first unmodeled kernel operation with caller evidence."""
-        nonlocal suspended_parent
+        nonlocal suspended_parent, waiting_child
         boundary.update(interrupt=number, r0=machine.reg_read(UC_ARM_REG_R0),
                         r1=machine.reg_read(UC_ARM_REG_R1), lr=machine.reg_read(UC_ARM_REG_LR))
         if tagged_launch:
@@ -214,7 +215,39 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             boundary["suspended_parent"] = dict(pc=suspended_parent.reg_read(UC_ARM_REG_PC),
                                                 sp=suspended_parent.reg_read(UC_ARM_REG_SP),
                                                 status=suspended_parent.reg_read(UC_ARM_REG_R0))
-            machine.emu_stop()
+            if (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 63) and "child_allocation" not in boundary:
+                assert boundary["child_service_inputs"] == [2, 0, 0]
+                destination = read(machine, machine.reg_read(UC_ARM_REG_SP), 4)
+                handle = child_association.allocate_child_object(namespace.allocate())
+                boundary["child_allocation"] = dict(owner=namespace.current, handle=handle, destination=destination)
+                machine.reg_write(UC_ARM_REG_R0, 0)
+                machine.reg_write(UC_ARM_REG_R3, handle)
+            else:
+                allocation = boundary["child_allocation"]
+                assert read(machine, allocation["destination"], 4) == allocation["handle"]
+                if (number, boundary["r0"], boundary["r1"]) == (2, allocation["handle"], 59) and "peer_request" not in boundary:
+                    peer, argument = boundary["child_service_inputs"][:2]
+                    assert peer == boundary["published_peers"][1]
+                    lower, upper = namespace.tasks[namespace.current].stack_bounds
+                    assert lower <= argument < upper
+                    child_association.submit_peer_request(peer, argument)
+                    boundary["peer_request"] = dict(source=allocation["handle"], peer=peer, argument=argument)
+                    machine.reg_write(UC_ARM_REG_R0, 0)
+                elif (number, boundary["r0"], boundary["r1"]) == (2, 1, 56):
+                    assert boundary["child_service_inputs"][0] == 1
+                    parent_record = child_association.wait_for_child_event()
+                    waiting_child = machine.context_save()
+                    task = namespace.tasks[namespace.current]
+                    boundary["child_wait"] = dict(state=21, selected_record=parent_record,
+                                                  child_pc=waiting_child.reg_read(UC_ARM_REG_PC),
+                                                  child_sp=waiting_child.reg_read(UC_ARM_REG_SP))
+                    namespace.current = task.parent
+                    machine.context_restore(suspended_parent)
+                    trace.task = "resumed-parent"
+                    trace.record("task", namespace.current, machine.reg_read(UC_ARM_REG_PC),
+                                 machine.reg_read(UC_ARM_REG_SP))
+                else:
+                    machine.emu_stop()
         elif (namespace and not processor_result and (number, boundary["r0"], boundary["r1"], boundary["lr"])
                 == (2, namespace.current, 30, 0x1782578)):
             midr = machine.cpr_read(15, 0, 0, 0, 0, 0, False)
@@ -472,7 +505,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             boundary["peer_destinations"] = struct.unpack("<II", machine.mem_read(machine.reg_read(UC_ARM_REG_SP), 8))
             outputs = child_association.allocate_peer_pair((namespace.allocate(), namespace.allocate()))
             boundary["peer_handles"] = outputs
-            assumptions.append("local object 1 backs the current address space with two free records")
+            assumptions.append("local object 1 backs the current address space with three free records")
             machine.reg_write(UC_ARM_REG_R3, outputs[0])
             machine.reg_write(UC_ARM_REG_R5, outputs[1])
             machine.reg_write(UC_ARM_REG_R0, 0)
@@ -526,6 +559,9 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
         reason = "native libc error handler"
         boundary["cleared_output"] = read(cpu, boundary["output_slot"], 4)
         assert boundary["cleared_output"] == 0 and cpu.reg_read(UC_ARM_REG_R0) == 1
+    if waiting_child is not None:
+        assert trace.task == "resumed-parent" and namespace.current == 4
+        assert waiting_child.reg_read(UC_ARM_REG_PC) == boundary["child_wait"]["child_pc"]
     if explore:
         if probe_clocks and namespace:
             boundary["allocated_semaphores"] = namespace.semaphores
