@@ -15,27 +15,43 @@ def inline_pjfs_record(slot: int) -> int:
 class PagedNamespace:
     """Keep the stock inline records, page directory, and free list on one kernel machine."""
 
-    def __init__(self, cpu: Uc, space: int, owner: int, pages: int) -> None:
-        """Supply five pages of storage and execute the zero-count layout calculation."""
+    def __init__(self, cpu: Uc, space: int, owner: int, pages: int, selector: int = 0, page_count: int = 5) -> None:
+        """Supply fixture-owned storage and execute the layout calculation for the given selector."""
         self.cpu = cpu
         self.space = space
         self.pages = pages
-        self.stack = pages + 6 * 4096
+        self.page_count = page_count
+        self.stack = pages + (page_count + 1) * 4096
         cpu.mem_map(space, 4096, 3)
-        cpu.mem_map(pages, 6 * 4096, 3)
+        cpu.mem_map(pages, self.stack - pages, 3)
         saved = cpu.context_save()
         try:
             cpu.reg_write(UC_ARM_REG_SP, self.stack - 256)
-            cpu.reg_write(UC_ARM_REG_R6, 0)
+            cpu.reg_write(UC_ARM_REG_R6, selector)
             cpu.emu_start(0x2009a428, 0x2009a46c, count=32)
             offset = cpu.reg_read(UC_ARM_REG_R8)
-            assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009a46c and offset == 448
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009a46c and offset == {0: 448, 64: 704}[selector]
         finally:
             cpu.context_restore(saved)
-        self._call(0x200a9ebc, space, owner, 0, offset)
-        assert cpu.mem_read(space + 0x3c, 8) == struct.pack("<II", space + offset, 57)
+        self._call(0x200a9ebc, space, owner, 4096 if selector == 64 else 0, offset)
+        self.inline_count = (4096 - offset) // 64
+        self.inline_base = space + offset
+        assert cpu.mem_read(space + 0x3c, 8) == struct.pack("<II", self.inline_base, self.inline_count)
         # The original creator sets the indexed-space flag immediately after initialization.
-        cpu.mem_write(space + 8, struct.pack("<I", 1))
+        if selector == 64:
+            try:
+                cpu.reg_write(UC_ARM_REG_SP, self.stack - 256)
+                cpu.reg_write(UC_ARM_REG_R6, space)
+                cpu.reg_write(UC_ARM_REG_R8, offset)
+                cpu.emu_start(0x2009a58c, 0x2009a5ac, count=16)
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009a5ac
+                entries, base = struct.unpack("<II", cpu.mem_read(space + 0x158, 8))
+                assert entries >= selector and base + entries * 4 == self.inline_base
+                assert cpu.mem_read(space + 0x170, 4) == struct.pack("<I", 4096)
+            finally:
+                cpu.context_restore(saved)
+        else:
+            cpu.mem_write(space + 8, struct.pack("<I", 1))
 
     def _call(self, entry: int, *arguments: int) -> int:
         """Execute a kernel routine on a private stack and retain its nonstack memory effects."""
@@ -54,7 +70,7 @@ class PagedNamespace:
 
     def supply(self, index: int) -> None:
         """Link one of the fixture's physical pages into the stock reserve."""
-        assert 0 <= index < 5
+        assert 0 <= index < self.page_count
         self._call(0x200a993c, self.space, self.pages + index * 4096)
 
     def grow(self, count: int) -> int:

@@ -591,7 +591,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                              initial_priority: int | None = None, initial_file: bytes = b"",
                              sram_directory: Literal["empty", "registered"] | None = None,
                              model_space_owner: bool = False, cpu_model: int | None = None,
-                             experimental_pages: int = 0, paged: bool = False) -> dict[str, object]:
+                             experimental_pages: int = 0, namespace_selector: int | None = None, boot_pages: int = 5) -> dict[str, object]:
     """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     if cpu_model is not None:
@@ -600,16 +600,17 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
     provider = initialize_service_directory(kernel, cpu_model)
     trace = Trace(stream, {"instruction", "kernel", "task"}, 180000)
     trace.task = "PJFS-initial"
+    paged = namespace_selector is not None
     kernel_trace = Trace(kernel_stream, {"instruction"}, 220000 if paged else (60000 if cpu_model is not None else 40000))
     kernel_trace.task = "PJFS-initial-kernel"
     kernel_trace.attach(provider)
     provider.ctl_flush_tb()
     space, task, stack = 0x40000, 0x10400, 0x11f00
     record_for = inline_pjfs_record
-    if paged:
-        assert experimental_pages == 2 and initial_priority == 255
-        namespace = PagedNamespace(provider, space, 0x1c000, 0x900000)
-        for index in reversed(range(5)):
+    if namespace_selector is not None:
+        assert initial_priority == 255 and (experimental_pages == 2 or namespace_selector == 64)
+        namespace = PagedNamespace(provider, space, 0x1c000, 0x900000, namespace_selector, boot_pages)
+        for index in reversed(range(boot_pages)):
             namespace.supply(index)
         assert namespace.grow(288) == 0
         namespace.reserve_boot_slots(kernel, 268, slot)
@@ -720,14 +721,14 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         elif (paged or experimental_pages == 3) and media_startup and (handle, operation) in ((1, 93), (1, 85)) and constructor_names:
             free_head, slots, table, inline_slots = struct.unpack("<4I", provider.mem_read(space + 0x34, 16))
             assert free_head == 0 and 288 <= slots <= 290
-            assert (table, inline_slots) == ((space + 448, 57) if paged else (0x40400, 288))
+            assert (table, inline_slots) == ((namespace.inline_base, namespace.inline_count) if paged else (0x40400, 288))
             handler = 0x200ae594 if operation == 93 else 0x200ae518
             status = dispatch_initial_service(provider, guest, handler, admitted=True)
             allocated = guest.reg_read(UC_ARM_REG_R3)
             assert status == 0 and allocated == slots + 1
             if paged:
                 record = record_for(allocated)
-                assert record == 0x904000 + (allocated - 250) * 64
+                assert record == 0x904000 + (allocated - inline_slots - 3 * 64 - 1) * 64
             else:
                 page_table = page + 8192
                 assert provider.mem_read(space + 0x44, 4) == struct.pack("<I", page_table)
@@ -775,7 +776,12 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert status == 44 and guest.reg_read(UC_ARM_REG_R3) == 0
             events[-1].update(pool_head=0, pool_count=0, result=0)
         elif (handle, operation) == (1, 19) and cpu_model is not None:
-            assert provider.mem_read(space + 0x14, 8) == bytes(8)
+            pool_head, pool_count = struct.unpack("<II", provider.mem_read(space + 0x14, 8))
+            if boot_pages == 15:
+                assert pool_count == 9
+                page = pool_head
+            else:
+                assert (pool_head, pool_count) == (0, 0)
             # Restore the boot root binding used to build the imported namespace.
             assert provider.mem_read(0x60410, 4) == struct.pack("<I", 0x60000)
             provider.mem_write(0x203b5670, struct.pack("<I", 0x60000))
@@ -783,12 +789,13 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                 page = supply_experimental_pages(provider, space, experimental_pages, ctypes.addressof(pool_backing))
             status = dispatch_initial_service(provider, guest, 0x200a9b74, admitted=True)
             result = guest.reg_read(UC_ARM_REG_R3)
-            if experimental_pages:
+            if experimental_pages or boot_pages == 15:
+                initial_count = experimental_pages or pool_count
                 assert status == 0 and result == 283
                 physical = record_for(result)
                 assert provider.mem_read(physical + 24, 8) == struct.pack("<II", page, page + 4095)
-                assert provider.mem_read(space + 24, 4) == struct.pack("<I", experimental_pages - 1)
-                events[-1].update(pool_head=page, pool_count=experimental_pages, result=result)
+                assert provider.mem_read(space + 24, 4) == struct.pack("<I", initial_count - 1)
+                events[-1].update(pool_head=page, pool_count=initial_count, result=result)
             else:
                 assert status == 44 and result == 0
                 events[-1].update(pool_head=0, pool_count=0, result=0)
@@ -920,7 +927,24 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                 entry = 4 * ((base >> 12) + index)
                 assert table[entry:entry + 4] == bytes(4)
                 struct.pack_into("<I", table, entry, 0xd000aff2 + index * 4096)
+            before_table = bytes(provider.mem_read(0x18000, 4096))
+            before_record = bytes(provider.mem_read(record, 64))
+            before_pool = struct.unpack("<II", provider.mem_read(space + 0x14, 8))
             status = dispatch_initial_service(provider, guest, 0x2009ad48, admitted=True, instruction_limit=40000)
+            if namespace_selector == 64:
+                after_pool = struct.unpack("<II", provider.mem_read(space + 0x14, 8))
+                if boot_pages == 5:
+                    assert before_pool == after_pool == (0, 0) and status == 85
+                    assert provider.mem_read(0x18000, 4096) == before_table
+                    assert provider.mem_read(record, 64) == before_record
+                    events[-1].update(status=status, pool_before=before_pool, pool_after=after_pool)
+                    guest.reg_write(UC_ARM_REG_R0, status)
+                    guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
+                    events.append(dict(handle=guest.reg_read(UC_ARM_REG_R0), operation=guest.reg_read(UC_ARM_REG_R1),
+                                       first=guest.reg_read(UC_ARM_REG_R3)))
+                    break
+                assert boot_pages == 15 and (before_pool[1], after_pool[1]) == (10, 9)
+                events[-1].update(pool_before=before_pool, pool_after=after_pool)
             assert status == 0 and provider.mem_read(0x18000, 4096) == table
             assert provider.mem_read(record + 60, 4) == struct.pack("<I", pages)
             events[-1].update(cache_line_bytes=lines, mapped_pages=pages, first_pte=0xd000aff2)
@@ -1160,7 +1184,9 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             expected.extend(((279, 7), (259, 5)))
             if model_space_owner:
                 expected.extend(((279, 8), (280, 8), (280, 20), (280, 21)))
-                if cpu_model is None:
+                if namespace_selector == 64 and boot_pages == 5:
+                    expected.append((280, 22))
+                elif cpu_model is None:
                     assert events[-1]["first"] == 279
                 else:
                     expected.extend(((280, 7), (4, 94), (4, 45), (257, 5), (281, 9), (281, 7),
@@ -1180,6 +1206,8 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                             else:
                                 expected.append((5, 152))
                                 lookups.append("MRFYIRAM")
+                    elif boot_pages == 15:
+                        expected.append((282, 5))
                     else:
                         expected.append((316312, 7))
             else:
@@ -1286,15 +1314,19 @@ def main() -> None:
         result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=127,
                       modeled_task_file="", modeled_directory="registered", modeled_space_owner=True, cpu_model=label)
         launch_results.append(result)
-    for pages, priority, label, paged in ((1, 127, "1", False), (2, 127, "2", False), (2, 255, "2-high", False),
-                                          (3, 255, "3-high", False), (2, 255, "2-paged", True)):
+    for pages, priority, label, selector in ((1, 127, "1", None), (2, 127, "2", None), (2, 255, "2-high", None),
+                                          (3, 255, "3-high", None), (2, 255, "2-paged", 0),
+                                          (0, 255, "empty-pjfs-layout", 64), (0, 255, "15-pjfs-layout", 64)):
         with (gzip.open(args.output / f"pjfs-pool-{label}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"kernel-pool-{label}.ndjson.gz", "wt") as kernel_stream):
             result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, 7, True, priority,
                                               sram_directory="registered", model_space_owner=True,
-                                              cpu_model=UC_CPU_ARM_926, experimental_pages=pages, paged=paged)
-        if paged:
-            result.update(namespace_pages=5, inline_slots=57, reserved_static_slots=267)
+                                              cpu_model=UC_CPU_ARM_926, experimental_pages=pages, namespace_selector=selector,
+                                              boot_pages=15 if label == "15-pjfs-layout" else 5)
+        if selector is not None:
+            result.update(namespace_pages=5, inline_slots={0: 57, 64: 53}[selector], reserved_static_slots=267)
+        if selector == 64:
+            result.update(namespace_selector=selector, modeled_boot_pages=15 if label == "15-pjfs-layout" else 5)
         result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=priority,
                       modeled_task_file="", modeled_directory="registered", modeled_space_owner=True,
                       cpu_model="arm926", experimental_pages=pages)

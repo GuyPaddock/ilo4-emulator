@@ -5,7 +5,7 @@ import struct
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE, Uc
-from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R5, UC_ARM_REG_SP,
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R5, UC_ARM_REG_SP,
                                UC_CPU_ARM_926)
 
 from pjfs_board_memory import initialize_cache_geometry
@@ -79,7 +79,23 @@ def check_root_boot(kernel: bytes) -> None:
         assert cpu.mem_read(task + 0x1ec, 8) == struct.pack("<II", lower, upper)
         pointer, length = struct.unpack("<II", cpu.mem_read(task + 0xc4, 8))
         assert length == len(name) and cpu.mem_read(pointer, length + 1) == name + b"\0"
-    assert cpu.mem_read(space + 0x34, 4) == struct.pack("<I", record(130))
+    free_head = struct.pack("<I", record(130))
+    assert cpu.mem_read(space + 0x34, 4) == free_head
+
+    # Select the constructed Initial context explicitly. Scheduling is outside this test.
+    initial = int.from_bytes(cpu.mem_read(record(126) + 16, 4), "little")
+    sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
+    cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
+    cpu.mem_write(0x203b5b34, bytes(4))  # Model completion of the dispatch into Initial.
+    cpu.reg_write(UC_ARM_REG_SP, sp)
+    cpu.emu_start(pc, 0x2009d708, count=256)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d708
+    assert cpu.mem_read(0x200ee094, 4) == struct.pack("<I", record(1))
+    # Call the loader's real page source on exactly that root state.
+    cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+    cpu.emu_start(0x2009584c, 0x11000, count=512)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+    assert cpu.mem_read(space + 0x34, 4) == free_head
 
 
 if __name__ == "__main__":
