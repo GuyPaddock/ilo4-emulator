@@ -82,7 +82,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             accept_region: bool = False, missing_file: bool = False,
             parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False,
             write_child_name: bool = False, omit_name_storage: bool = False,
-            apply_child_priority: bool = False, set_child_timer: bool = False, complete_first_packet: bool = False) -> dict:
+            apply_child_priority: bool = False, set_child_timer: bool = False, complete_first_packet: bool = False,
+            clock_classes: tuple[int, int] = (0, 0)) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -185,8 +186,12 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R0, 1)
         elif (probe_clocks and reject_region and len(assumptions) in (1, 2)
               and (boundary["r0"], boundary["r1"]) == ((3 if len(assumptions) == 1 else 6), 72)):
-            assumptions.append(f'clock object {boundary["r0"]}: successful query with synthetic class zero')
-            machine.reg_write(UC_ARM_REG_R3, 0)
+            clock_class = clock_classes[len(assumptions) - 1]
+            if not 0 <= clock_class <= 7:
+                raise ValueError("clock class must fit the native three-bit field")
+            label = str(clock_class) if clock_class else "zero"
+            assumptions.append(f'clock object {boundary["r0"]}: successful query with synthetic class {label}')
+            machine.reg_write(UC_ARM_REG_R3, clock_class)
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif probe_clocks and namespace and (boundary["r0"], boundary["r1"]) == (1, 93):
             machine.reg_write(UC_ARM_REG_R3, namespace.create_semaphore())

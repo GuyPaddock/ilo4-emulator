@@ -56,6 +56,22 @@ def verify_query(kernel: bytes, model: int | None) -> tuple[int, int]:
     return midr, stores[0][2]
 
 
+def verify_clock_query(kernel: bytes) -> None:
+    """Compare all clock classes with both zero and set neighboring bits."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 72)
+    assert (target, adapter, kind) == (0x200A2C18, 7, 7)
+    for clock_class in range(8):
+        for neighbor_bits in (0, 0xFFFFFF1F):
+            cpu = make_service_machine(kernel, None)
+            cpu.mem_write(0x1081C, struct.pack("<I", neighbor_bits | clock_class << 5))
+            cpu.mem_write(0x10000, b"X" * 8)
+            expected = bytearray(cpu.mem_read(0x10000, 0x1000))
+            struct.pack_into("<I", expected, 0, clock_class)
+            cpu.emu_start(target, 0x11000, count=128)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+            assert cpu.mem_read(0x10000, len(expected)) == expected
+
+
 def verify_region_query(kernel: bytes, address: int, length: int) -> None:
     """Exercise the admitted region handler with independently varied object fields."""
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 7)
@@ -310,6 +326,8 @@ def main() -> None:
     size, stored = struct.unpack_from("<II", image, 0xEF1B1C + 44)
     kernel = decode_payload(image[0xEF1F60:0xEF1B1C + stored], size)
     assert hashlib.sha256(kernel).hexdigest() == "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+    verify_clock_query(kernel)
+    print("Matched sixteen clock queries covering all three-bit classes")
     verify_child_setup_packet(kernel)
     print("Matched free and linked first child setup requests")
     verify_child_timer(kernel)
