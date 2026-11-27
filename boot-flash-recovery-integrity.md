@@ -43,6 +43,17 @@ python3 -B -m unittest discover -s offline/recovery -v
 
 The paired audit checks the identities of both references, decodes the application from the proposed container, and compares those bytes with the proposed ELF. Its JSON records separate results for packed-byte approval, ELF-byte approval, and agreement between representations. A file-scope pass requires all three. It rejects changes in container length or the application record header before decoding and uses the reference's decoded size as a hard bound. The stock pair passed. Flipping a bit in a scratch copy of the footer left the extracted application identical and failed packed approval. Flipping a bit in the supplied scratch ELF left packed approval intact and failed both ELF approval and the re-extraction check. The current packed policy admits only stock bytes. Device signature validation and physical flash behavior remain separate qualification gates. [Recorded controls](evidence/ilo277-pair-controls.json)
 
+### Placement decision for the compiled worker
+
+I repeated the nine-entry measurement with the same freestanding C, Clang 23.1.6, function sections and a garbage-collecting relocatable link. Text byte counts exclude call sites, runtime state and associated metadata. The Thumb objects were compiled for sizing only.
+
+| Instruction set | `-O2` | `-Os` | `-Oz` |
+|---|---:|---:|---:|
+| ARM | 1,368 | 1,388 | 1,456 |
+| Thumb | 896 | 896 | 940 |
+
+All six linked objects had zero undefined symbols. Even the smallest exceeds the 184-byte memory tail by 712 bytes. That tail has zero file-backed bytes under the stock load descriptor. The next load segment starts at the end of the current executable mapping in memory and at the end of its stored text in the file. The pinned application is statically linked and stripped. `llvm-readelf -rW` reports no relocations. The project contains no target linker map or relocatable HEALTH inputs. Extending the segment across that boundary requires a new layout and evidence that references to displaced content remain valid. An explicit allocation from a target build map, matching relinkable module inputs and a loader contract, or an integrated engineering build with a reviewable map would change this decision. This offline placement gate is independent of signing and physical recovery.
+
 ## What still requires evidence
 
 | Question | Decision for HoloShed |
