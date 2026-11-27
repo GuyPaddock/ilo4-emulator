@@ -12,11 +12,11 @@ from typing import TextIO
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_SP)
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_SP)
 
 from check_child_frame import run_frame
 from filesystem_reply import FilesystemReply, transfer_endpoint
-from health_lifecycle import Trace, map_partition
+from health_lifecycle import Trace, map_partition, startup
 from stock_tail import IMAGE_HASH
 from verify_processor_query import initialize_service_directory, load_kernel, lookup_service, make_service_machine
 
@@ -36,12 +36,38 @@ def initialize_indexed_space(cpu: Uc, space: int, free_handles: tuple[int, ...])
     return records
 
 
-def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int, limit: int) -> tuple[int, int]:
+def allocate_provider_semaphore(broker_cpu: Uc, kernel: bytes, operation: int, initial_count: int) -> int:
+    """Run the stock service and check the allocated object's identity, type and count."""
+    entry, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + operation * 8)
+    assert (adapter, kind) == ((7 if operation == 93 else 4), 3)
+    saved = broker_cpu.context_save()
+    try:
+        broker_cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+        broker_cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        broker_cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        broker_cpu.reg_write(UC_ARM_REG_R1, 0x10110 if operation == 93 else initial_count)
+        broker_cpu.reg_write(UC_ARM_REG_R2, 0x10110)
+        broker_cpu.emu_start(entry, 0x11000, count=2048)
+        assert broker_cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and broker_cpu.reg_read(UC_ARM_REG_R0) == 0
+        value = int.from_bytes(broker_cpu.mem_read(0x10110, 4), "little")
+        record = 0x40400 + (value - 1) * 64
+        assert broker_cpu.mem_read(record, 4) == struct.pack("<I", value << 6 | 9)
+        assert broker_cpu.mem_read(record + 24, 8) == struct.pack("<II", 2 if operation == 93 else 1, initial_count)
+    finally:
+        broker_cpu.context_restore(saved)
+    return value
+
+
+def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int, limit: int, is_initialized: bool) -> tuple[int, int]:
     """Allocate the first pair from the modeled free suffix of the provider table."""
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 58)
     assert (adapter, kind) == (24, 3)
     space = 0x40000
-    first, second, *remaining = initialize_indexed_space(cpu, space, tuple(range(first_handle, limit + 1)))
+    if not is_initialized:
+        initialize_indexed_space(cpu, space, tuple(range(first_handle, limit + 1)))
+    first = space + 0x400 + (first_handle - 1) * 64
+    second = first + 64
+    assert cpu.mem_read(space + 0x34, 4) == struct.pack("<I", first)
     cpu.mem_write(0x10478, struct.pack("<I", space))
     cpu.mem_write(0x10810, struct.pack("<I", space))
     cpu.reg_write(UC_ARM_REG_R0, 0x10800)
@@ -54,7 +80,7 @@ def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int, limit: int) -> tupl
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
     handles = struct.unpack("<II", cpu.mem_read(0x10000, 8))
     assert handles == (first_handle, first_handle + 1)
-    assert cpu.mem_read(space + 0x34, 4) == struct.pack("<I", remaining[0] if remaining else 0)
+    assert cpu.mem_read(space + 0x34, 4) == struct.pack("<I", second + 64 if limit > first_handle + 1 else 0)
     for handle, record, peer in zip(handles, (first, second), (second, first), strict=True):
         assert cpu.mem_read(record, 4) == struct.pack("<I", handle << 6 | 2)
         assert cpu.mem_read(record + 16, 4) == struct.pack("<I", peer)
@@ -62,31 +88,53 @@ def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int, limit: int) -> tupl
 
 
 def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query: bytes, broker_stream: TextIO,
-           replies: list[FilesystemReply], setup_limit: int | None = None) -> dict:
+           replies: list[FilesystemReply], setup_limit: int | None = None, boot_prefix: bool = False) -> dict:
     """Follow the provider from its connection-table initializer through server-reference publication."""
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     offset = 0x16596fc
     table = struct.unpack_from("<I", image, offset + 4)[0]
-    map_partition(cpu, image, offset - 0x3d85000, table, 12)
-    frame = 0x4001000
-    cpu.mem_map(frame - 4096, 8192, 3)
-    cpu.reg_write(UC_ARM_REG_SP, frame)
-    trace = Trace(stream, {"instruction", "kernel", "task"}, 20000)
-    trace.task = "PJFS-registration"
-    trace.attach(cpu)
-    # Execute just the libc initialization slice that publishes the broker number.
-    cpu.emu_start(0x17a0240, 0x17a0250, count=32)
-    assert cpu.reg_read(UC_ARM_REG_PC) == 0x17a0250
-    assert cpu.mem_read(0x17d8740, 4) == struct.pack("<I", 5)
+    trace = Trace(stream, {"instruction", "kernel", "task"}, 180000 if boot_prefix else 20000)
     broker_cpu = initialize_service_directory(kernel)
     broker_trace = Trace(broker_stream, {"instruction", "task"}, 50000)
     broker_trace.task = "filesystem-broker"
     broker_trace.attach(broker_cpu)
     broker_cpu.ctl_flush_tb()
+    boot_evidence: dict[str, object] = {}
+    if boot_prefix:
+        assert setup_limit is not None
+        initialize_indexed_space(broker_cpu, 0x40000, tuple(range(first_handle - 5, setup_limit + 1)))
+        broker_cpu.mem_write(0x10478, struct.pack("<I", 0x40000))
+        broker_cpu.mem_write(0x10810, struct.pack("<I", 0x40000))
+        trace.task = "PJFS-initial"
+        prefix = startup(image, trace, explore=True, reject_region=True, probe_clocks=True, boot_stack_reserve=0,
+                         partition=12, application_cpu=cpu,
+                         allocate_initial_semaphore=lambda: allocate_provider_semaphore(broker_cpu, kernel, 93, 0))
+        boundary = prefix["boundary"]
+        assert prefix["stop"] == "kernel interface" and (boundary["r0"], boundary["r1"]) == (4, 116)
+        current = cpu.reg_read(UC_ARM_REG_R4)
+        assert current and cpu.mem_read(current + 228, 4) == struct.pack("<I", 4)
+        boot_evidence = dict(stop=prefix["pc"], task_record=current, initial_stack=boundary["initial_stack"],
+                             semaphores=sorted(boundary["allocated_semaphores"]), assumptions=boundary["exploratory_assumptions"])
+        # Reserve the caller's local frame on the declared stack at the explicit handoff.
+        frame = cpu.reg_read(UC_ARM_REG_SP) - 256
+        assert boundary["initial_stack"]["lower"] + 1024 <= frame < boundary["initial_stack"]["upper"] - 232
+        cpu.reg_write(UC_ARM_REG_SP, frame)
+    else:
+        trace.task = "PJFS-registration"
+        map_partition(cpu, image, offset - 0x3d85000, table, 12)
+        frame = 0x4001000
+        cpu.mem_map(frame - 4096, 8192, 3)
+        cpu.reg_write(UC_ARM_REG_SP, frame)
+        trace.attach(cpu)
+        cpu.emu_start(0x17a0240, 0x17a0250, count=32)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x17a0250
+    trace.task = "PJFS-registration"
+    assert cpu.mem_read(0x17d8740, 4) == struct.pack("<I", 5)
     pairs: list[tuple[int, int]] = []
     sends: list[int] = []
 
     semaphores: list[dict[str, int]] = []
+    constructor_calls: list[tuple[int, int]] = []
 
     def service(machine: Uc, interrupt: int, data: object) -> None:
         """Adapt the native pair result to the two return registers used by libc."""
@@ -97,34 +145,22 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
             sends.append(machine.reg_read(UC_ARM_REG_R3))
             machine.emu_stop()
             return
+        if "heap_block" in boot_evidence:
+            constructor_calls.append((handle, operation))
+            machine.emu_stop()
+            return
         if setup_limit is not None and len(sends) == 4 and pairs:
             if (handle, operation) not in ((1, 93), (1, 85)):
                 raise AssertionError(f"unmodeled provider setup service {(handle, operation)}")
-            entry, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + operation * 8)
-            assert (adapter, kind) == ((7 if operation == 93 else 4), 3)
             initial_count = machine.reg_read(UC_ARM_REG_R3) if operation == 85 else 0
-            saved = broker_cpu.context_save()
-            try:
-                broker_cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
-                broker_cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-                broker_cpu.reg_write(UC_ARM_REG_R0, 0x10800)
-                broker_cpu.reg_write(UC_ARM_REG_R1, 0x10110 if operation == 93 else initial_count)
-                broker_cpu.reg_write(UC_ARM_REG_R2, 0x10110)
-                broker_cpu.emu_start(entry, 0x11000, count=2048)
-                assert broker_cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and broker_cpu.reg_read(UC_ARM_REG_R0) == 0
-                value = int.from_bytes(broker_cpu.mem_read(0x10110, 4), "little")
-                record = 0x40400 + (value - 1) * 64
-                assert broker_cpu.mem_read(record, 4) == struct.pack("<I", value << 6 | 9)
-                assert broker_cpu.mem_read(record + 24, 8) == struct.pack("<II", 2 if operation == 93 else 1, initial_count)
-            finally:
-                broker_cpu.context_restore(saved)
+            value = allocate_provider_semaphore(broker_cpu, kernel, operation, initial_count)
             machine.reg_write(UC_ARM_REG_R0, 0)
             machine.reg_write(UC_ARM_REG_R3, value)
             semaphores.append(dict(operation=operation, handle=value, count=initial_count))
             return
         assert not pairs and (interrupt, handle, operation) == (2, 1, 58)
         assert (machine.reg_read(UC_ARM_REG_R3), machine.reg_read(UC_ARM_REG_R5)) == (0, 0)
-        pairs.append(allocate_pair(broker_cpu, kernel, first_handle, setup_limit or first_handle + 1))
+        pairs.append(allocate_pair(broker_cpu, kernel, first_handle, setup_limit or first_handle + 1, boot_prefix))
         machine.reg_write(UC_ARM_REG_R0, 0)
         machine.reg_write(UC_ARM_REG_R3, pairs[0][0])
         machine.reg_write(UC_ARM_REG_R5, pairs[0][1])
@@ -156,14 +192,19 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
     command = cpu.reg_read(UC_ARM_REG_R1)
     prefix = b"reglink name=PJFSClientConnection "
     assert cpu.mem_read(command, len(prefix)) == prefix
-    # Supply fresh storage for the first registration packet.
+    # At the allocator entry, the boot-prefix run has a live libc heap.
     cpu.emu_start(0x17a359c, 0x17b8614, count=64)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x17b8614
     assert (cpu.reg_read(UC_ARM_REG_R0), cpu.reg_read(UC_ARM_REG_R1)) == (12, 16)
-    scratch = 0x4100000
-    cpu.mem_map(scratch, 4096, 3)
-    cpu.reg_write(UC_ARM_REG_R0, scratch)
-    cpu.emu_start(cpu.reg_read(UC_ARM_REG_LR), 0xffffffff, count=2048)
+    if boot_prefix:
+        cpu.emu_start(0x17b8614, 0xffffffff, count=20000)
+        scratch = sends[-1]
+        assert 0x4d000 <= scratch <= 0x5d000 - 192
+    else:
+        scratch = 0x4100000
+        cpu.mem_map(scratch, 4096, 3)
+        cpu.reg_write(UC_ARM_REG_R0, scratch)
+        cpu.emu_start(cpu.reg_read(UC_ARM_REG_LR), 0xffffffff, count=2048)
     assert sends == [initial, scratch]
     packet = list(struct.iter_unpack("<4I", cpu.mem_read(scratch, 48)))
     assert packet[0][:2] == (1, command)
@@ -171,19 +212,26 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
     def next_message(status: int) -> tuple[bytes, tuple[int, int, int, int]]:
         """Deliver the broker status and follow the provider to its next send."""
         assert status == 0
-        cpu.mem_write(scratch + 36, struct.pack("<I", status))
+        registration = sends[-1]
+        assert not boot_prefix or 0x4d000 <= registration <= 0x5d000 - 192
+        cpu.mem_write(registration + 36, struct.pack("<I", status))
         cpu.reg_write(UC_ARM_REG_R0, 0)
+        if boot_prefix:
+            cpu.ctl_flush_tb()
         cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x17b86f4, count=2048)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x17b86f4 and cpu.reg_read(UC_ARM_REG_R0) == scratch
-        # Match the earlier modeled calloc with free, then issue a fresh zeroed allocation.
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x17b86f4 and cpu.reg_read(UC_ARM_REG_R0) == registration
+        # The boot-prefix run executes free and calloc. Other fixtures model the pair.
         previous = len(sends)
-        cpu.emu_start(cpu.reg_read(UC_ARM_REG_LR), 0x17b8614, count=10000)
+        cpu.emu_start(0x17b86f4 if boot_prefix else cpu.reg_read(UC_ARM_REG_LR), 0x17b8614, count=10000)
         if len(sends) == previous:
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x17b8614
             assert (cpu.reg_read(UC_ARM_REG_R0), cpu.reg_read(UC_ARM_REG_R1)) == (12, 16)
-            cpu.mem_write(scratch, bytes(192))
-            cpu.reg_write(UC_ARM_REG_R0, scratch)
-            cpu.emu_start(cpu.reg_read(UC_ARM_REG_LR), 0xffffffff, count=4096)
+            if boot_prefix:
+                cpu.emu_start(0x17b8614, 0xffffffff, count=20000)
+            else:
+                cpu.mem_write(scratch, bytes(192))
+                cpu.reg_write(UC_ARM_REG_R0, scratch)
+                cpu.emu_start(cpu.reg_read(UC_ARM_REG_LR), 0xffffffff, count=4096)
         assert len(sends) == previous + 1
         packet_address = sends[-1]
         kind, pointer, length, _ = struct.unpack("<4I", cpu.mem_read(packet_address, 16))
@@ -217,13 +265,24 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
             assert cpu.mem_read(record + 64, 4) == struct.pack("<I", handle)
             cpu.emu_start(0x17a5678, 0x17b85e8, count=2048)
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x17b85e8 and cpu.reg_read(UC_ARM_REG_R0) == stack_size + 316
+            if boot_prefix:
+                return_pc = cpu.reg_read(UC_ARM_REG_LR)
+                cpu.emu_start(0x17b85e8, return_pc, count=20000)
+                block = cpu.reg_read(UC_ARM_REG_R0)
+                assert cpu.reg_read(UC_ARM_REG_PC) == return_pc and 0x4d000 <= block <= 0x5d000 - 4412
+                boot_evidence.update(heap_block=block, heap_bytes=4412, return_pc=return_pc)
+                cpu.emu_start(return_pc, 0xffffffff, count=20000)
+                assert constructor_calls == [(4, 94)]
+                boot_evidence.update(next_service=constructor_calls[0], next_pc=cpu.reg_read(UC_ARM_REG_PC))
             return dict(semaphores=semaphores, priority=priority, entry=entry, name=worker_name,
-                                            stack_bytes=stack_size, allocation_bytes=cpu.reg_read(UC_ARM_REG_R0),
+                                            stack_bytes=stack_size, allocation_bytes=stack_size + 316,
                                             endpoint_slot=record + 64, boundary_pc=cpu.reg_read(UC_ARM_REG_PC))
         return None
 
     broker = check_registered_service(broker_cpu, bytes(cpu.mem_read(command, packet[0][2])), query, packet[1],
                                       first_handle + 100, broker_trace, replies, next_message, publish_server)
+    if boot_prefix:
+        broker["boot_prefix"] = boot_evidence
     return dict(broker=broker, packet=packet, instructions=trace.count, handles=pairs[0], descriptor=words, service="PJFSClientConnection",
                 verb="reglink", entry=0x10aa8, missing=missing, published_slot=0x3c09c, stop=cpu.reg_read(UC_ARM_REG_PC))
 
@@ -405,11 +464,11 @@ def main() -> None:
     partitions = struct.unpack_from("<I", image, offset + 4)[0]
     limit, static = struct.unpack_from("<II", image, offset - 0x3d85000 + partitions + 12 * 64 + 12)
     assert (limit, static) == (288, 268)
-    for handle in (280, 301, static + 1):
+    for handle in (280, 301, static + 1, static + 6):
         with (gzip.open(args.output / f"pjfs-{handle}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"broker-{handle}.ndjson.gz", "wt") as broker_stream):
             results.append(replay(image, kernel, handle, stream, queries[0], broker_stream, replies,
-                                  limit if handle == static + 1 else None))
+                                  limit if handle in (static + 1, static + 6) else None, handle == static + 6))
         with gzip.open(args.output / f"consumer-{handle}.ndjson.gz", "wt") as stream:
             continuation = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
                                      True, True, 255, explore_message=True, model_space_owner=True,

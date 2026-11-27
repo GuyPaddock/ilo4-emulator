@@ -23,7 +23,7 @@ class Task:
 class HealthObjects:
     """One partition-local namespace, retained across native calls and dispatch."""
 
-    def __init__(self) -> None:
+    def __init__(self, first_dynamic_handle: int = 272) -> None:
         """Bind local handle four to the initial task and reserve static handles."""
         self.current = 4
         self.tasks = {4: Task(None)}
@@ -31,7 +31,7 @@ class HealthObjects:
         self.allocators: dict[int, int] = {}
         self.references: dict[int, int] = {}
         self.completed_request: tuple[int, int] | None = None
-        self.next_handle = 272  # after the stock partition's 271 object records
+        self.next_handle = first_dynamic_handle
 
     def allocate(self) -> int:
         """Return a unique synthetic handle and remember its allocating task."""

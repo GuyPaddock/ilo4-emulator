@@ -520,5 +520,233 @@
         "stop": 24644108
       }
     }
+  },
+  {
+    "broker": {
+      "instruction_events": 14581,
+      "before_registration": 138,
+      "registration": 0,
+      "replies": [
+        [
+          131,
+          374,
+          0,
+          0
+        ],
+        [
+          131,
+          374,
+          0,
+          0
+        ]
+      ],
+      "missing_name": 138,
+      "received_handle": 374,
+      "provider_reference": 276,
+      "provider_receive_row": [
+        130,
+        276,
+        0,
+        1
+      ],
+      "provider_lookup_status": 0,
+      "consumer_references": [
+        298,
+        299
+      ],
+      "modeled_heap_allocations": [
+        20,
+        20
+      ],
+      "provider_setup": {
+        "semaphores": [
+          {
+            "operation": 93,
+            "handle": 277,
+            "count": 0
+          },
+          {
+            "operation": 93,
+            "handle": 278,
+            "count": 0
+          },
+          {
+            "operation": 93,
+            "handle": 279,
+            "count": 0
+          },
+          {
+            "operation": 93,
+            "handle": 280,
+            "count": 0
+          },
+          {
+            "operation": 85,
+            "handle": 281,
+            "count": 1
+          }
+        ],
+        "priority": 127,
+        "entry": 83504,
+        "name": "Worker_0_0",
+        "stack_bytes": 4096,
+        "allocation_bytes": 4412,
+        "endpoint_slot": 284096,
+        "boundary_pc": 24644208
+      },
+      "boot_prefix": {
+        "stop": 24644208,
+        "task_record": 25003520,
+        "initial_stack": {
+          "section": ".pjfs.Initial.stack",
+          "lower": 307200,
+          "upper": 315392,
+          "launch_sp": 315392
+        },
+        "semaphores": [
+          269,
+          270,
+          271,
+          272,
+          273
+        ],
+        "assumptions": [
+          "cross-partition region query returns synthetic error 1",
+          "clock object 3: successful query with synthetic class zero",
+          "clock object 6: successful query with synthetic class zero"
+        ],
+        "heap_block": 315396,
+        "heap_bytes": 4412,
+        "return_pc": 24794380,
+        "next_service": [
+          4,
+          94
+        ],
+        "next_pc": 24644208
+      }
+    },
+    "packet": [
+      [
+        1,
+        314580,
+        57,
+        0
+      ],
+      [
+        66,
+        274,
+        0,
+        0
+      ],
+      [
+        128,
+        0,
+        0,
+        0
+      ]
+    ],
+    "instructions": 14890,
+    "handles": [
+      274,
+      275
+    ],
+    "descriptor": [
+      130,
+      274,
+      0,
+      0
+    ],
+    "service": "PJFSClientConnection",
+    "verb": "reglink",
+    "entry": 68264,
+    "missing": 138,
+    "published_slot": 245916,
+    "stop": 24644208,
+    "consumer": {
+      "delivery": {
+        "handle": 298,
+        "broker_handle": 374,
+        "peer": 319872,
+        "endpoint": 319808,
+        "nested": 1404568,
+        "transport_status_modeled": true
+      },
+      "next_call": {
+        "task": 4,
+        "handle": 298,
+        "operation": 152,
+        "argument": 1404368,
+        "pc": 24644136
+      },
+      "dispatch": {
+        "parent_pc": 24644136,
+        "packet": 1404368,
+        "option": 0,
+        "request": 74624,
+        "rows": [
+          [
+            1,
+            1404464,
+            72,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            65,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1404692,
+            16,
+            0
+          ],
+          [
+            129,
+            1377244,
+            64,
+            0
+          ]
+        ],
+        "header": [
+          1,
+          0,
+          0,
+          4294967295,
+          4294967295,
+          4294967295,
+          0,
+          4294967295,
+          4294967295,
+          4294967295,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          64
+        ],
+        "peer": 319872,
+        "parent_state": 21,
+        "saved_r0": 58,
+        "selected": 68096,
+        "stop": 24644108
+      }
+    }
   }
 ]

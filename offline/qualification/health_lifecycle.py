@@ -68,15 +68,16 @@ class Trace:
             cpu.hook_add(unicorn.UC_HOOK_MEM_READ | unicorn.UC_HOOK_MEM_WRITE, memory)
 
 
-def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
-    """Resolve the named HEALTH initial-task record and its local task-object binding."""
+def initial_task(image: bytes, offset: int, translate: int, partition: int = 8) -> tuple[int, int]:
+    """Resolve the named initial task in the selected partition."""
     count, table = struct.unpack_from("<II", image, offset + 8)
     records = [struct.unpack_from("<16I", image, translate + table + i * 64)
                for i in range(count)]
-    [(index, record)] = [(i, record) for i, record in enumerate(records) if record[0] == 8]
+    [(index, record)] = [(i, record) for i, record in enumerate(records) if record[0] == partition]
     name, path = (image[translate + ptr:translate + ptr + 96].partition(b"\0")[0]
                   for ptr in record[8:10])
-    assert name == b"Initial" and path.endswith(rb"\health\bin\health.elf")
+    component = {8: b"health", 12: b"pjfs"}[partition]
+    assert name == b"Initial" and path.endswith(b"\\" + component + b"\\bin\\" + component + b".elf")
     return index, record[1]
 
 
@@ -139,33 +140,34 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             child_association: ChildAssociation | None = None, explore_message: bool = False,
             model_space_owner: bool = False, region_attributes: int | None = None,
             unbound_service: bool = False, set_clock_epoch: bool = False, broker_reply: Callable[[bytes], int | None] | None = None,
-            filesystem_reply: FilesystemReply | None = None) -> dict:
-    """Load segment-backed HEALTH descriptors and probe the local text entry."""
-    cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
+            filesystem_reply: FilesystemReply | None = None, partition: int = 8,
+            application_cpu: Uc | None = None, allocate_initial_semaphore: Callable[[], int] | None = None) -> dict:
+    """Execute an initial task from its boot entry with selected modeled services."""
+    cpu = application_cpu if application_cpu is not None else Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
     translate = offset - 0x3D85000
     partitions = struct.unpack_from("<I", image, offset + 4)[0]
-    regions = map_partition(cpu, image, translate, partitions, 8)
-    task_index, entry = initial_task(image, offset, translate)
+    regions = map_partition(cpu, image, translate, partitions, partition)
+    task_index, entry = initial_task(image, offset, translate, partition)
     if boot_stack_reserve is None:
         stack_base, stack_top = 0x4000000, 0x4002000
         cpu.mem_map(stack_base, stack_top - stack_base, 3)
         launch_sp = stack_top
     else:
         stack_base, stack_top, section = initial_stack(image, offset, translate, task_index)
-        assert section == ".health.Initial.stack"
+        assert section == {8: ".health.Initial.stack", 12: ".pjfs.Initial.stack"}[partition]
         if boot_stack_reserve < 0 or boot_stack_reserve >= stack_top - stack_base or boot_stack_reserve % 8:
             raise ValueError("initial stack reservation must fit and preserve eight-byte alignment")
         launch_sp = stack_top - boot_stack_reserve
     cpu.reg_write(UC_ARM_REG_SP, launch_sp)
-    descriptor = translate + partitions + 8 * 64
+    descriptor = translate + partitions + partition * 64
     objects = struct.unpack_from("<I", image, descriptor + 20)[0]
     assert struct.unpack_from("<3I", image, translate + objects + 3 * 32) == (4, task_index, 0)
     if tagged_launch:
         for reg, tag in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2), (17, 34, 51), strict=True):
             cpu.reg_write(reg, tag)
     trace.attach(cpu)
-    trace.record("task", 8, task_index, entry)
+    trace.record("task", partition, task_index, entry)
     boundary = {}
     if boot_stack_reserve is not None:
         boundary["initial_stack"] = dict(section=section, lower=stack_base, upper=stack_top, launch_sp=launch_sp)
@@ -174,7 +176,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     assumptions = []
     processor_result = {}
     constructor_events = []
-    namespace = HealthObjects() if explore else None
+    static_count = struct.unpack_from("<I", image, descriptor + 16)[0]
+    namespace = HealthObjects(1 + static_count) if explore else None
 
     if parent_scheduling:
         def observe_creation(machine: Uc, pc: int, size: int, data: object) -> None:
@@ -522,6 +525,9 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif probe_clocks and namespace and (boundary["r0"], boundary["r1"]) == (1, 93):
             handle = namespace.create_semaphore()
+            if allocate_initial_semaphore is not None:
+                allocated = allocate_initial_semaphore()
+                assert allocated == handle
             if child_association and "child_activation" in boundary:
                 child_association.allocate_semaphore(handle)
             machine.reg_write(UC_ARM_REG_R3, handle)
@@ -826,12 +832,14 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
 
         cpu.hook_add(unicorn.UC_HOOK_CODE, observe_error, begin=0x17A3074, end=0x17A3074)
 
-    cpu.hook_add(unicorn.UC_HOOK_INTR, kernel)
+    service_hook = cpu.hook_add(unicorn.UC_HOOK_INTR, kernel)
     try:
         cpu.emu_start(entry, 0x17A3074 if error_probe else 0xffffffff, count=trace.budget)
         reason = "kernel interface" if boundary else "budget or end address"
     except UcError as error:
         reason = str(error)
+    finally:
+        cpu.hook_del(service_hook)
     if error_probe and cpu.reg_read(UC_ARM_REG_PC) == 0x17A3074:
         reason = "native libc error handler"
         boundary["cleared_output"] = read(cpu, boundary["output_slot"], 4)
