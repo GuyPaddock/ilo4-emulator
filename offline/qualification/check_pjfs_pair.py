@@ -10,9 +10,9 @@ from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
-from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc
+from unicorn import UC_ARCH_ARM, UC_ERR_FETCH_PROT, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R9, UC_ARM_REG_R12, UC_ARM_REG_CPSR, UC_ARM_REG_SP)
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R11, UC_ARM_REG_R12, UC_ARM_REG_CPSR, UC_ARM_REG_SP)
 
 from check_child_frame import run_frame
 from child_association import enter_task_supervisor
@@ -470,6 +470,74 @@ def dispatch_initial_service(provider: Uc, guest: Uc, handler: int, admitted: bo
     return status
 
 
+def prepare_pjfs_scheduler(cpu: Uc, kernel: bytes, task: int) -> int:
+    """Run the stock scheduler to its task switch with one modeled runnable task."""
+    saved = cpu.context_save()
+    scheduler_stack = 0x11d00
+    try:
+        cpu.mem_map(0x203b3000, 8192, 3)
+        cpu.mem_map(0x203b6000, 4096, 3)
+        # This experiment starts with the selected task's priority already applied.
+        priority = bytes(cpu.mem_read(task + 0xac, 4))
+        assert priority == struct.pack("<I", 127)
+        cpu.mem_write(0x200be88c, priority)
+        cpu.reg_write(UC_ARM_REG_SP, scheduler_stack)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(0x2009c0fc, 0x11000, count=8192)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        cpu.reg_write(UC_ARM_REG_R0, task)
+        cpu.reg_write(UC_ARM_REG_R1, 0)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(0x2009bb78, 0x11000, count=8192)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        queue = int.from_bytes(cpu.mem_read(0x203b5b48, 4), "little")
+        assert cpu.mem_read(queue, 8) == struct.pack("<II", task, task)
+        cpu.reg_write(UC_ARM_REG_R7, struct.unpack_from("<I", kernel, 0xb1d2c)[0])
+        cpu.emu_start(0x200b2bf8, 0x200b2c94, count=5000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b2c94
+        cpu.mem_protect(0x200c2000, 4096, 3)
+        cpu.emu_start(0x2009ee14, 0x200b0a18, count=8192)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0a18 and cpu.reg_read(UC_ARM_REG_R0) == task
+        saved_sp = cpu.reg_read(UC_ARM_REG_SP)
+        assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", saved_sp, 0x2009f428)
+        return saved_sp
+    finally:
+        cpu.context_restore(saved)
+
+
+def dispatch_pjfs_entry_frame(provider: Uc, guest: Uc, pointer: int, lower: int, upper: int) -> dict[str, object]:
+    """Complete the eight-row frame and enter PJFS code on the application machine."""
+    assert lower <= pointer <= upper - 128
+    rows = list(struct.iter_unpack("<4I", guest.mem_read(pointer, 128)))
+    assert [row[0] for row in rows] == [257] * 6 + [259, 391]
+    assert [row[1] for row in rows[:6]] == [40, 15, 13, 11, 14, 5]
+    assert all(row[3] == 0 for row in rows)
+    status, entry, sp, fp, lr, r5 = (row[2] for row in rows[:6])
+    assert (entry, sp) == (0x105f8, upper)
+    provider.mem_write(lower, bytes(guest.mem_read(lower, upper - lower)))
+    enter_task_supervisor(provider, guest)
+    try:
+        provider.emu_start(0x20001008, entry, count=16384)
+    except UcError as error:
+        # This user VA overlaps non-executable fixture data in the kernel machine.
+        # Accept only the fetch at the verified architectural handoff below.
+        if error.errno != UC_ERR_FETCH_PROT:
+            raise
+    assert provider.reg_read(UC_ARM_REG_PC) == entry
+    for reg, value in ((UC_ARM_REG_CPSR, status), (UC_ARM_REG_SP, sp), (UC_ARM_REG_LR, lr),
+                       (UC_ARM_REG_R11, fp), (UC_ARM_REG_R5, r5)):
+        assert provider.reg_read(reg) == value
+    completed = list(struct.iter_unpack("<4I", provider.mem_read(pointer, 128)))
+    assert [row[3] for row in completed] == [1] * 6 + [3, 1]
+    assert completed[6][1:3] == (rows[6][1] + rows[6][2], 0)
+    guest.mem_write(lower, bytes(provider.mem_read(lower, upper - lower)))
+    guest.reg_write(UC_ARM_REG_CPSR, status)
+    for reg in (*range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1), UC_ARM_REG_SP, UC_ARM_REG_LR):
+        guest.reg_write(reg, provider.reg_read(reg))
+    guest.emu_start(entry, 0xffffffff, count=20000)
+    return dict(request=rows, completed=completed, entry=entry, sp=sp, lr=lr)
+
+
 def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: TextIO,
                              kernel_stream: TextIO, region_attribute: int | None = None, bind_self: bool = False,
                              initial_priority: int | None = None, initial_file: bytes = b"") -> dict[str, object]:
@@ -478,7 +546,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
     provider = initialize_service_directory(kernel)
     trace = Trace(stream, {"instruction", "kernel", "task"}, 180000)
     trace.task = "PJFS-initial"
-    kernel_trace = Trace(kernel_stream, {"instruction"}, 20000)
+    kernel_trace = Trace(kernel_stream, {"instruction"}, 40000)
     kernel_trace.task = "PJFS-initial-kernel"
     kernel_trace.attach(provider)
     provider.ctl_flush_tb()
@@ -677,7 +745,9 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             lower, upper = bounds["lower"], bounds["upper"]
             assert lower <= first <= upper - 16
             provider.mem_write(lower, bytes(guest.mem_read(lower, upper - lower)))
-            enter_task_supervisor(provider, guest)
+            scheduler_sp = prepare_pjfs_scheduler(provider, kernel, task)
+            selected, pc, sp, lr, user_status = enter_task_supervisor(provider, guest)
+            assert selected == task
             provider.emu_start(0x20001008, 0x200b0a00, count=4096)
             assert provider.reg_read(UC_ARM_REG_PC) == 0x200b0a00
             assert provider.mem_read(0x203b5b34, 4) == struct.pack("<I", 1)
@@ -687,6 +757,38 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert provider.mem_read(first, 16) == guest.mem_read(first, 16)
             events[-1].update(kernel_stop=provider.reg_read(UC_ARM_REG_PC), pending_companion=slot,
                               saved_r0=49, reschedule=1)
+            events[-1]["descriptor"] = struct.unpack("<4I", provider.mem_read(first, 16))
+            assert events[-1]["descriptor"] == (384, 40, 0, 0)
+            provider.emu_start(0x200b0a00, 0x2009ee24, count=4096)
+            assert provider.reg_read(UC_ARM_REG_PC) == 0x2009ee24
+            assert provider.reg_read(UC_ARM_REG_SP) == scheduler_sp
+            provider.emu_start(0x2009ee24, 0x200b0a0c, count=8192)
+            assert provider.reg_read(UC_ARM_REG_PC) == 0x200b0a0c and provider.reg_read(UC_ARM_REG_R0) == task
+            completed = struct.unpack("<4I", provider.mem_read(first, 16))
+            assert completed == (384, 40, 0x80000010, 1)
+            provider.emu_start(0x200b0a0c, pc, count=4096)
+            for reg, value in ((UC_ARM_REG_PC, pc), (UC_ARM_REG_SP, sp), (UC_ARM_REG_LR, lr),
+                               (UC_ARM_REG_CPSR, user_status), (UC_ARM_REG_R0, 0)):
+                assert provider.reg_read(reg) == value
+            guest.mem_write(lower, bytes(provider.mem_read(lower, upper - lower)))
+            for reg in range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1):
+                guest.reg_write(reg, provider.reg_read(reg))
+            events[-1].update(completed_descriptor=completed, scheduler_sp=scheduler_sp, resumed_pc=pc,
+                              returned_status=0)
+            guest.emu_start(pc, 0xffffffff, count=20000)
+            second = guest.reg_read(UC_ARM_REG_R3)
+            assert lower <= second <= upper - 16
+            assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (4, 179)
+            descriptor = struct.unpack("<4I", guest.mem_read(second, 16))
+            assert descriptor == (257, 40, 0x80000010, 0)
+            events.append(dict(handle=4, operation=179, first=second, descriptor=descriptor))
+            events[-1]["frame"] = dispatch_pjfs_entry_frame(provider, guest, second, lower, upper)
+            assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (5, 152)
+            envelope = guest.reg_read(UC_ARM_REG_R3)
+            source, size = struct.unpack("<II", guest.mem_read(envelope + 4, 8))
+            assert lower <= source <= upper - size and 0 < size <= 256
+            assert bytes(guest.mem_read(source, size)).split(b" ", 2)[:2] == [b"procure", b"name=MRSRAM_CFG"]
+            events.append(dict(handle=5, operation=152, first=envelope, lookup="MRSRAM_CFG"))
             break
         else:
             break
@@ -704,14 +806,11 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             expected.extend(((1, 93), (4, 32)))
     if initial_priority is not None:
         expected.extend(((4, 33), (4, 94), (5, 152), (5, 152), (5, 152), (4, 162),
-                         (1, 149), (4, 34), (4, 32), (4, 33), (4, 33), (4, 104), (4, 179)))
+                         (1, 149), (4, 34), (4, 32), (4, 33), (4, 33), (4, 104), (4, 179), (4, 179), (5, 152)))
         assert [event["first"] for event in events if event["operation"] == 33] == [127, initial_priority, 127]
         assert [event["priority"] for event in events if event["operation"] == 32] == [initial_priority, 127]
         assert [event["lookup"] for event in events if event["operation"] == 152] == [
-            "__args_noname", "__env_noname", "__fds_noname"]
-        packet = struct.unpack("<4I", guest.mem_read(events[-1]["first"], 16))
-        assert packet == (384, 40, 0, 0)
-        events[-1]["descriptor"] = packet
+            "__args_noname", "__env_noname", "__fds_noname", "MRSRAM_CFG"]
     assert [(event["handle"], event["operation"]) for event in events] == expected
     assert [event["allocated"] for event in events if "allocated" in event] == list(range(274, 279 if bind_self else 277))
     return dict(slot=slot, calls=events, pc=guest.reg_read(UC_ARM_REG_PC),
