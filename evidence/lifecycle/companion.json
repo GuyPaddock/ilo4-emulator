@@ -2559,7 +2559,9 @@
           0,
           0,
           0
-        ]
+        ],
+        "reply_status": 1404340,
+        "handle_slot": 1404572
       }
     },
     {
@@ -2709,7 +2711,9 @@
           0,
           0,
           0
-        ]
+        ],
+        "reply_status": 1404340,
+        "handle_slot": 1404572
       }
     },
     {
@@ -2859,7 +2863,9 @@
           0,
           0,
           0
-        ]
+        ],
+        "reply_status": 1404340,
+        "handle_slot": 1404572
       }
     },
     {
@@ -3009,7 +3015,9 @@
           0,
           0,
           0
-        ]
+        ],
+        "reply_status": 1404340,
+        "handle_slot": 1404572
       }
     }
   ],
@@ -3021,6 +3029,25 @@
       "operation": 162,
       "argument": 1404032,
       "pc": 24644108
+    }
+  },
+  "service_unavailable": {
+    "reply": {
+      "transport": 0,
+      "service": 138,
+      "handle": 0
+    },
+    "interval": [
+      0,
+      268435456
+    ],
+    "clock_class": 0,
+    "next_request": {
+      "task": 4,
+      "handle": 6,
+      "operation": 67,
+      "argument": 0,
+      "pc": 24644208
     }
   },
   "matched_parent_instructions": 353,

@@ -1,0 +1,76 @@
+[
+  {
+    "packet": [
+      [
+        1,
+        67112748,
+        57,
+        0
+      ],
+      [
+        66,
+        280,
+        0,
+        0
+      ],
+      [
+        128,
+        0,
+        0,
+        0
+      ]
+    ],
+    "instructions": 842,
+    "handles": [
+      280,
+      281
+    ],
+    "descriptor": [
+      130,
+      280,
+      0,
+      0
+    ],
+    "service": "PJFSClientConnection",
+    "verb": "reglink",
+    "entry": 78100,
+    "stop": 24644136
+  },
+  {
+    "packet": [
+      [
+        1,
+        67112748,
+        57,
+        0
+      ],
+      [
+        66,
+        301,
+        0,
+        0
+      ],
+      [
+        128,
+        0,
+        0,
+        0
+      ]
+    ],
+    "instructions": 842,
+    "handles": [
+      301,
+      302
+    ],
+    "descriptor": [
+      130,
+      301,
+      0,
+      0
+    ],
+    "service": "PJFSClientConnection",
+    "verb": "reglink",
+    "entry": 78100,
+    "stop": 24644136
+  }
+]

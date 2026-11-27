@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 import struct
+from functools import partial
 from pathlib import Path
 
 from unicorn import Uc
@@ -13,12 +14,13 @@ from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_AR
 from child_association import ChildAssociation
 from health_lifecycle import Trace, startup
 from stock_tail import IMAGE_HASH
-from verify_processor_query import load_kernel, make_service_machine
+from verify_processor_query import load_kernel, make_service_machine, query_empty_service_directory
 
 
 def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255,
               initial_handle: int = 7, map_child_stack: bool = True, explore_message: bool = False, object_limit: int = 291,
-              model_space_owner: bool = False, region_attributes: int | None = None, unbound_service: bool = False) -> dict:
+              model_space_owner: bool = False, region_attributes: int | None = None, unbound_service: bool = False,
+              service_unavailable: bool = False) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -130,7 +132,8 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
                          write_child_name=True, apply_child_priority=True, set_child_timer=True,
                          complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register,
                          child_association=association, explore_message=explore_message, model_space_owner=model_space_owner,
-                         region_attributes=region_attributes, unbound_service=unbound_service)
+                         region_attributes=region_attributes, unbound_service=unbound_service,
+                         broker_reply=partial(query_empty_service_directory, kernel) if service_unavailable else None)
     except MissingChildContext:
         assert not initialize and evidence
         return evidence
@@ -258,6 +261,16 @@ def main() -> None:
         stop = message["after_completion"][-1]
         assert (stop["handle"], stop["operation"]) == (4, 162)
         results["unbound_service"] = dict(status=message["unbound_service_status"], next_request=stop)
+        with gzip.open(args.output / "service-unavailable.ndjson.gz", "wt") as stream:
+            result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
+                               True, True, 255, explore_message=True, model_space_owner=True,
+                               region_attributes=7, service_unavailable=True)
+        message = result["application"]["exploratory_message"]
+        stop = message["after_completion"][-1]
+        assert (stop["handle"], stop["operation"]) == (6, 67)
+        assert message["retry_interval"] == [0, 0x10000000] and message["retry_clock_class"] == 0
+        results["service_unavailable"] = dict(reply=message["experimental_service_reply"], interval=message["retry_interval"],
+                                              clock_class=message["retry_clock_class"], next_request=stop)
         resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
         uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)
         assert resumed == uninterrupted and len(resumed) == 353

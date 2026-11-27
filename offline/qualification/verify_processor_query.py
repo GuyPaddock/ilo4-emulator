@@ -35,6 +35,31 @@ def make_service_machine(kernel: bytes, model: int | None) -> Uc:
     return cpu
 
 
+def query_empty_service_directory(kernel: bytes, command: bytes) -> int:
+    """Return the stock broker's result for a missing name in a modeled empty directory."""
+    cpu = make_service_machine(kernel, None)
+    envelope, buffer = 0x10800, 0x10100
+    assert command.startswith(b"procure name=") and command.endswith(bytes(1)) and len(command) < 128
+    bucket_table = struct.unpack_from("<I", kernel, 0x855c)[0]
+    cpu.mem_map(bucket_table & ~4095, 4096, 3)
+    records = struct.unpack_from("<I", kernel, 0x8c00)[0]
+    page = records & ~4095
+    cpu.mem_map(page, ((records - page + 1024 * 100 + 4095) // 4096) * 4096, 3)
+    cpu.mem_write(bucket_table, bytes([0xa5]) * 256)
+    cpu.emu_start(0x20009b14, 0x20009b54, count=12000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009b54
+    assert cpu.mem_read(bucket_table, 256) == struct.pack("<128H", *([1024] * 128))
+    slots = bytes(cpu.mem_read(records, 1024 * 100))
+    assert [struct.unpack_from("<H", slots, index * 100 + 96)[0] for index in range(1024)] == list(range(1, 1025))
+    cpu.mem_write(buffer, command)
+    cpu.mem_write(envelope + 4, struct.pack("<I", buffer))
+    cpu.mem_write(envelope + 12, struct.pack("<I", len(command)))
+    cpu.reg_write(UC_ARM_REG_R0, envelope)
+    cpu.emu_start(0x20009784, 0x11000, count=4096)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+    return cpu.reg_read(UC_ARM_REG_R0)
+
+
 def verify_kernel_zero_fill(kernel: bytes) -> None:
     """Check the native startup fill table against nonzero RAM at the linked kernel address."""
     base = 0x20001000

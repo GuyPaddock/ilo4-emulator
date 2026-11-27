@@ -15,6 +15,12 @@ sha256sum --quiet --check evidence/lifecycle/inputs.sha256
 diff -u evidence/lifecycle/initial-stack.json "$scratch/initial-stack.json"
 if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/verify_processor_query.py "$firmware"
+    "$python_bin" -B offline/qualification/check_pjfs_pair.py "$elf" "$firmware" "$scratch/provider" > "$scratch/provider.json"
+    diff -u evidence/lifecycle/pjfs-provider.json "$scratch/provider.json"
+    for handle in 280 301; do
+        gzip -dc "evidence/lifecycle/pjfs-$handle.ndjson.gz" > "$scratch/expected.ndjson"
+        gzip -dc "$scratch/provider/pjfs-$handle.ndjson.gz" | cmp - "$scratch/expected.ndjson"
+    done
     "$python_bin" -B offline/qualification/check_child_frame.py "$elf" "$firmware" "$scratch/frame" > "$scratch/frame.json"
     diff -u evidence/lifecycle/accepted-frame.json "$scratch/frame.json"
     gzip -dc evidence/lifecycle/accepted-frame.ndjson.gz > "$scratch/frame-reference.ndjson"
@@ -26,7 +32,7 @@ if [[ -n $firmware ]]; then
         gzip -dc "evidence/lifecycle/companion-$path.ndjson.gz" > "$scratch/expected.ndjson"
         gzip -dc "$scratch/frame/companion-$path.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     done
-    for path in parent-alternate message-127 message-255 message-exhausted growth-127 growth-255 regions-{0,7}-{127,255} service-unbound; do
+    for path in parent-alternate message-127 message-255 message-exhausted growth-127 growth-255 regions-{0,7}-{127,255} service-unbound service-unavailable; do
         gzip -dc "evidence/lifecycle/$path.ndjson.gz" > "$scratch/expected.ndjson"
         gzip -dc "$scratch/frame/$path.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     done

@@ -104,24 +104,9 @@ def initial_stack(image: bytes, offset: int, translate: int, task_index: int) ->
     return base, base + length, matches[0]
 
 
-def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
-            explore: bool = False, reject_region: bool = False, probe_clocks: bool = False,
-            accept_region: bool = False, missing_file: bool = False,
-            parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False,
-            write_child_name: bool = False, omit_name_storage: bool = False,
-            apply_child_priority: bool = False, set_child_timer: bool = False, complete_first_packet: bool = False,
-            clock_classes: tuple[int, int] = (0, 0), boot_stack_reserve: int | None = None,
-            submit_child_frame: Callable[[Uc, int, int], tuple[int, int]] | None = None,
-            set_child_stack_register: Callable[[int], None] | None = None,
-            child_association: ChildAssociation | None = None, explore_message: bool = False,
-            model_space_owner: bool = False, region_attributes: int | None = None,
-            unbound_service: bool = False) -> dict:
-    """Load segment-backed HEALTH descriptors and probe the local text entry."""
-    cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
-    offset = 0x16596FC
-    translate = offset - 0x3D85000
-    partitions = struct.unpack_from("<I", image, offset + 4)[0]
-    count, table = struct.unpack_from("<II", image, translate + partitions + 8 * 64 + 4)
+def map_partition(cpu: Uc, image: bytes, translate: int, partitions: int, partition: int) -> list[dict[str, int | bool]]:
+    """Load a partition's segment-backed regions at their declared local addresses."""
+    count, table = struct.unpack_from("<II", image, translate + partitions + partition * 64 + 4)
     headers = struct.unpack_from("<I", image, 28)[0]
     stride = struct.unpack_from("<H", image, 42)[0]
     regions = []
@@ -138,6 +123,27 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
         if size:
             cpu.mem_write(base, image[source:source + size])
         item.update(mapped=True, file_bytes=size, permissions=perms)
+    return regions
+
+
+def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
+            explore: bool = False, reject_region: bool = False, probe_clocks: bool = False,
+            accept_region: bool = False, missing_file: bool = False,
+            parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False,
+            write_child_name: bool = False, omit_name_storage: bool = False,
+            apply_child_priority: bool = False, set_child_timer: bool = False, complete_first_packet: bool = False,
+            clock_classes: tuple[int, int] = (0, 0), boot_stack_reserve: int | None = None,
+            submit_child_frame: Callable[[Uc, int, int], tuple[int, int]] | None = None,
+            set_child_stack_register: Callable[[int], None] | None = None,
+            child_association: ChildAssociation | None = None, explore_message: bool = False,
+            model_space_owner: bool = False, region_attributes: int | None = None,
+            unbound_service: bool = False, broker_reply: Callable[[bytes], int] | None = None) -> dict:
+    """Load segment-backed HEALTH descriptors and probe the local text entry."""
+    cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
+    offset = 0x16596FC
+    translate = offset - 0x3D85000
+    partitions = struct.unpack_from("<I", image, offset + 4)[0]
+    regions = map_partition(cpu, image, translate, partitions, 8)
     task_index, entry = initial_task(image, offset, translate)
     if boot_stack_reserve is None:
         stack_base, stack_top = 0x4000000, 0x4002000
@@ -314,7 +320,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             elif trace.task == "completed-parent" and model_space_owner and service[1] == 7 and 257 <= service[0] <= 271:
                 handle = service[0]
                 kind, owner, index = struct.unpack_from("<3I", image, translate + objects + 32 * (handle - 1))
-                assert (kind, owner) == (3, 8) and index < count
+                assert (kind, owner) == (3, 8) and index < len(regions)
                 region = regions[index]
                 reply = child_association.query_local_region(machine, handle, region["base"], region["length"], region_attributes)
                 message.setdefault("region_queries", []).append(dict(handle=handle, index=index, **reply))
@@ -350,13 +356,36 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                     name=name.removeprefix(b"name=").decode("ascii"),
                     first_words=[kind, buffer, size, flags],
                     boot_record=list(struct.unpack_from("<8I", image, translate + objects + 4 * 32)))
+                reply_status = address + 20
+                tail = list(struct.unpack("<8I", machine.mem_read(address + 16, 32)))
+                nested = tail[5]
+                assert stack_base <= nested <= stack_top - 16
+                assert tail == [0, 0, 0, 0, 5, nested, 0, 0]
+                assert machine.mem_read(nested, 16) == struct.pack("<4I", 130, 0, 0, 0)
+                message["initial_service_message"].update(reply_status=reply_status, handle_slot=nested + 4)
                 if unbound_service:
                     assert child_association.cpu.mem_read(child_association.direct_base + 4 * 64, 64) == bytes(64)
                     reply = child_association.complete_task_call(machine, child_association.submit_message, admitted=False)
                     assert reply["status"] == 5
                     message["unbound_service_status"] = reply["status"]
+                elif broker_reply is not None:
+                    # Model delivery of the request and reply between separate emulated machines.
+                    status = broker_reply(bytes(machine.mem_read(buffer, size)))
+                    assert status == 138
+                    store(machine, reply_status, status, 4)
+                    machine.reg_write(UC_ARM_REG_R0, 0)
+                    message["experimental_service_reply"] = dict(transport=0, service=status, handle=0)
                 else:
                     machine.emu_stop()
+            elif trace.task == "completed-parent" and broker_reply is not None and service == (6, 72):
+                # Reuse the same modeled HighResTimer class as the initial libc query.
+                record = child_association.direct_base + 5 * 64
+                assert child_association.cpu.mem_read(record, 64) == bytes(64)
+                child_association.cpu.mem_write(record, struct.pack("<I", 6 << 6 | 7))
+                child_association.cpu.mem_write(record + 28, struct.pack("<I", clock_classes[1] << 5))
+                reply = child_association.complete_task_call(machine, 0x200A2C18)
+                assert (reply["status"], reply["r3"]) == (0, clock_classes[1])
+                message["retry_clock_class"] = reply["r3"]
             elif trace.task == "completed-parent" and service == (4, 104):
                 reply = child_association.complete_task_call(machine, child_association.stack_getter)
                 assert (reply["r3"], reply["r5"]) == (stack_base, stack_top)
@@ -736,6 +765,15 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R3, 0x12345678)
         else:
             machine.emu_stop()
+
+    if broker_reply is not None:
+        def observe_retry(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Record the native delay request before the clock lookup."""
+            pointer = machine.reg_read(UC_ARM_REG_R0)
+            assert stack_base <= pointer <= stack_top - 8
+            boundary["exploratory_message"]["retry_interval"] = list(struct.unpack("<II", machine.mem_read(pointer, 8)))
+
+        cpu.hook_add(unicorn.UC_HOOK_CODE, observe_retry, begin=0x17a52cc, end=0x17a52cc)
 
     if accept_region:
         def observe_error(machine: Uc, pc: int, size: int, data: object) -> None:
