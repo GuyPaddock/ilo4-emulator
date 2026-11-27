@@ -1,0 +1,164 @@
+"""Replay the stock initial-task loop with scoped aliases for its stack copies."""
+
+import ctypes
+import struct
+
+from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_LR, UC_ARM_REG_R5, UC_ARM_REG_SP, UC_CPU_ARM_926
+
+
+from health_lifecycle import map_partition
+
+
+def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp: int,
+                     local_pages: dict[int, int], dram: ctypes.Array[ctypes.c_char],
+                     dram_base: int) -> dict[str, int | str]:
+    """Enter the saved PC/SP in a separate application machine backed by the constructed stack."""
+    guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    guest.ctl_set_cpu_model(UC_CPU_ARM_926)
+    map_partition(guest, image, 0x16596fc - 0x3d85000, partitions, partition)
+    lower = min(local_pages)
+    guest.mem_unmap(lower, sp - lower)
+    for local, physical in local_pages.items():
+        guest.mem_map_ptr(local, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+    before = bytes(guest.mem_read(lower, sp - lower))
+    guest.reg_write(UC_ARM_REG_SP, sp)
+    requests: list[tuple[int, int]] = []
+
+    def first_request(machine: Uc, number: int, data: object) -> None:
+        """Capture the first native supervisor request without supplying a return."""
+        assert number == 2
+        requests.append((machine.reg_read(UC_ARM_REG_R0), machine.reg_read(UC_ARM_REG_R1)))
+        machine.emu_stop()
+
+    guest.hook_add(UC_HOOK_INTR, first_request)
+    guest.emu_start(pc, 0, count=200000)
+    assert requests == [(4, 30)]
+    after = bytes(guest.mem_read(lower, sp - lower))
+    changed = sum(a != b for a, b in zip(before, after, strict=True))
+    assert changed > 0
+    for local, physical in local_pages.items():
+        offset = local - lower
+        assert after[offset:offset + 4096] == ctypes.string_at(ctypes.addressof(dram) + physical - dram_base, 4096)
+    return dict(event="initial application request", partition=partition, entry=pc, initial_sp=sp,
+                pc=guest.reg_read(UC_ARM_REG_PC), sp=guest.reg_read(UC_ARM_REG_SP),
+                object=requests[0][0], operation=requests[0][1], changed_stack_bytes=changed)
+
+
+def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: int, dram_base: int,
+                            dram: ctypes.Array[ctypes.c_char]) -> list[dict[str, int | str]]:
+    """Verify native stack initialization and the saved frames in their owning spaces."""
+    events: list[dict[str, int | str]] = []
+    task_count, tasks = struct.unpack("<II", cpu.mem_read(metadata + 8, 8))
+    active = -1
+    pending: tuple[int, int, int, int, bytes] | None = None
+    copied = [0] * task_count
+    pages: dict[tuple[int, int], int] = {}
+    calls = 0
+
+    def word(address: int) -> int:
+        """Read a little-endian guest word."""
+        return int.from_bytes(cpu.mem_read(address, 4), "little")
+
+    def select_task(machine: Uc, pc: int, size: int, data: object) -> None:
+        """Track the actual iteration index before the constructor consumes its record."""
+        nonlocal active
+        index = machine.reg_read(UC_ARM_REG_R0)
+        assert pending is None and index == active + 1
+        active = index
+
+    def begin_copy(machine: Uc, pc: int, size: int, data: object) -> None:
+        """Rewalk both guest descriptors for this invocation of the native copy."""
+        nonlocal pending
+        destination = machine.reg_read(UC_ARM_REG_R0)
+        source = machine.reg_read(UC_ARM_REG_R1)
+        length = machine.reg_read(UC_ARM_REG_R2)
+        page = destination & ~4095
+        offset = destination - page
+        assert pending is None and active >= 0 and length == 128 and offset + length <= 4096
+        first = word(0xa0004000 + (page >> 20) * 4)
+        assert first & 3 == 1
+        second = word((first & ~1023) + ((page >> 12) & 255) * 4)
+        assert second & 0xfff == 0xffe
+        physical = second & ~4095
+        assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+        assert pages.setdefault((active, page), physical) == physical
+        expected = bytearray(machine.mem_read(physical, 4096))
+        expected[offset:offset + length] = machine.mem_read(source, length)
+        machine.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+        pending = (page, physical, first, second, bytes(expected))
+
+    def end_copy(machine: Uc, pc: int, size: int, data: object) -> None:
+        """Check the copy and neighboring bytes through both views and retire the alias."""
+        nonlocal pending, calls
+        assert pending is not None
+        page, physical, first, second, expected = pending
+        assert word(0xa0004000 + (page >> 20) * 4) == first
+        assert word((first & ~1023) + ((page >> 12) & 255) * 4) == second
+        assert machine.mem_read(physical, 4096) == machine.mem_read(page, 4096) == expected
+        machine.mem_unmap(page, 4096)
+        copied[active] += 128
+        pending = None
+        calls += 1
+
+    hooks = [cpu.hook_add(UC_HOOK_CODE, callback, begin=pc, end=pc) for pc, callback in
+             ((0x2008aae0, select_task), (0x200a7554, begin_copy), (0x200a7558, end_copy))]
+    try:
+        cpu.emu_start(0x2008aaa4, 0x11000, count=60000000)
+    finally:
+        for hook in hooks:
+            cpu.hook_del(hook)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+    assert active + 1 == task_count == 49 and pending is None
+    assert calls == 3328 and len(pages) == len(set(pages.values())) == 104
+    launches: list[tuple[int, int, int, dict[int, int]]] = []
+    for index in range(task_count):
+        record = tasks + 64 * index
+        partition, entry, stack_index, priority = struct.unpack("<4I", cpu.mem_read(record, 16))
+        descriptor = partitions + 64 * partition
+        stack = word(descriptor + 8) + 32 * stack_index
+        lower, length = struct.unpack("<II", cpu.mem_read(stack + 8, 8))
+        owner = word(descriptor + 24)
+        namespace = word(owner + 16)
+        obj = word(record + 40)
+        task = word(obj + 16)
+        assert word(obj) & 63 == 6 and word(task + 0x88) == obj and word(task + 0x78) == namespace
+        sp, pc = struct.unpack("<II", cpu.mem_read(task + 24, 8))
+        assert (sp, pc) == (lower + length, entry) and word(task + 0x90) == priority
+        assert cpu.mem_read(task + 0x1ec, 8) == struct.pack("<II", lower, sp)
+        local_pages = {page & 0x1ffffff: physical for (i, page), physical in pages.items() if i == index}
+        assert set(local_pages) == set(range(lower, sp, 4096)) and copied[index] == length
+        events.append(dict(event="initial task frame", index=index, partition=partition, task=task,
+                           object=obj, namespace=namespace, pc=pc, sp=sp, lower=lower, priority=priority,
+                           copied=copied[index]))
+        if partition in (8, 12):
+            launches.append((partition, pc, sp, local_pages))
+    events.append(dict(event="task loader return", status=0, copies=calls, physical_pages=len(pages)))
+    for partition, pc, sp, local_pages in launches:
+        events.append(check_task_entry(image, partition, partitions, pc, sp, local_pages, dram, dram_base))
+    # On the kernel machine, continue at the caller's next object-binding pass.
+    names: list[bytes] = []
+
+    def failed_name(machine: Uc, pc: int, size: int, data: object) -> None:
+        """Read the name from the register retained across the failed registry lookup."""
+        pointer = machine.reg_read(UC_ARM_REG_R5)
+        names.append(bytes(machine.mem_read(pointer, 32)).split(b"\0", 1)[0])
+
+    assert word(0x203b5b14) == 0
+    hook = cpu.hook_add(UC_HOOK_CODE, failed_name, begin=0x200b7254, end=0x200b7254)
+    cpu.reg_write(UC_ARM_REG_R0, metadata)
+    cpu.reg_write(UC_ARM_REG_R1, partitions)
+    cpu.reg_write(UC_ARM_REG_R2, tasks)
+    cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+    try:
+        cpu.emu_start(0x2008c5cc, 0x11000, count=80000000)
+    finally:
+        cpu.hook_del(hook)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 182
+    assert names == [b"StandardTick"]
+    for partition, _, _, _ in launches:
+        owner = word(partitions + 64 * partition + 24)
+        assert word(word(owner + 16) + 0x38) == 0
+    events.append(dict(event="object binding return", status=182, missing=names[0].decode(),
+                       clock_count=word(0x203b5b14)))
+    return events

@@ -21,9 +21,11 @@ if [[ -n $firmware ]]; then
     cmp evidence/lifecycle/root-prepared.ndjson "$scratch/root-prepared.ndjson"
     "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --prepare-regions --elf-source --trace "$scratch/root-elf-source.ndjson"
     cmp evidence/lifecycle/root-elf-source.ndjson "$scratch/root-elf-source.ndjson"
-    for variant in static 64 128 translation; do
+    for variant in static 64 128 translation tasks; do
         args=(--prepare-regions --iterate)
-        if [[ $variant == translation ]]; then
+        if [[ $variant == tasks ]]; then
+            args+=(--elf-source --board-mib 128 --translation-tables --copy-stacks)
+        elif [[ $variant == translation ]]; then
             args+=(--elf-source --board-mib 128 --translation-tables)
         elif [[ $variant != static ]]; then
             args+=(--elf-source --board-mib "$variant")

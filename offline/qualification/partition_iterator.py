@@ -1,5 +1,6 @@
 """Compare native partition iteration under static and file-backed loader inputs."""
 
+import ctypes
 import json
 import struct
 from pathlib import Path
@@ -8,9 +9,12 @@ from unicorn import UC_HOOK_CODE, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5)
 
+from initial_task_loader import construct_initial_tasks
 
-def check_partition_iteration(cpu: Uc, metadata: int, partitions: int, root: int, source: int,
-                              board_mib: int, trace: Path | None, translation_tables: bool) -> None:
+
+def check_partition_iteration(cpu: Uc, image: bytes, metadata: int, partitions: int, root: int, source: int,
+                              board_mib: int, trace: Path | None, translation_tables: bool,
+                              dram_base: int, dram: ctypes.Array[ctypes.c_char] | None) -> None:
     """Collect constructor outcomes on the root namespace built by this run."""
     events: list[dict[str, int | str]] = []
     returned: list[tuple[int, int]] = []
@@ -74,7 +78,9 @@ def check_partition_iteration(cpu: Uc, metadata: int, partitions: int, root: int
         cpu.reg_write(UC_ARM_REG_R1, 0xffffffff)
         cpu.reg_write(UC_ARM_REG_R2, 1)
         cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-        if translation_tables:
+        if dram is not None:
+            events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base, dram))
+        elif translation_tables:
             def observe_copy(machine: Uc, pc: int, size: int, data: object) -> None:
                 """Stop immediately before the guest copy requires a translated destination."""
                 if machine.reg_read(UC_ARM_REG_R0) == 0x205b000:

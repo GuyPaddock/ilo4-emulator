@@ -1,6 +1,7 @@
 """Verify root memory enumeration and kernel task construction on stock ARM code."""
 
 import argparse
+import ctypes
 import hashlib
 import json
 import struct
@@ -59,9 +60,8 @@ def prepare_region_arrays(cpu: Uc, metadata: int, partitions: int, file_loader: 
     assert len(arrays) == 1357 and sum(end - start for start, end in arrays) == 40030 * 4
 
 
-def prepare_elf_source(cpu: Uc, image: bytes) -> int:
+def prepare_elf_source(cpu: Uc, image: bytes, base: int) -> int:
     """Execute the stock ELF reader through publication of its section-table context."""
-    base = 0x5000000
     context = 0x10e00
     saved = cpu.context_save()
     cpu.mem_map(base, (len(image) + 4095) & ~4095, 1)
@@ -81,7 +81,8 @@ def prepare_elf_source(cpu: Uc, image: bytes) -> int:
 
 
 def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | None = None,
-                    prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64, translation_tables: bool = False) -> None:
+                    prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64, translation_tables: bool = False,
+                    copy_stacks: bool = False) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -109,9 +110,15 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     initialize_cache_geometry(cpu)
     cpu.mem_protect(0x200be000, 0x5000, 3)
     dram_end = 0x20000000 + board_mib * 1024**2
+    dram = None
+    dram_base = 0x221bd000
     for address, length in ((0x203b6000, 4096), (0x200d4000, 4096), (0x200ee000, 4096), (0x20127000, 8192), (0x203b3000, 8192),
-                            (0x206b6000, 0x6000), (0x221bd000, dram_end - 0x221bd000)):
-        cpu.mem_map(address, length, 3)
+                            (0x206b6000, 0x6000), (dram_base, dram_end - dram_base)):
+        if copy_stacks and address == dram_base:
+            dram = ctypes.create_string_buffer(length)
+            cpu.mem_map_ptr(address, length, 3, ctypes.addressof(dram))
+        else:
+            cpu.mem_map(address, length, 3)
     cpu.mem_map(0xc0000000, 4096, 1)
     cpu.mem_write(0xc0000024, struct.pack("<I", {64: 3, 128: 6}[board_mib]))
     cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
@@ -230,9 +237,9 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     if prepare:
         assert cpu.mem_read(0x200be7e0, 4) == bytes(4)
         prepare_region_arrays(cpu, metadata, partitions, file_loader=iterate and elf_source)
-    source = prepare_elf_source(cpu, image) if elf_source else 0
+    source = prepare_elf_source(cpu, image, 0x50000000 if copy_stacks else 0x5000000) if elf_source else 0
     if iterate:
-        check_partition_iteration(cpu, metadata, partitions, space, source, board_mib, trace, translation_tables)
+        check_partition_iteration(cpu, image, metadata, partitions, space, source, board_mib, trace, translation_tables, dram_base, dram)
         return
     partition = partitions + 12 * 64
     cpu.reg_write(UC_ARM_REG_R0, metadata)
@@ -295,7 +302,10 @@ if __name__ == "__main__":
     parser.add_argument("--iterate", action="store_true", help="let the native iterator select partitions")
     parser.add_argument("--board-mib", type=int, choices=(64, 128), default=64)
     parser.add_argument("--translation-tables", action="store_true", help="run the native mapping initializer before root creation")
+    parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     args = parser.parse_args()
+    if args.copy_stacks and not args.translation_tables:
+        parser.error("--copy-stacks requires --translation-tables")
     if args.translation_tables and args.board_mib != 128:
         parser.error("--translation-tables requires the 128 MiB iterator experiment")
     if args.iterate and not args.prepare_regions:
@@ -306,7 +316,7 @@ if __name__ == "__main__":
         parser.error("--elf-source requires --prepare-regions")
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
-    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables)
+    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks)
     if args.iterate:
         print(f"Matched native partition iteration on the {args.board_mib} MiB board fixture")
         raise SystemExit(0)
