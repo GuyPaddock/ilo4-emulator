@@ -19,19 +19,31 @@ from stock_tail import IMAGE_HASH
 from verify_processor_query import initialize_service_directory, load_kernel, make_service_machine
 
 
-def allocate_pair(kernel: bytes, first_handle: int) -> tuple[int, int]:
+def initialize_indexed_space(cpu: Uc, space: int, free_handles: tuple[int, ...]) -> tuple[int, ...]:
+    """Create a bounded local table with the specified free list for the IPC experiment."""
+    table = space + 0x400
+    limit = max(free_handles)
+    assert 0 < min(free_handles) and table + 64 * limit <= space + 0x8000
+    cpu.mem_map(space, 0x8000, 3)
+    records = tuple(table + (handle - 1) * 64 for handle in free_handles)
+    cpu.mem_write(space + 8, struct.pack("<I", 1))
+    cpu.mem_write(space + 0x34, struct.pack("<4I", records[0], limit, table, limit))
+    for index, record in enumerate(records):
+        cpu.mem_write(record, struct.pack("<I", free_handles[index] << 6))
+        cpu.mem_write(record + 16, struct.pack("<II", records[(index + 1) % len(records)], records[index - 1]))
+    return records
+
+
+def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int) -> tuple[int, int]:
     """Run the native pair allocator in an indexed space with two modeled free slots."""
-    cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 58)
     assert (adapter, kind) == (24, 3)
-    space, first, second = 0x10300, 0x10900, 0x10940
+    space = 0x40000
+    first, second = initialize_indexed_space(cpu, space, (first_handle, first_handle + 1))
     cpu.mem_write(0x10478, struct.pack("<I", space))
     cpu.mem_write(0x10810, struct.pack("<I", space))
-    cpu.mem_write(space + 8, struct.pack("<I", 1))
-    cpu.mem_write(space + 0x34, struct.pack("<I", first))
-    for index, (record, peer) in enumerate(((first, second), (second, first))):
-        cpu.mem_write(record, struct.pack("<I", (first_handle + index) << 6))
-        cpu.mem_write(record + 16, struct.pack("<II", peer, peer))
+    cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+    cpu.reg_write(UC_ARM_REG_LR, 0x11000)
     cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
     cpu.reg_write(UC_ARM_REG_R1, 0x10000)
     cpu.reg_write(UC_ARM_REG_R3, 0)
@@ -63,6 +75,7 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
     cpu.emu_start(0x17a0240, 0x17a0250, count=32)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x17a0250
     assert cpu.mem_read(0x17d8740, 4) == struct.pack("<I", 5)
+    broker_cpu = initialize_service_directory(kernel)
     pairs: list[tuple[int, int]] = []
     sends: list[int] = []
 
@@ -77,7 +90,7 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
             return
         assert not pairs and (interrupt, handle, operation) == (2, 1, 58)
         assert (machine.reg_read(UC_ARM_REG_R3), machine.reg_read(UC_ARM_REG_R5)) == (0, 0)
-        pairs.append(allocate_pair(kernel, first_handle))
+        pairs.append(allocate_pair(broker_cpu, kernel, first_handle))
         machine.reg_write(UC_ARM_REG_R0, 0)
         machine.reg_write(UC_ARM_REG_R3, pairs[0][0])
         machine.reg_write(UC_ARM_REG_R5, pairs[0][1])
@@ -104,16 +117,15 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
     packet = list(struct.iter_unpack("<4I", cpu.mem_read(scratch, 48)))
     assert packet[0][:2] == (1, command)
     assert packet[1] == (66, first_handle, 0, 0) and packet[2] == (128, 0, 0, 0)
-    broker = check_registered_service(kernel, bytes(cpu.mem_read(command, packet[0][2])), query, packet[1],
+    broker = check_registered_service(broker_cpu, bytes(cpu.mem_read(command, packet[0][2])), query, packet[1],
                                       first_handle + 100, broker_stream)
     return dict(broker=broker, packet=packet, instructions=trace.count, handles=pairs[0], descriptor=words, service="PJFSClientConnection",
                 verb="reglink", entry=0x13114, stop=cpu.reg_read(UC_ARM_REG_PC))
 
 
-def check_registered_service(kernel: bytes, advertisement: bytes, query: bytes,
+def check_registered_service(cpu: Uc, advertisement: bytes, query: bytes,
                              offered: tuple[int, int, int, int], received_handle: int, stream: TextIO) -> dict[str, object]:
     """Register an endpoint and procure it twice using one persistent stock broker."""
-    cpu = initialize_service_directory(kernel)
     cpu.mem_map(0x20124000, 4096, 3)
     heap = 0x18000
     cpu.mem_map(heap, 4096, 3)
@@ -138,6 +150,28 @@ def check_registered_service(kernel: bytes, advertisement: bytes, query: bytes,
         machine.reg_write(UC_ARM_REG_PC, machine.reg_read(UC_ARM_REG_LR))
 
     cpu.hook_add(UC_HOOK_CODE, allocate, begin=0x20089530, end=0x20089530)
+
+    provider_space, broker_space, consumer_space = 0x40000, 0x48000, 0x50000
+    first = provider_space + 0x400 + (offered[1] - 1) * 64
+    endpoint, = initialize_indexed_space(cpu, broker_space, (received_handle,))
+    consumer_handles = (298, 299)
+    references = initialize_indexed_space(cpu, consumer_space, consumer_handles)
+
+    def transfer(handler: int, sender: int, source: int, receiver: int, destination: int) -> None:
+        """Execute one native object descriptor handler with modeled matched requests."""
+        saved = cpu.context_save()
+        try:
+            cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+            cpu.mem_write(0x11f00, struct.pack("<II", 0x10880, destination))
+            cpu.reg_write(UC_ARM_REG_R0, sender)
+            cpu.reg_write(UC_ARM_REG_R1, 0x10840)
+            cpu.reg_write(UC_ARM_REG_R2, source)
+            cpu.reg_write(UC_ARM_REG_R3, receiver)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(handler, 0x11000, count=8192)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 49
+        finally:
+            cpu.context_restore(saved)
 
     def dispatch(command: bytes, *, has_endpoint: bool = False) -> int:
         """Model a received envelope and execute its broker dispatch and return."""
@@ -166,9 +200,13 @@ def check_registered_service(kernel: bytes, advertisement: bytes, query: bytes,
                 cpu.context_restore(saved)
             assert struct.unpack("<4I", cpu.mem_read(envelope + 16, 16)) == (2, 0, 0, 0)
             assert struct.unpack("<4I", cpu.mem_read(envelope + 32, 16)) == (4, 0x20124470, 1024, 0)
-            # Object translation and publication of its completed count remain modeled.
-            cpu.mem_write(envelope + 20, struct.pack("<I", received_handle))
-            cpu.mem_write(envelope + 28, struct.pack("<I", 1))
+            transfer(0x200a31ec, provider_space, source, broker_space, envelope + 16)
+            assert struct.unpack("<4I", cpu.mem_read(envelope + 16, 16)) == (2, received_handle, 0, 1)
+            assert struct.unpack("<4I", cpu.mem_read(source, 16)) == (*offered[:3], 1)
+            assert cpu.mem_read(first, 4) == struct.pack("<I", offered[1] << 6)
+            assert cpu.mem_read(endpoint, 4) == struct.pack("<I", received_handle << 6 | 2)
+            assert cpu.mem_read(endpoint + 16, 4) == struct.pack("<I", first + 64)
+            assert cpu.mem_read(first + 64 + 16, 4) == struct.pack("<I", endpoint)
         cpu.emu_start(0x200099fc, 0x20009a58, count=8192)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009a58
         slot = cpu.reg_read(UC_ARM_REG_R6)
@@ -185,14 +223,21 @@ def check_registered_service(kernel: bytes, advertisement: bytes, query: bytes,
     expected = (131, received_handle, 0, 0)
     assert struct.unpack("<4I", cpu.mem_read(heap + 4, 16)) == expected
     results = []
-    for _ in range(2):
+    for handle, reference in zip(consumer_handles, references, strict=True):
         assert dispatch(query) == 0
         reply = struct.unpack("<4I", cpu.mem_read(envelope + 32, 16))
         assert reply == expected
+        # HEALTH's startup checks the nested receive descriptor before observing the command.
+        destination = 0x10620
+        cpu.mem_write(destination, struct.pack("<4I", 130, 0, 0, 0))
+        transfer(0x200a3284, broker_space, envelope + 32, consumer_space, destination)
+        assert struct.unpack("<4I", cpu.mem_read(destination, 16)) == (130, handle, 0, 1)
+        assert cpu.mem_read(reference, 4) == struct.pack("<I", handle << 6 | 1)
+        assert cpu.mem_read(reference + 32, 4) == struct.pack("<I", endpoint)
         results.append(reply)
     assert dispatch(query.replace(b"PJFSClientConnection", b"MissingConnection")) == 138
     return dict(instruction_events=trace.count, before_registration=138, registration=status, replies=results, missing_name=138,
-                received_handle=received_handle, modeled_heap_allocations=allocations)
+                received_handle=received_handle, consumer_references=consumer_handles, modeled_heap_allocations=allocations)
 
 
 def verify_broker_route(kernel: bytes, verb: str, target: int) -> None:

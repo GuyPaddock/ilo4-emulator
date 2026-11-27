@@ -1,7 +1,7 @@
 [
   {
     "broker": {
-      "instruction_events": 7793,
+      "instruction_events": 8323,
       "before_registration": 138,
       "registration": 0,
       "replies": [
@@ -20,6 +20,10 @@
       ],
       "missing_name": 138,
       "received_handle": 380,
+      "consumer_references": [
+        298,
+        299
+      ],
       "modeled_heap_allocations": [
         20
       ]
@@ -62,7 +66,7 @@
   },
   {
     "broker": {
-      "instruction_events": 7793,
+      "instruction_events": 8323,
       "before_registration": 138,
       "registration": 0,
       "replies": [
@@ -81,6 +85,10 @@
       ],
       "missing_name": 138,
       "received_handle": 401,
+      "consumer_references": [
+        298,
+        299
+      ],
       "modeled_heap_allocations": [
         20
       ]
