@@ -213,4 +213,5 @@
 {"event": "parent activation service", "object": 1, "operation": 58, "status": 0, "first": 50, "second": 51}
 {"event": "next activation request", "object": 45, "operation": 152, "argument": 1404552}
 {"event": "parent send outcome", "peer": 46, "request": 578601728, "pc": 537594368, "before_state": 0, "after_state": 21, "reschedule": 1, "selected_task": 572264448}
+{"event": "scheduler frame at task dispatch", "mode": 31, "sp": 25182116, "lr": 537523240, "selected": 572264448}
 {"event": "native scheduler return to root Initial", "task": 572264448, "pc": 537515744, "sp": 543927120, "blocked_parent": 581033984, "ready_child": 581009408}

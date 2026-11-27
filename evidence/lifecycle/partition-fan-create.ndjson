@@ -202,9 +202,11 @@
 {"event": "fan constructor service", "operation": 137, "target": 47, "status": 0, "result": 256}
 {"event": "fan constructor service", "operation": 54, "target": 47, "status": 0, "result": 8}
 {"event": "activated fan task", "owner": 581033984, "task": 581005312, "handle": 47, "priority": 127, "entry": 233680, "sp": 1414240, "stack_lower": 1406052, "stack_upper": 1414244}
+{"event": "stock fan context return", "entry": 233680, "sp": 1414240, "lr": 24788708, "cpsr": 16}
 {"event": "child startup service", "target": 5, "operation": 152, "status": 12}
 {"event": "child fan wait requested", "owner": 581005312, "target": 46, "operation": 153, "caller": 233752}
 {"event": "fan semaphore word changed", "offset": 28, "old": 0, "new": 1}
 {"event": "fan semaphore word changed", "offset": 32, "old": 0, "new": 581005312}
 {"event": "fan semaphore word changed", "offset": 48, "old": 0, "new": 581005641}
 {"event": "child fan wait returned", "owner": 581005312, "target": 46, "status": 0}
+{"event": "unresolved platform-table read", "pc": 646512, "address": 8008, "size": 2, "pointer_slot": 877556, "base": 0, "lock_owner": 581005312}

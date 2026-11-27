@@ -136,11 +136,23 @@ def check_activation(cpu: Uc, guest: Uc, namespace: int, startup_stage: str | No
                 """Stop before reexecuting root initialization after the modeled task selection."""
                 machine.emu_stop()
 
+            def record_scheduler_frame(machine: Uc, address: int, size: int, data: object) -> None:
+                """Verify the bank and continuation used for a native task return."""
+                mode = machine.reg_read(UC_ARM_REG_CPSR) & 31
+                stack = machine.reg_read(UC_ARM_REG_SP)
+                link = machine.reg_read(UC_ARM_REG_LR)
+                assert (mode, stack, link) == (31, 0x1803fa4, 0x2009f428)
+                events.append(dict(event="scheduler frame at task dispatch", mode=mode, sp=stack, lr=link,
+                                   selected=machine.reg_read(UC_ARM_REG_R0)))
+
+            dispatch_hook = cpu.hook_add(UC_HOOK_CODE, record_scheduler_frame, begin=0x200b0a0c, end=0x200b0a0c)
             hook = cpu.hook_add(UC_HOOK_CODE, stop_at_entry, begin=entry, end=entry)
             try:
                 cpu.emu_start(0x2009ee24, entry, count=20000)
             finally:
                 cpu.hook_del(hook)
+                cpu.hook_del(dispatch_hook)
+            assert events[-1]["event"] == "scheduler frame at task dispatch" and events[-1]["selected"] == selected_task
             assert cpu.reg_read(UC_ARM_REG_PC) == entry and cpu.reg_read(UC_ARM_REG_SP) == expected_sp
             assert word(0x203b5b4c) == selected_task and word(parent + 0x158) == 21
             events.append(dict(event="native scheduler return to root Initial", task=selected_task, pc=entry,

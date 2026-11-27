@@ -2,9 +2,9 @@
 
 import struct
 
-from unicorn import Uc
-from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R11,
+from unicorn import UC_ERR_READ_UNMAPPED, UC_HOOK_MEM_READ_UNMAPPED, Uc, UcError
+from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R12,
                                UC_ARM_REG_SP)
 
 from fan_sleep import return_task_service, word
@@ -51,15 +51,33 @@ def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) 
     assert word(cpu, child + 0xac) == 127 and word(cpu, child + 0x158) == 0
     events.append(dict(event="activated fan task", owner=parent, task=child, handle=task_handle, priority=127,
                        entry=entry, sp=sp, stack_lower=lower, stack_upper=upper))
-    # Model selection on the same address space. Use saved callee registers and clear scratch registers.
+    # Selection is modeled. The stock scheduler tail restores the chosen task.
     cpu.mem_write(0x203b5b4c, struct.pack("<I", child))
     publish_current_request(cpu, child)
-    for register in range(UC_ARM_REG_R0, UC_ARM_REG_R3 + 1):
-        guest.reg_write(register, 0)
-    for register in range(UC_ARM_REG_R4, UC_ARM_REG_R11 + 1):
-        guest.reg_write(register, word(cpu, child + 0x38 + 4 * (register - UC_ARM_REG_R4)))
-    guest.reg_write(UC_ARM_REG_SP, sp)
-    guest.reg_write(UC_ARM_REG_LR, lr)
+    frame = cpu.context_save()
+    entry_page = entry & ~4095
+    cpu.mem_map(entry_page, 4096, 5)
+    cpu.mem_write(entry_page, bytes(guest.mem_read(entry_page, 4096)))
+    try:
+        # The schedule-root control records system mode and this scheduler stack/link pair.
+        scheduler_sp, scheduler_lr = struct.unpack("<II", cpu.mem_read(0x200c2eb8, 8))
+        assert (scheduler_sp, scheduler_lr) == (0x1803fa4, 0x2009f428)
+        cpu.reg_write(UC_ARM_REG_CPSR, 0x1f)
+        cpu.reg_write(UC_ARM_REG_SP, scheduler_sp)
+        cpu.reg_write(UC_ARM_REG_LR, scheduler_lr)
+        cpu.reg_write(UC_ARM_REG_R0, child)
+        cpu.emu_start(0x200b0a0c, entry, count=2048)
+        assert cpu.reg_read(UC_ARM_REG_PC) == entry
+        assert cpu.reg_read(UC_ARM_REG_SP) == sp and cpu.reg_read(UC_ARM_REG_LR) == lr
+        status = cpu.reg_read(UC_ARM_REG_CPSR)
+        assert status & 31 == 16
+        guest.reg_write(UC_ARM_REG_CPSR, status)
+        for register in (*range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1), UC_ARM_REG_SP, UC_ARM_REG_LR):
+            guest.reg_write(register, cpu.reg_read(register))
+        events.append(dict(event="stock fan context return", entry=entry, sp=sp, lr=lr, cpsr=status))
+    finally:
+        cpu.mem_unmap(entry_page, 4096)
+        cpu.context_restore(frame)
     guest.emu_start(entry, 0, count=100000)
     assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (5, 152)
     status, _ = return_task_service(cpu, guest, buffers, 152)
@@ -81,4 +99,25 @@ def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) 
             events.append(dict(event="fan semaphore word changed", offset=index * 4, old=old, new=new))
     assert status == 0 and guest.reg_read(UC_ARM_REG_PC) == 0x39118
     events.append(dict(event="child fan wait returned", owner=child, target=fan_sem, status=status))
+    # Continue from acquisition until the first missing platform input is actually consumed.
+    accesses: list[tuple[int, int, int]] = []
+
+    def record_missing_read(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
+        """Record the unresolved input and leave the access unmapped."""
+        accesses.append((machine.reg_read(UC_ARM_REG_PC), address, size))
+        return False
+
+    hook = guest.hook_add(UC_HOOK_MEM_READ_UNMAPPED, record_missing_read)
+    try:
+        guest.emu_start(0x39118, 0, count=20000)
+    except UcError as error:
+        if error.errno != UC_ERR_READ_UNMAPPED:
+            raise
+    finally:
+        guest.hook_del(hook)
+    assert accesses == [(0x9dd70, 0x1f48, 2)]
+    assert guest.reg_read(UC_ARM_REG_R3) == 0xd63f4 and word(guest, 0xd63f4) == 0
+    assert word(cpu, semaphore_record + 32) == child
+    events.append(dict(event="unresolved platform-table read", pc=accesses[0][0], address=accesses[0][1],
+                       size=accesses[0][2], pointer_slot=0xd63f4, base=0, lock_owner=child))
     return events
