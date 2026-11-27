@@ -36,12 +36,12 @@ def initialize_indexed_space(cpu: Uc, space: int, free_handles: tuple[int, ...])
     return records
 
 
-def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int) -> tuple[int, int]:
-    """Run the native pair allocator in an indexed space with two modeled free slots."""
+def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int, limit: int) -> tuple[int, int]:
+    """Allocate the first pair from the modeled free suffix of the provider table."""
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 58)
     assert (adapter, kind) == (24, 3)
     space = 0x40000
-    first, second = initialize_indexed_space(cpu, space, (first_handle, first_handle + 1))
+    first, second, *remaining = initialize_indexed_space(cpu, space, tuple(range(first_handle, limit + 1)))
     cpu.mem_write(0x10478, struct.pack("<I", space))
     cpu.mem_write(0x10810, struct.pack("<I", space))
     cpu.reg_write(UC_ARM_REG_R0, 0x10800)
@@ -54,7 +54,7 @@ def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int) -> tuple[int, int]:
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
     handles = struct.unpack("<II", cpu.mem_read(0x10000, 8))
     assert handles == (first_handle, first_handle + 1)
-    assert cpu.mem_read(space + 0x34, 4) == bytes(4)
+    assert cpu.mem_read(space + 0x34, 4) == struct.pack("<I", remaining[0] if remaining else 0)
     for handle, record, peer in zip(handles, (first, second), (second, first), strict=True):
         assert cpu.mem_read(record, 4) == struct.pack("<I", handle << 6 | 2)
         assert cpu.mem_read(record + 16, 4) == struct.pack("<I", peer)
@@ -62,7 +62,7 @@ def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int) -> tuple[int, int]:
 
 
 def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query: bytes, broker_stream: TextIO,
-           replies: list[FilesystemReply]) -> dict:
+           replies: list[FilesystemReply], setup_limit: int | None = None) -> dict:
     """Follow the provider from its connection-table initializer through server-reference publication."""
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     offset = 0x16596fc
@@ -86,6 +86,8 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
     pairs: list[tuple[int, int]] = []
     sends: list[int] = []
 
+    semaphores: list[dict[str, int]] = []
+
     def service(machine: Uc, interrupt: int, data: object) -> None:
         """Adapt the native pair result to the two return registers used by libc."""
         handle = machine.reg_read(UC_ARM_REG_R0)
@@ -95,9 +97,34 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
             sends.append(machine.reg_read(UC_ARM_REG_R3))
             machine.emu_stop()
             return
+        if setup_limit is not None and len(sends) == 4 and pairs:
+            if (handle, operation) not in ((1, 93), (1, 85)):
+                raise AssertionError(f"unmodeled provider setup service {(handle, operation)}")
+            entry, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + operation * 8)
+            assert (adapter, kind) == ((7 if operation == 93 else 4), 3)
+            initial_count = machine.reg_read(UC_ARM_REG_R3) if operation == 85 else 0
+            saved = broker_cpu.context_save()
+            try:
+                broker_cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+                broker_cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+                broker_cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+                broker_cpu.reg_write(UC_ARM_REG_R1, 0x10110 if operation == 93 else initial_count)
+                broker_cpu.reg_write(UC_ARM_REG_R2, 0x10110)
+                broker_cpu.emu_start(entry, 0x11000, count=2048)
+                assert broker_cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and broker_cpu.reg_read(UC_ARM_REG_R0) == 0
+                value = int.from_bytes(broker_cpu.mem_read(0x10110, 4), "little")
+                record = 0x40400 + (value - 1) * 64
+                assert broker_cpu.mem_read(record, 4) == struct.pack("<I", value << 6 | 9)
+                assert broker_cpu.mem_read(record + 24, 8) == struct.pack("<II", 2 if operation == 93 else 1, initial_count)
+            finally:
+                broker_cpu.context_restore(saved)
+            machine.reg_write(UC_ARM_REG_R0, 0)
+            machine.reg_write(UC_ARM_REG_R3, value)
+            semaphores.append(dict(operation=operation, handle=value, count=initial_count))
+            return
         assert not pairs and (interrupt, handle, operation) == (2, 1, 58)
         assert (machine.reg_read(UC_ARM_REG_R3), machine.reg_read(UC_ARM_REG_R5)) == (0, 0)
-        pairs.append(allocate_pair(broker_cpu, kernel, first_handle))
+        pairs.append(allocate_pair(broker_cpu, kernel, first_handle, setup_limit or first_handle + 1))
         machine.reg_write(UC_ARM_REG_R0, 0)
         machine.reg_write(UC_ARM_REG_R3, pairs[0][0])
         machine.reg_write(UC_ARM_REG_R5, pairs[0][1])
@@ -163,20 +190,40 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
         assert kind in (1, 65) and 0 < length < 128
         return bytes(cpu.mem_read(pointer, length)), struct.unpack("<4I", cpu.mem_read(packet_address + 16, 16))
 
+    def publish_server(status: int, row: tuple[int, int, int, int]) -> dict[str, object] | None:
+        """Deliver the server reference and execute the provider's selected startup path."""
+        handle = row[1]
+        address = sends[-1]
+        status_row, indirect = struct.iter_unpack("<4I", cpu.mem_read(address + 16, 32))
+        assert status_row == (0, 0, 0, 0) and indirect[0] == 5
+        assert struct.unpack("<4I", cpu.mem_read(indirect[1], 16)) == (130, 0, 0, 0)
+        cpu.mem_write(indirect[1], struct.pack("<4I", *row))
+        cpu.mem_write(address + 20, struct.pack("<I", status))
+        cpu.reg_write(UC_ARM_REG_R0, 0)
+        cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x10ab4, count=10000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x10ab4
+        assert cpu.mem_read(0x3c09c, 4) == struct.pack("<I", handle)
+        if setup_limit is not None:
+            cpu.emu_start(0x10a74, 0x10a9c, count=64)
+            # Execute the resource-initialization call with stock arguments, omitting the preceding log call.
+            cpu.emu_start(0x10ad0, 0x17a5678, count=100000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x17a5678 and cpu.reg_read(UC_ARM_REG_LR) == 0x1347c
+            priority, entry, stack_size, name_address = (cpu.reg_read(reg) for reg in
+                                                        (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
+            worker_name = bytes(cpu.mem_read(name_address, 32)).split(bytes(1))[0].decode("ascii")
+            assert (worker_name, priority, entry, stack_size) == ("Worker_0_0", 127, 0x14630, 4096)
+            assert [item["operation"] for item in semaphores] == [93, 93, 93, 93, 85]
+            record = 0x45580
+            assert cpu.mem_read(record + 64, 4) == struct.pack("<I", handle)
+            cpu.emu_start(0x17a5678, 0x17b85e8, count=2048)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x17b85e8 and cpu.reg_read(UC_ARM_REG_R0) == stack_size + 316
+            return dict(semaphores=semaphores, priority=priority, entry=entry, name=worker_name,
+                                            stack_bytes=stack_size, allocation_bytes=cpu.reg_read(UC_ARM_REG_R0),
+                                            endpoint_slot=record + 64, boundary_pc=cpu.reg_read(UC_ARM_REG_PC))
+        return None
+
     broker = check_registered_service(broker_cpu, bytes(cpu.mem_read(command, packet[0][2])), query, packet[1],
-                                      first_handle + 100, broker_trace, replies, next_message)
-    handle = broker["provider_reference"]
-    assert isinstance(handle, int)
-    address = sends[-1]
-    status_row, indirect = struct.iter_unpack("<4I", cpu.mem_read(address + 16, 32))
-    assert status_row == (0, 0, 0, 0) and indirect[0] == 5
-    assert struct.unpack("<4I", cpu.mem_read(indirect[1], 16)) == (130, 0, 0, 0)
-    cpu.mem_write(indirect[1], struct.pack("<4I", *broker["provider_receive_row"]))
-    cpu.mem_write(address + 20, struct.pack("<I", broker["provider_lookup_status"]))
-    cpu.reg_write(UC_ARM_REG_R0, 0)
-    cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x10ab4, count=10000)
-    assert cpu.reg_read(UC_ARM_REG_PC) == 0x10ab4
-    assert cpu.mem_read(0x3c09c, 4) == struct.pack("<I", handle)
+                                      first_handle + 100, broker_trace, replies, next_message, publish_server)
     return dict(broker=broker, packet=packet, instructions=trace.count, handles=pairs[0], descriptor=words, service="PJFSClientConnection",
                 verb="reglink", entry=0x10aa8, missing=missing, published_slot=0x3c09c, stop=cpu.reg_read(UC_ARM_REG_PC))
 
@@ -184,7 +231,8 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
 def check_registered_service(cpu: Uc, advertisement: bytes, query: bytes,
                              offered: tuple[int, int, int, int], received_handle: int, trace: Trace,
                              replies: list[FilesystemReply],
-                             next_message: Callable[[int], tuple[bytes, tuple[int, int, int, int]]]) -> dict[str, object]:
+                             next_message: Callable[[int], tuple[bytes, tuple[int, int, int, int]]],
+                             publish_server: Callable[[int, tuple[int, int, int, int]], dict[str, object] | None]) -> dict[str, object]:
     """Register an endpoint and procure it twice using one persistent stock broker."""
     cpu.mem_map(0x20124000, 4096, 3)
     heap = 0x18000
@@ -283,10 +331,11 @@ def check_registered_service(cpu: Uc, advertisement: bytes, query: bytes,
     transfer_endpoint(cpu, 0x200a3284, broker_space, envelope + 32, provider_space, destination)
     provider_row = struct.unpack("<4I", cpu.mem_read(destination, 16))
     handle = provider_row[1]
-    assert provider_row == (130, handle, 0, 1) and handle in (offered[1], offered[1] + 1)
+    assert provider_row == (130, handle, 0, 1) and handle in (offered[1], offered[1] + 1, offered[1] + 2)
     record = first + (handle - offered[1]) * 64
     assert cpu.mem_read(record, 4) == struct.pack("<I", handle << 6 | 1)
     assert cpu.mem_read(record + 32, 4) == struct.pack("<I", peer)
+    setup = publish_server(provider_status, provider_row)
     results = []
     for handle, reference in zip(consumer_handles, references, strict=True):
         assert dispatch(query) == 0
@@ -304,9 +353,12 @@ def check_registered_service(cpu: Uc, advertisement: bytes, query: bytes,
         assert cpu.mem_read(reference + 32, 4) == struct.pack("<I", endpoint)
         results.append(reply)
     assert dispatch(query.replace(b"PJFSClientConnection", b"MissingConnection")) == 138
-    return dict(instruction_events=trace.count, before_registration=138, registration=status, replies=results, missing_name=138,
+    outcome = dict(instruction_events=trace.count, before_registration=138, registration=status, replies=results, missing_name=138,
                 received_handle=received_handle, provider_reference=provider_row[1], provider_receive_row=provider_row,
                 provider_lookup_status=provider_status, consumer_references=consumer_handles, modeled_heap_allocations=allocations)
+    if setup is not None:
+        outcome["provider_setup"] = setup
+    return outcome
 
 
 def verify_broker_route(kernel: bytes, verb: str, target: int) -> None:
@@ -349,10 +401,15 @@ def main() -> None:
     assert "experimental_service_reply" not in consumer_message
     results = []
     replies: list[FilesystemReply] = []
-    for handle in (280, 301):
+    offset = 0x16596fc
+    partitions = struct.unpack_from("<I", image, offset + 4)[0]
+    limit, static = struct.unpack_from("<II", image, offset - 0x3d85000 + partitions + 12 * 64 + 12)
+    assert (limit, static) == (288, 268)
+    for handle in (280, 301, static + 1):
         with (gzip.open(args.output / f"pjfs-{handle}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"broker-{handle}.ndjson.gz", "wt") as broker_stream):
-            results.append(replay(image, kernel, handle, stream, queries[0], broker_stream, replies))
+            results.append(replay(image, kernel, handle, stream, queries[0], broker_stream, replies,
+                                  limit if handle == static + 1 else None))
         with gzip.open(args.output / f"consumer-{handle}.ndjson.gz", "wt") as stream:
             continuation = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
                                      True, True, 255, explore_message=True, model_space_owner=True,
