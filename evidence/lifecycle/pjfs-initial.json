@@ -4240,7 +4240,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -4276,7 +4276,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -4312,7 +4312,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -5074,7 +5074,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -5110,7 +5110,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -5146,7 +5146,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -5911,7 +5911,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -5947,7 +5947,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -5983,7 +5983,7 @@
             "inclusive_end": 3489923071,
             "bytes": 221184,
             "flags": 1287,
-            "modeled_source_slot": 120,
+            "source_slot": 120,
             "source_record": 401856,
             "reference_record": 412032,
             "offered_row": [
@@ -6034,10 +6034,31 @@
       {
         "handle": 279,
         "operation": 8,
-        "first": 245760
+        "first": 245760,
+        "attribute": 1287,
+        "status": 0
+      },
+      {
+        "handle": 280,
+        "operation": 8,
+        "first": 245760,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 280,
+        "operation": 20,
+        "first": 0,
+        "attribute": 1287,
+        "status": 0
+      },
+      {
+        "handle": 280,
+        "operation": 21,
+        "first": 279
       }
     ],
-    "pc": 24644208,
+    "pc": 24644136,
     "initial_semaphores": [
       269,
       270,

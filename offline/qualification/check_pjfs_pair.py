@@ -667,6 +667,21 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                 assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (1, 93)
                 events.append(dict(handle=1, operation=93, first=guest.reg_read(UC_ARM_REG_R3)))
                 break
+        elif model_space_owner and handle in (279, 280) and operation == 8:
+            status = dispatch_initial_service(provider, guest, 0x200a8c30, admitted=True)
+            value = guest.reg_read(UC_ARM_REG_R3)
+            assert value == (0x507 if handle == 279 else region_attribute)
+            events[-1]["attribute"] = value
+        elif model_space_owner and (handle, operation) == (280, 20):
+            record = 0x40400 + 279 * 64
+            expected_record = bytearray(provider.mem_read(record, 64))
+            flags = struct.unpack_from("<I", expected_record, 16)[0]
+            attributes = guest.reg_read(UC_ARM_REG_R5)
+            assert first == 0 and attributes == 0x507 and flags >> 12 == region_attribute
+            status = dispatch_initial_service(provider, guest, 0x2009b064, admitted=True)
+            struct.pack_into("<I", expected_record, 16, attributes << 12 | (flags & 0xfff))
+            assert status == 0 and provider.mem_read(record, 64) == expected_record
+            events[-1]["attribute"] = attributes
         elif (handle, operation) == (279, 7) and sram_directory == "registered":
             status = dispatch_initial_service(provider, guest, 0x200a8bec, admitted=True)
             limits = (guest.reg_read(UC_ARM_REG_R3), guest.reg_read(UC_ARM_REG_R5))
@@ -869,7 +884,12 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             expected.extend(((1, 93), (5, 152), (279, 153)))
             lookups.append("debug_fyi")
         if sram_directory == "registered":
-            expected.extend(((279, 7), (259, 5), (279, 8) if model_space_owner else (1, 93)))
+            expected.extend(((279, 7), (259, 5)))
+            if model_space_owner:
+                expected.extend(((279, 8), (280, 8), (280, 20), (280, 21)))
+                assert events[-1]["first"] == 279
+            else:
+                expected.append((1, 93))
         assert [event["lookup"] for event in events if event["operation"] == 152] == lookups
     assert [(event["handle"], event["operation"]) for event in events] == expected
     assert [event["allocated"] for event in events if "allocated" in event] == list(range(274, (279 if bind_self else 277) + int(sram_directory == "empty")))

@@ -4,7 +4,7 @@ import struct
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_SP)
+                               UC_ARM_REG_R2, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R10, UC_ARM_REG_SP)
 
 from filesystem_reply import initialize_indexed_space, transfer_endpoint
 from verify_processor_query import initialize_service_directory
@@ -42,15 +42,25 @@ def check_sram_registration(kernel: bytes, selector: int, query: bytes) -> tuple
     size_mib = (dram_end + 1 - dram_start) >> 20
     assert size_mib == {3: 64, 6: 128, 7: 256}[selector]
 
-    # Model the root namespace and existing physical object at its enumerated slot.
+    # Enter the stock boot loop at the SRAM row with its preceding slots accounted for.
     space = 0x60000
-    reference, next_slot = initialize_indexed_space(cpu, space, (279, 280), uses_indices=False)
     source_index = 2 + sum((row[0] & 0x10000) == 0 for row in records[:index])
-    source = space + 0x400 + 64 * (source_index - 1)
-    cpu.mem_write(space + 0x400, struct.pack("<I", 1 << 6 | 3))
-    cpu.mem_write(space + 0x410, struct.pack("<I", space))
-    cpu.mem_write(source, struct.pack("<I", source_index << 6 | 4))
-    cpu.mem_write(source + 24, struct.pack("<II", lower, upper))
+    source, reference, next_slot = initialize_indexed_space(cpu, space, (source_index, 279, 280), uses_indices=False)
+    self_object = space + 0x400
+    cpu.mem_write(self_object, struct.pack("<I", 1 << 6 | 3))
+    cpu.mem_write(self_object + 16, struct.pack("<I", space))
+    root_slot = struct.unpack_from("<I", kernel, 0xaf510)[0] + 8
+    cpu.mem_write(root_slot, struct.pack("<I", space))
+    cpu.reg_write(UC_ARM_REG_SP, 0x11e00)
+    cpu.reg_write(UC_ARM_REG_R6, table + index * 20)
+    cpu.reg_write(UC_ARM_REG_R7, index)
+    cpu.reg_write(UC_ARM_REG_R10, self_object)
+    cpu.mem_write(0x11e18, struct.pack("<I", root_slot))
+    cpu.mem_write(0x11e2c, struct.pack("<I", selected))
+    cpu.emu_start(0x2009e36c, 0x2009e3b0, count=2048)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009e3b0 and cpu.reg_read(UC_ARM_REG_R0) == source
+    assert cpu.mem_read(source, 4) == struct.pack("<I", source_index << 6 | 4)
+    assert cpu.mem_read(source + 16, 16) == struct.pack("<4I", flags << 12 | 0x17, space, lower, upper)
     cpu.mem_write(0x10478, struct.pack("<I", space))
     cpu.mem_write(0x203b5b50, struct.pack("<I", space))
     cpu.reg_write(UC_ARM_REG_SP, 0x11e00)
@@ -93,9 +103,6 @@ def check_sram_registration(kernel: bytes, selector: int, query: bytes) -> tuple
     cpu.emu_start(0x200a3174, 0x11000, count=128)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
     assert cpu.mem_read(destination, 16) == struct.pack("<4I", 2, 0, 0, 0)
-    # The transfer handler checks pointer-valued source handles against the root namespace.
-    root_bookkeeping = struct.unpack_from("<I", kernel, 0xaf510)[0]
-    cpu.mem_write(root_bookkeeping + 8, struct.pack("<I", space))
     transfer_endpoint(cpu, 0x200a31ec, space, packet + 16, broker_space, destination)
     received = struct.unpack("<4I", cpu.mem_read(destination, 16))
     assert received == (2, 20, 0, 1)
@@ -133,6 +140,6 @@ def check_sram_registration(kernel: bytes, selector: int, query: bytes) -> tuple
     assert allocations == [20] and reply == (131, 20, 0, 0)
     evidence = dict(modeled_board_selector=selector, board_reads=board_reads, dram_mib=size_mib, rows=count,
                 region_index=index, start=lower, inclusive_end=upper, bytes=upper - lower + 1,
-                flags=flags, modeled_source_slot=source_index, source_record=source, reference_record=reference,
+                flags=flags, source_slot=source_index, source_record=source, reference_record=reference,
                 offered_row=offered, send_entry=0x20095c5c, broker_receive_row=received, broker_reply=reply)
     return evidence, bytes(cpu.mem_read(space, 0x10000))
