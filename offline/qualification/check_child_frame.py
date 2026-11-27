@@ -16,7 +16,8 @@ from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel, make_service_machine
 
 
-def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255) -> dict:
+def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255,
+              initial_handle: int = 7) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -27,7 +28,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         cpu.emu_start(0x200B2BF8, 0x200B2C94, count=5000)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x200B2C94
     child = 0x10A00  # Native task record pointers can be encoded in 512-byte units.
-    for address, value in ((0x10810, child), (0x203B5B40, 0x10600), (0x10620, 0x10400 >> 9),
+    for address, value in ((0x10810, child), (0x203B5B40, 0x10d00), (0x10d20, 0x10400 >> 9),
                            (0x10478, 0x12000 if linked is not None else 0x10300), (child + 0x158, 4)):
         cpu.mem_write(address, struct.pack("<I", value))
     # Fields established earlier on this specific successful constructor path.
@@ -58,7 +59,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
             cpu.reg_write(UC_ARM_REG_R1, address)
             cpu.reg_write(UC_ARM_REG_LR, 0x11000)
             cpu.emu_start(target, 0x11000, count=8000)
-            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0, (address, cpu.reg_read(UC_ARM_REG_R0))
             if address == first:
                 assert cpu.mem_read(first, 16) == struct.pack("<4I", 384, 40, 0, 1)
                 # The parent reused this part of its stack between the two calls.
@@ -81,8 +82,9 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert (entry, sp) == (rows[1][2], rows[2][2])
         assert cpu.mem_read(child + 0x14, 4) == struct.pack("<I", rows[4][2])
         assert cpu.mem_read(child + 0x3c, 4) == struct.pack("<I", rows[5][2])
-        assert cpu.mem_read(0x10624, 4) == struct.pack("<I", frame + 112)
-        assert cpu.mem_read(0x10628, 4) == cpu.mem_read(child + 0x138, 4) == bytes(4)
+        active_request = struct.unpack("<I", cpu.mem_read(0x203B5B40, 4))[0]
+        assert cpu.mem_read(active_request + 0x24, 4) == struct.pack("<I", frame + 112)
+        assert cpu.mem_read(active_request + 0x28, 4) == cpu.mem_read(child + 0x138, 4) == bytes(4)
         guest.mem_write(frame, reply)
         return entry, sp
 
@@ -102,7 +104,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
         assert cpu.mem_read(child, len(expected)) == expected
 
-    association = ChildAssociation(cpu, kernel, child, linked, parent_priority) if linked is not None else None
+    association = ChildAssociation(cpu, kernel, child, linked, parent_priority, initial_handle) if linked is not None else None
     if association:
         # Model HEALTH as the current space in slot zero, with its five initial stack pages.
         stack_pages = 0x18000
@@ -161,8 +163,8 @@ def main() -> None:
     if args.companion:
         results = {}
         for linked, name, priority, stop in ((False, "missing", 255, (4, 162)),
-                                             (True, "linked", 255, (4, 116)),
-                                             (True, "child-selected", 127, (4, 116))):
+                                             (True, "linked", 255, (278, 152)),
+                                             (True, "child-selected", 127, (278, 152))):
             with gzip.open(args.output / f"companion-{name}.ndjson.gz", "wt") as stream:
                 result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
                                    True, linked, priority)
@@ -171,8 +173,19 @@ def main() -> None:
             results[name] = result
         resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
         uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)
-        assert resumed == uninterrupted and len(resumed) == 101
+        assert resumed == uninterrupted and len(resumed) == 353
         results["matched_parent_instructions"] = len(resumed)
+        with gzip.open(args.output / "parent-alternate.ndjson.gz", "wt") as stream:
+            alternate = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
+                                  True, True, 255, 8)
+        assert alternate["application"]["initial_companion"] == 8
+        assert parent_continuation(args.output / "parent-alternate.ndjson.gz", False) == uninterrupted
+        original_words = results["linked"]["application"]["parent_peer_request"]["words"]
+        alternate_words = alternate["application"]["parent_peer_request"]["words"]
+        differences = [(i, old, new) for i, (old, new) in enumerate(zip(original_words, alternate_words, strict=True))
+                       if old != new]
+        assert differences == [(26, 7, 8)]
+        results["alternate_parent"] = alternate
         print(json.dumps(results, indent=2))
         return
     with gzip.open(args.output / "frame-events.ndjson.gz", "wt") as stream:

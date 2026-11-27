@@ -26,6 +26,8 @@ if [[ -n $firmware ]]; then
         gzip -dc "evidence/lifecycle/companion-$path.ndjson.gz" > "$scratch/expected.ndjson"
         gzip -dc "$scratch/frame/companion-$path.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     done
+    gzip -dc evidence/lifecycle/parent-alternate.ndjson.gz > "$scratch/expected.ndjson"
+    gzip -dc "$scratch/frame/parent-alternate.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     echo "Matched parent and child scheduling paths and the missing companion control"
 fi
 for scenario in startup startup-error startup-tags startup-cpu startup-region-accepted startup-region-error startup-clocks startup-file-absent startup-child startup-transfer startup-name startup-name-absent startup-priority-127 startup-priority-255 startup-timer startup-first-packet startup-boot-stack constructor sync-child workers fault; do

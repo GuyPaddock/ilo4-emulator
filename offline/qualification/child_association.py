@@ -10,7 +10,8 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 class ChildAssociation:
     """Retain the modeled allocation and stock list state for one libc child."""
 
-    def __init__(self, cpu: Uc, kernel: bytes, child: int, linked: bool, parent_priority: int = 255) -> None:
+    def __init__(self, cpu: Uc, kernel: bytes, child: int, linked: bool, parent_priority: int = 255,
+                 initial_handle: int = 7) -> None:
         """Use the existing child machine and select the missing-link control when requested."""
         self.cpu = cpu
         self.parent_request: bytes | None = None
@@ -19,6 +20,8 @@ class ChildAssociation:
         self.linked = linked
         self.handle = 0
         self.companion = 0
+        assert initial_handle in (7, 8)
+        self.initial_handle = initial_handle  # Two modeled slots test sensitivity to boot numbering.
         self.page = 0x13000
         self.space = 0x12000
         self.target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 116)
@@ -35,56 +38,100 @@ class ChildAssociation:
         assert (self.pair_allocator, adapter, kind) == (0x200A6774, 24, 3)
         self.child_allocator, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 63)
         assert (self.child_allocator, adapter, kind) == (0x200A4130, 8, 6)
+        self.semaphore_allocator, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 93)
+        assert (self.semaphore_allocator, adapter, kind) == (0x200AE594, 7, 3)
         self.peer_request, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 59)
         assert (self.peer_request, adapter, kind) == (0x200A44D4, 2, 5)
+        self.submit_message, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 152)
+        assert (self.submit_message, adapter, kind) == (0x200A4BD4, 2, -1)
         self.wait_request, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 56)
         assert (self.wait_request, adapter, kind) == (0x200A5948, 23, 3)
         self.activate, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 54)
         assert self.activate == 0x200AC68C and kind == 6
         cpu.mem_map(self.space, 6 * 4096, 3)
 
-    def create(self, task: int, handle: int) -> None:
-        """Run the constructor tail with its allocator returning the reserved companion slot."""
-        assert (task, handle) == (276, 277) and self.handle == 0
-        self.handle = handle
-        cpu = self.cpu
-        # Model 21 directly indexed slots and five 64-object pages, with three free slots following the companion.
-        direct = 21
-        companion = self.page + (handle - 1 - direct) * 64
-        self.companion = companion
-        cpu.mem_write(self.space + 8, struct.pack("<I", 1))
+        # Direct local slots precede the five pages of dynamic records.
+        self.direct_count = 21
+        self.direct_base = self.space + 0x200
         page_table = self.space + 0x100
-        cpu.mem_write(self.space + 0x38, struct.pack("<5I", handle + 3, self.space + 0x200, direct, page_table, 2))
+        cpu.mem_write(self.space + 8, struct.pack("<I", 1))
+        cpu.mem_write(self.space + 0x38, struct.pack("<5I", 291, self.direct_base, self.direct_count, page_table, 2))
         cpu.mem_write(self.space + 0x54, struct.pack("<I", 6))
         cpu.mem_write(page_table, struct.pack("<5I", *(self.page + i * 4096 for i in range(5))))
         cpu.mem_write(0x203B5B50, struct.pack("<I", self.space))
+        task_object = self.direct_base + 3 * 64
+        cpu.mem_write(task_object, struct.pack("<I", 4 << 6 | 6))
+        cpu.mem_write(task_object + 16, struct.pack("<I", 0x10400))
+        cpu.mem_write(0x10400 + 0x88, struct.pack("<I", task_object))
+        cpu.mem_write(0x10400 + 0x158, struct.pack("<I", 4))
+        record = self.construct_companion(0x10400, self.initial_handle)
+        # Initial dispatch precedes application entry in this fixture.
+        cpu.mem_write(0x203B5B40, struct.pack("<I", record))
+        cpu.mem_write(0x203B5B34, bytes(4))
+        cpu.mem_write(0x10400 + 0x158, bytes(4))
+
+    def create(self, task: int, handle: int) -> None:
+        """Construct the child's companion in the same namespace as its parent."""
+        assert (task, handle) == (276, 277) and self.handle == 0
+        self.handle = handle
+        self.companion = self.construct_companion(self.child, handle)
+        # Keep one free list for allocations made after the first child exists.
+        free = [self.companion + i * 64 for i in range(1, 291 - handle + 1)]
+        cpu = self.cpu
+        for i, record in enumerate(free):
+            cpu.mem_write(record, struct.pack("<I", (handle + i + 1) << 6))
+            cpu.mem_write(record + 16, struct.pack("<II", free[(i + 1) % len(free)], free[i - 1]))
+        self.cpu.mem_write(self.space + 0x34, struct.pack("<I", free[0]))
+
+    def construct_companion(self, task: int, handle: int) -> int:
+        """Execute the native allocation and linking tail with one modeled free slot."""
+        cpu = self.cpu
+        index = handle - 1
+        if index < self.direct_count:
+            record = self.direct_base + 64 * index
+        else:
+            record = self.page + 64 * (index - self.direct_count)
+        assert cpu.mem_read(self.space + 0x34, 4) == bytes(4)
+        cpu.mem_write(record, struct.pack("<I", handle << 6))
+        cpu.mem_write(record + 16, struct.pack("<II", record, record))
+        cpu.mem_write(self.space + 0x34, struct.pack("<I", record))
         saved = cpu.context_save()
         stack = 0x11F00
         cpu.reg_write(UC_ARM_REG_SP, stack)
-        cpu.reg_write(UC_ARM_REG_R5, self.child)
+        cpu.reg_write(UC_ARM_REG_R5, task)
         cpu.reg_write(UC_ARM_REG_R9, self.space)
         cpu.mem_write(stack + 16, struct.pack("<I", 0x10100))
-        allocated = []
+        cpu.emu_start(0x200AB368, 0x200AB3A4, count=3000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200AB3A4
+        assert cpu.mem_read(0x10100, 4) == struct.pack("<I", handle)
+        assert cpu.mem_read(task + 0x124, 4) == struct.pack("<I", record)
+        assert cpu.mem_read(task + 0x118, 4) == struct.pack("<I", record)
+        assert cpu.mem_read(record + 0x1c, 1) == bytes([71])
+        cpu.context_restore(saved)
+        return record
 
-        def allocate(machine: Uc, pc: int, size: int, data: object) -> None:
-            """Supply one class-five allocation while preserving its native ownership setup."""
-            assert machine.reg_read(UC_ARM_REG_R0) == self.space
-            assert machine.reg_read(UC_ARM_REG_R1) == 0x10100 and machine.reg_read(UC_ARM_REG_R2) == 5
-            allocated.append(companion)
-            machine.mem_write(companion, struct.pack("<I", handle << 6 | 5))
-            machine.mem_write(0x10100, struct.pack("<I", handle))
-            machine.reg_write(UC_ARM_REG_R0, companion)
-            machine.reg_write(UC_ARM_REG_PC, machine.reg_read(UC_ARM_REG_LR))
-
-        hook = cpu.hook_add(UC_HOOK_CODE, allocate, begin=0x200AF6C4, end=0x200AF6C4)
-        try:
-            cpu.emu_start(0x200AB368, 0x200AB3A4, count=3000)
-            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200AB3A4 and allocated == [companion]
-            assert cpu.mem_read(self.child + 0x124, 4) == struct.pack("<I", companion)
-            assert cpu.mem_read(companion + 0x1C, 1) == bytes([71])
-        finally:
-            cpu.hook_del(hook)
-            cpu.context_restore(saved)
+    def query_initial_companion(self) -> tuple[int, int]:
+        """Check missing, unresolvable and published list heads on initial-task lookup."""
+        cpu = self.cpu
+        task_object = self.direct_base + 3 * 64
+        head = 0x10400 + 0x124
+        record = struct.unpack("<I", cpu.mem_read(head, 4))[0]
+        identity = bytes(cpu.mem_read(record, 4))
+        assert identity == struct.pack("<I", self.initial_handle << 6 | 5)
+        sentinel = 0xCAD0CAFE
+        for pointer, header, status in ((0, identity, 224), (record, bytes(4), 2), (record, identity, 0)):
+            cpu.mem_write(head, struct.pack("<I", pointer))
+            cpu.mem_write(record, header)
+            cpu.mem_write(0x10104, struct.pack("<I", sentinel))
+            cpu.reg_write(UC_ARM_REG_R0, task_object)
+            cpu.reg_write(UC_ARM_REG_R1, 0)
+            cpu.reg_write(UC_ARM_REG_R2, 0x10104)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(self.target, 0x11000, count=1024)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == status
+            value = struct.unpack("<I", cpu.mem_read(0x10104, 4))[0]
+            assert value == (sentinel if status else self.initial_handle)
+        return status, value
 
     def query(self) -> tuple[int, int]:
         """Execute operation 116 and check the output word and status independently."""
@@ -160,21 +207,16 @@ class ChildAssociation:
         self.apply_child_request(self.mask_setter, mask, bits, expected)
 
     def allocate_peer_pair(self, handles: tuple[int, int]) -> tuple[int, int]:
-        """Consume two slots of a modeled three-slot free list using the ordinary stock pair allocator."""
+        """Consume two consecutive slots of the shared free list using the ordinary stock pair allocator."""
         cpu = self.cpu
-        assert handles == (self.handle + 1, self.handle + 2)
-        first = self.companion + 64
+        assert self.handle < handles[0] < handles[1] < 291 and handles[1] == handles[0] + 1
+        first = self.companion + 64 * (handles[0] - self.handle)
         second = first + 64
         third = second + 64
-        descriptor = self.space + 0x200
+        descriptor = self.direct_base
         assert cpu.mem_read(0x10478, 4) == struct.pack("<I", self.space)
+        assert cpu.mem_read(self.space + 0x34, 4) == struct.pack("<I", first)
         cpu.mem_write(descriptor, struct.pack("<I", 1 << 6 | 3))
-        cpu.mem_write(self.space + 0x34, struct.pack("<I", first))
-        for i, record in enumerate((first, second, third)):
-            following = (second, third, first)[i]
-            previous = (third, first, second)[i]
-            cpu.mem_write(record, struct.pack("<I", (handles[0] + i) << 6))
-            cpu.mem_write(record + 16, struct.pack("<II", following, previous))
         output = 0x10110
         cpu.mem_write(output, bytes.fromhex("cccccccccccccccc"))
         # First vary only the target backing pointer. The handler must reject this
@@ -199,13 +241,26 @@ class ChildAssociation:
                 assert cpu.mem_read(first, 192) == free_records
                 assert cpu.mem_read(self.space + 0x34, 4) == struct.pack("<I", first)
         assert cpu.mem_read(self.space + 0x34, 4) == struct.pack("<I", third)
-        assert cpu.mem_read(third + 16, 8) == struct.pack("<II", third, third)
         for record, other, handle in ((first, second, handles[0]), (second, first, handles[1])):
             assert cpu.mem_read(record, 4) == struct.pack("<I", handle << 6 | 2)
             assert cpu.mem_read(record + 16, 8) == struct.pack("<II", other, 0)
         result = struct.unpack("<II", cpu.mem_read(output, 8))
         assert result == handles
         return result
+
+    def allocate_semaphore(self, handle: int) -> None:
+        """Allocate the parent's post-activation semaphore from the persistent kernel free list."""
+        cpu = self.cpu
+        record = self.companion + 64 * (handle - self.handle)
+        assert cpu.mem_read(self.space + 0x34, 4) == struct.pack("<I", record)
+        cpu.reg_write(UC_ARM_REG_R0, self.direct_base)
+        cpu.reg_write(UC_ARM_REG_R1, 0x10110)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(self.semaphore_allocator, 0x11000, count=256)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(0x10110, 4) == struct.pack("<I", handle)
+        assert cpu.mem_read(record, 4) == struct.pack("<I", handle << 6 | 9)
+        assert cpu.mem_read(record + 0x18, 4) == struct.pack("<I", 2)
 
     def activate_child(self) -> tuple[int, bool]:
         """Activate the child and return the ready-queue head and reschedule flag."""
@@ -298,7 +353,7 @@ class ChildAssociation:
         assert cpu.mem_read(record + 0x1c, 1) == bytes([76])
         assert cpu.mem_read(record + 0x23, 1) == bytes([2])
         assert cpu.mem_read(self.child + 0x12c, 4) == struct.pack("<I", record)
-        assert cpu.mem_read(self.space + 0x34, 4) == bytes(4)
+        assert cpu.mem_read(self.space + 0x34, 4) == struct.pack("<I", record + 64)
         published = struct.unpack("<I", cpu.mem_read(output, 4))[0]
         assert published == handle
         return published
@@ -347,3 +402,49 @@ class ChildAssociation:
         cpu.mem_write(0x203B5B40, self.parent_request)
         cpu.mem_write(0x203B5B34, bytes(4))
         return parent
+
+    def trace_parent_message(self, packet: int, option: int, child_waiting: bool) -> dict[str, int]:
+        """Execute message selection up to the queued-recipient or empty-peer branch."""
+        cpu = self.cpu
+        sender = self.companion + 64
+        peer = sender + 64
+        queued = peer + 64 if child_waiting else 0
+        assert cpu.mem_read(sender + 16, 4) == struct.pack("<I", peer)
+        assert cpu.mem_read(peer + 12, 4) == struct.pack("<I", queued)
+        cpu.reg_write(UC_ARM_REG_R0, sender)
+        cpu.reg_write(UC_ARM_REG_R1, packet)
+        cpu.reg_write(UC_ARM_REG_R2, option)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        branch = 0x200A4DDC if child_waiting else 0x200A4D14
+        cpu.emu_start(self.submit_message, branch, count=256)
+        assert cpu.reg_read(UC_ARM_REG_PC) == branch and cpu.reg_read(UC_ARM_REG_R7) == peer
+        active = struct.unpack("<I", cpu.mem_read(0x10400 + 0x124, 4))[0]
+        assert cpu.mem_read(active + 0x24, 4) == struct.pack("<I", packet)
+        if child_waiting:
+            assert cpu.reg_read(UC_ARM_REG_R6) == queued
+            assert cpu.mem_read(peer + 12, 4) == cpu.mem_read(queued + 0x3c, 4) == bytes(4)
+        # Caller buffers are on the application machine. Stop if this schedule tries
+        # to transfer them synchronously before a shared packet model is available.
+        def stop_at_transfer(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Leave any unexpected synchronous transfer at its entry."""
+            machine.emu_stop()
+
+        hook = cpu.hook_add(UC_HOOK_CODE, stop_at_transfer, begin=0x200A3524, end=0x200A3524)
+        try:
+            cpu.emu_start(branch, 0x11000, count=2048)
+        finally:
+            cpu.hook_del(hook)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        status = cpu.reg_read(UC_ARM_REG_R0)
+        if child_waiting:
+            assert status == 49
+            assert cpu.mem_read(queued + 0x28, 4) == struct.pack("<I", active)
+            assert cpu.mem_read(active + 0x28, 4) == struct.pack("<I", queued)
+        else:
+            assert status == 58
+            assert cpu.mem_read(peer + 12, 4) == struct.pack("<I", active)
+            assert cpu.mem_read(0x10400 + 0x158, 4) == struct.pack("<I", 21)
+        queue = struct.unpack("<I", cpu.mem_read(0x203B5B48, 4))[0]
+        assert cpu.mem_read(0x203B5B34, 4) == struct.pack("<I", 1)
+        assert cpu.mem_read(queue, 4) == struct.pack("<I", self.child)
+        return dict(branch=branch, queued_record=queued, handler_status=status, selected_task=self.child)

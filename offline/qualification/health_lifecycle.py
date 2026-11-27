@@ -280,7 +280,10 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R3, clock_class)
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif probe_clocks and namespace and (boundary["r0"], boundary["r1"]) == (1, 93):
-            machine.reg_write(UC_ARM_REG_R3, namespace.create_semaphore())
+            handle = namespace.create_semaphore()
+            if child_association and "child_activation" in boundary:
+                child_association.allocate_semaphore(handle)
+            machine.reg_write(UC_ARM_REG_R3, handle)
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif probe_clocks and namespace and boundary["r0"] in namespace.semaphores and boundary["r1"] in (153, 88):
             handle = boundary["r0"]
@@ -505,7 +508,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             boundary["peer_destinations"] = struct.unpack("<II", machine.mem_read(machine.reg_read(UC_ARM_REG_SP), 8))
             outputs = child_association.allocate_peer_pair((namespace.allocate(), namespace.allocate()))
             boundary["peer_handles"] = outputs
-            assumptions.append("local object 1 backs the current address space with three free records")
+            assumptions.append("local object 1 backs the current address space with modeled free records through handle 291")
             machine.reg_write(UC_ARM_REG_R3, outputs[0])
             machine.reg_write(UC_ARM_REG_R5, outputs[1])
             machine.reg_write(UC_ARM_REG_R0, 0)
@@ -534,6 +537,37 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 trace.task = "AspaceErrorHandler"
                 trace.record("task", task_id, entry, sp)
                 assumptions.append("modeled context switch restores submitted child registers; other registers use launch defaults")
+        elif (child_association and "child_activation" in boundary and number == 2
+              and (boundary["r0"], boundary["r1"]) == (4, 116) and machine.reg_read(UC_ARM_REG_R3) == 0
+              and "initial_companion" not in boundary):
+            status, handle = child_association.query_initial_companion()
+            namespace.tasks[4].companion = handle
+            boundary["initial_companion"] = handle
+            assumptions.append(f"initial companion receives modeled local slot {handle} during initial task construction")
+            machine.reg_write(UC_ARM_REG_R0, status)
+            machine.reg_write(UC_ARM_REG_R3, handle)
+        elif (child_association and "initial_companion" in boundary and number == 2
+              and (boundary["r0"], boundary["r1"]) == (1, 58)
+              and machine.reg_read(UC_ARM_REG_R2) in (728960, 729000)):
+            flags = (machine.reg_read(UC_ARM_REG_R3), machine.reg_read(UC_ARM_REG_R5))
+            assert flags == (0, 0)
+            pair = child_association.allocate_peer_pair((namespace.allocate(), namespace.allocate()))
+            destinations = struct.unpack("<II", machine.mem_read(machine.reg_read(UC_ARM_REG_SP), 8))
+            boundary.setdefault("initial_pairs", []).append(dict(handles=pair, destinations=destinations))
+            machine.reg_write(UC_ARM_REG_R0, 0)
+            machine.reg_write(UC_ARM_REG_R3, pair[0])
+            machine.reg_write(UC_ARM_REG_R5, pair[1])
+        elif (child_association and "initial_pairs" in boundary and number == 2
+              and (boundary["r0"], boundary["r1"]) == (boundary["peer_handles"][0], 152)):
+            packet = machine.reg_read(UC_ARM_REG_R3)
+            stack = boundary["initial_stack"]
+            assert stack["lower"] <= packet <= stack["upper"] - 112
+            boundary["parent_peer_request"] = dict(peer=boundary["r0"], packet=packet,
+                                                  words=struct.unpack("<28I", machine.mem_read(packet, 112)),
+                                                  option=machine.reg_read(UC_ARM_REG_R5))
+            boundary["peer_selection"] = child_association.trace_parent_message(
+                packet, machine.reg_read(UC_ARM_REG_R5), waiting_child is not None)
+            machine.emu_stop()
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.
@@ -559,6 +593,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
         reason = "native libc error handler"
         boundary["cleared_output"] = read(cpu, boundary["output_slot"], 4)
         assert boundary["cleared_output"] == 0 and cpu.reg_read(UC_ARM_REG_R0) == 1
+    for pair in boundary.get("initial_pairs", []):
+        assert tuple(read(cpu, address, 4) for address in pair["destinations"]) == pair["handles"]
     if waiting_child is not None:
         assert trace.task == "resumed-parent" and namespace.current == 4
         assert waiting_child.reg_read(UC_ARM_REG_PC) == boundary["child_wait"]["child_pc"]
