@@ -13,6 +13,7 @@ from fan_reload import check_fan_reload, check_path_registration
 from fan_worker_creation import check_fan_creation, check_platform_region
 from fan_sleep import check_fan_sleep
 from initial_task_services import check_frame_admission, check_startup_services
+from dispatched_startup import check_dispatched_startup
 
 
 def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp: int,
@@ -209,6 +210,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         sp = cpu.reg_read(UC_ARM_REG_SP)
         assert cpu.reg_read(UC_ARM_REG_PC) == entry and sp == word(selected + 0x1f0)
         events.append(dict(event="first partition dispatch", partition=1, task=selected, pc=entry, sp=sp))
+        events.extend(check_dispatched_startup(cpu, image, partitions, tasks, dram_base, dram))
         return events
     guests: dict[int, Uc] = {}
     assert len(health_buffer) == 1
