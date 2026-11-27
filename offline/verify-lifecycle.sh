@@ -6,7 +6,8 @@ python_bin=${REPLAY_PYTHON:-python3}
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 sha256sum --quiet --check evidence/lifecycle/inputs.sha256
-for scenario in startup startup-error startup-tags startup-cpu startup-region-accepted startup-region-error startup-clocks startup-file-absent constructor sync-child workers fault; do
+"$python_bin" -B offline/qualification/check_startup_child.py "$elf"
+for scenario in startup startup-error startup-tags startup-cpu startup-region-accepted startup-region-error startup-clocks startup-file-absent startup-child constructor sync-child workers fault; do
     mode=$scenario
     args=()
     if [[ $scenario == fault ]]; then

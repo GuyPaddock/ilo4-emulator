@@ -70,6 +70,21 @@ def verify_region_query(kernel: bytes, address: int, length: int) -> None:
     assert bytes(cpu.mem_read(0x10818, 8)) == fields
 
 
+def verify_scheduling_query(kernel: bytes) -> None:
+    """Read independently varied scheduling words through stock operation 34."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 34)
+    assert (target, adapter, kind) == (0x200AB5DC, 6, 6)
+    for first, second in ((127, 1), (255, 1), (127, 255)):
+        cpu = make_service_machine(kernel, None)
+        cpu.mem_write(0x10810, struct.pack("<I", 0x10900))
+        cpu.mem_write(0x10994, struct.pack("<III", first, 37, second))
+        cpu.mem_write(0x10000, b"X" * 12)
+        cpu.reg_write(UC_ARM_REG_R2, 0x10008)
+        cpu.emu_start(target, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert bytes(cpu.mem_read(0x10000, 12)) == struct.pack("<I4sI", first, b"XXXX", second)
+
+
 def verify_executable_query(kernel: bytes) -> None:
     """Compare size-only queries for an absent, empty, and present task file record."""
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 94)
@@ -101,6 +116,8 @@ def main() -> None:
     size, stored = struct.unpack_from("<II", image, 0xEF1B1C + 44)
     kernel = decode_payload(image[0xEF1F60:0xEF1B1C + stored], size)
     assert hashlib.sha256(kernel).hexdigest() == "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+    verify_scheduling_query(kernel)
+    print("Matched three initial scheduling queries")
     verify_executable_query(kernel)
     print("Matched four executable-record size queries")
     for address, length in ((0xC3000, 0x80000), (0x157000, 0x80000), (0xC3000, 0x30000)):

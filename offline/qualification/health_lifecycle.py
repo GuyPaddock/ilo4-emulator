@@ -12,7 +12,7 @@ from typing import TextIO
 import unicorn
 from unicorn import Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0,
-                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5)
+                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)
 
 from curve_output import ZONE_RECORDS, captured_pieces
 from health_objects import HealthObjects, processor_class
@@ -20,7 +20,7 @@ from integration import TABLE, REGISTER, OutputPasses, execute, read, store
 from rear_fan_handover import configure_rear_channels, rear_report
 from scan_history import Scan, run_scans
 from stock_tail import IMAGE_HASH
-from task_timeslice import check_worker
+from task_timeslice import LIBC_BIAS, check_worker
 from report_task import HEALTH_BIAS, substitute
 
 
@@ -80,7 +80,8 @@ def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
 
 def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
             explore: bool = False, reject_region: bool = False, probe_clocks: bool = False,
-            accept_region: bool = False, missing_file: bool = False) -> dict:
+            accept_region: bool = False, missing_file: bool = False,
+            parent_scheduling: tuple[int, int] | None = None) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -117,7 +118,21 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     boundary = {}
     assumptions = []
     processor_result = {}
+    constructor_events = []
     namespace = HealthObjects() if explore else None
+
+    if parent_scheduling:
+        def observe_creation(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Record the child entry requested by libc before allocating its stack."""
+            name = read(machine, machine.reg_read(UC_ARM_REG_SP), 4)
+            label = bytes(machine.mem_read(name, 64)).split(b"\0", 1)[0].decode() if name else None
+            constructor_events.append(dict(name=label, requested_priority=machine.reg_read(UC_ARM_REG_R0),
+                                           requested_entry=machine.reg_read(UC_ARM_REG_R1),
+                                           requested_stack=machine.reg_read(UC_ARM_REG_R3),
+                                           caller=machine.reg_read(UC_ARM_REG_LR)))
+
+        cpu.hook_add(unicorn.UC_HOOK_CODE, observe_creation, begin=0x9334D8 + LIBC_BIAS,
+                     end=0x9334D8 + LIBC_BIAS)
 
     if error_probe:
         def output_pointer(machine: Uc, pc: int, size: int, data: object) -> None:
@@ -187,6 +202,23 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R3, 0x4000000)
             machine.reg_write(UC_ARM_REG_R5, 0x4002000)
             machine.reg_write(UC_ARM_REG_R0, 0)
+        elif parent_scheduling and namespace and (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 34):
+            priority, weight = parent_scheduling
+            assumptions.append(f"initial scheduling fields use fixture values {priority} and {weight}")
+            machine.reg_write(UC_ARM_REG_R3, priority)
+            machine.reg_write(UC_ARM_REG_R5, weight)
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif parent_scheduling and namespace and (number, boundary["r0"], boundary["r1"]) == (2, 1, 24):
+            child, companion = namespace.create_child()
+            machine.reg_write(UC_ARM_REG_R3, child)
+            machine.reg_write(UC_ARM_REG_R5, companion)
+            machine.reg_write(UC_ARM_REG_R0, 0)
+            constructor_events.append(dict(created=child, companion=companion, parent=namespace.current))
+        elif parent_scheduling and namespace and boundary["r1"] == 35 and boundary["r0"] in namespace.tasks:
+            boundary["scheduling_transfer"] = dict(source=machine.reg_read(UC_ARM_REG_R3),
+                                                   first=machine.reg_read(UC_ARM_REG_R5),
+                                                   second=machine.reg_read(UC_ARM_REG_R6))
+            machine.emu_stop()
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.
@@ -215,6 +247,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     if explore:
         if probe_clocks and namespace:
             boundary["allocated_semaphores"] = namespace.semaphores
+        if parent_scheduling:
+            boundary["constructor_events"] = constructor_events
         boundary["processor_query"] = processor_result
         boundary["exploratory_assumptions"] = assumptions
     return dict(regions=regions, boundary=boundary, stop=reason, pc=cpu.reg_read(UC_ARM_REG_PC))
@@ -376,7 +410,7 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "constructor", "sync-child", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "constructor", "sync-child", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
@@ -394,11 +428,13 @@ def main() -> None:
         elif args.mode in ("constructor", "sync-child"):
             result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:
-            clocks = args.mode in ("startup-clocks", "startup-file-absent")
+            child_creation = args.mode == "startup-child"
+            absent_file = child_creation or args.mode == "startup-file-absent"
+            clocks = absent_file or args.mode == "startup-clocks"
             result = startup(image, trace, error_probe=args.mode == "startup-error",
                              tagged_launch=args.mode == "startup-tags", explore=clocks or args.mode in ("startup-cpu", "startup-region-accepted", "startup-region-error"),
                              reject_region=clocks or args.mode == "startup-region-error",
-                             probe_clocks=clocks, missing_file=args.mode == "startup-file-absent", accept_region=args.mode == "startup-region-accepted")
+                             probe_clocks=clocks, missing_file=absent_file, parent_scheduling=(127, 1) if child_creation else None, accept_region=args.mode == "startup-region-accepted")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 
