@@ -9,6 +9,7 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_AR
 
 from health_lifecycle import map_partition
 from initial_task_activation import check_activation
+from fan_reload import check_fan_reload
 from fan_worker_creation import check_fan_creation, check_platform_region
 from fan_sleep import check_fan_sleep
 from initial_task_services import check_frame_admission, check_startup_services
@@ -60,7 +61,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
                             startup_stage: str | None = None) -> list[dict[str, int | str]]:
     """Verify native stack initialization and the saved frames in their owning spaces."""
     bind_companions = startup_stage is not None
-    activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "fan-epoch", "fan-create", "fan-platform")
+    activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "fan-epoch", "fan-create", "fan-platform", "fan-reload")
     schedule_root = startup_stage == "schedule-root"
     events: list[dict[str, int | str]] = []
     task_count, tasks = struct.unpack("<II", cpu.mem_read(metadata + 8, 8))
@@ -261,6 +262,9 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
                 health_buffers = buffers
             events.extend(check_startup_services(cpu, guests[partition], partition, word(target + 16),
                                                  namespace, buffers, bind_companions, schedule_root))
+            if partition == 8 and startup_stage == "fan-reload":
+                events.extend(check_fan_reload(cpu, guests[partition], buffers))
+                return events
             if partition == 8 and startup_stage == "fan-platform":
                 events.extend(check_platform_region(cpu, guests[partition], buffers))
                 return events
