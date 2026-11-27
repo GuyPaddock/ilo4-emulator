@@ -1,0 +1,140 @@
+"""Replay stock HEALTH's first child frame through the normal kernel context handler."""
+
+import argparse
+import gzip
+import hashlib
+import json
+import struct
+from pathlib import Path
+
+from unicorn import Uc
+from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R7
+
+from health_lifecycle import Trace, startup
+from stock_tail import IMAGE_HASH
+from verify_processor_query import load_kernel, make_service_machine
+
+
+def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool) -> dict:
+    """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
+    cpu = make_service_machine(kernel, None)
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
+    assert (target, adapter, kind) == (0x200ADF24, 5, 6)
+    if initialize:
+        table_base = struct.unpack_from("<I", kernel, 0xB1D2C)[0]
+        cpu.reg_write(UC_ARM_REG_R7, table_base)
+        cpu.emu_start(0x200B2BF8, 0x200B2C94, count=5000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200B2C94
+    child = 0x10A00  # Native task record pointers can be encoded in 512-byte units.
+    for address, value in ((0x10810, child), (0x203B5B40, 0x10600), (0x10620, 0x10400 >> 9),
+                           (0x10478, 0x10300), (child + 0x158, 4)):
+        cpu.mem_write(address, struct.pack("<I", value))
+    # Fields established earlier on this specific successful constructor path.
+    cpu.mem_write(child + 0x90, struct.pack("<4I", 190, 255, 1, 1))
+    cpu.mem_write(child + 0xac, struct.pack("<II", 190, 1))
+    cpu.mem_write(child + 0xbc, struct.pack("<I", 1))
+    cpu.mem_write(child + 0xdc, struct.pack("<II", 0, 23000))
+    cpu.mem_write(child + 0x1ec, struct.pack("<II", 1405060, 1405572))
+    cpu.mem_write(child + 0x244, struct.pack("<I", 1405572))
+    lower, upper = 0x152000, 0x157000
+    cpu.mem_map(lower, upper - lower, 3)
+    evidence = {}
+
+    def submit(guest: Uc, first: int, frame: int) -> tuple[int, int]:
+        """Run both constructor requests against the same kernel objects and caller stack."""
+        assert lower <= first <= upper - 16 and lower <= frame <= upper - 128
+        stack_image = bytes(guest.mem_read(lower, upper - lower))
+        cpu.mem_write(lower, stack_image)
+        cpu.mem_write(first, struct.pack("<4I", 384, 40, 0, 0))
+        packet = bytes(guest.mem_read(frame, 128))
+        rows = list(struct.iter_unpack("<4I", packet))
+        assert [row[0] for row in rows] == [257] * 6 + [259, 391]
+        assert (rows[1][2], rows[2][2]) == (0xB2EE4, 0x157280)
+        assert lower <= rows[6][1] <= upper - 4 and rows[6][2] == 4
+        saved_input = bytes(guest.mem_read(rows[6][1], 4))
+        for address in (first, frame):
+            cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+            cpu.reg_write(UC_ARM_REG_R1, address)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(target, 0x11000, count=8000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+            if address == first:
+                assert cpu.mem_read(first, 16) == struct.pack("<4I", 384, 40, 0, 1)
+                # The parent reused this part of its stack between the two calls.
+                cpu.mem_write(lower, stack_image)
+        reply = bytes(cpu.mem_read(frame, 128))
+        replies = list(struct.iter_unpack("<4I", reply))
+        assert all(row[3] == 1 for row in replies)
+        assert replies[6][1:3] == (rows[6][1] + 4, 0)
+        current = bytes(cpu.mem_read(lower, upper - lower))
+        expected = bytearray(stack_image)
+        offset = frame - lower
+        expected[offset:offset + len(reply)] = reply
+        assert current == expected
+        sp, entry = struct.unpack("<II", cpu.mem_read(child + 0x18, 8))
+        evidence.update(request=packet.hex(), reply=reply.hex(), indirect_word=saved_input.hex(),
+                        saved_entry=entry, saved_sp=sp, initialized=initialize)
+        if not initialize:
+            assert (entry, sp) == (0, 0)
+            raise MissingChildContext
+        assert (entry, sp) == (rows[1][2], rows[2][2])
+        assert cpu.mem_read(child + 0x14, 4) == struct.pack("<I", rows[4][2])
+        assert cpu.mem_read(child + 0x3c, 4) == struct.pack("<I", rows[5][2])
+        assert cpu.mem_read(0x10624, 4) == struct.pack("<I", frame + 112)
+        assert cpu.mem_read(0x10628, 4) == cpu.mem_read(child + 0x138, 4) == bytes(4)
+        guest.mem_write(frame, reply)
+        return entry, sp
+
+    def set_stack_register(upper: int) -> None:
+        """Apply the observed child R4 setup to the same native record as the accepted frame."""
+        setter, setter_adapter, setter_kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 52)
+        assert (setter, setter_adapter, setter_kind) == (0x200AC87C, 17, 6)
+        assert initialize and upper == 1405572
+        expected = bytearray(cpu.mem_read(child, 0x264))
+        struct.pack_into("<I", expected, 14 * 4, upper)
+        cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        cpu.reg_write(UC_ARM_REG_R1, 4)
+        cpu.reg_write(UC_ARM_REG_R2, upper)
+        cpu.reg_write(UC_ARM_REG_R3, 1)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(setter, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(child, len(expected)) == expected
+
+    try:
+        result = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
+                         missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True,
+                         write_child_name=True, apply_child_priority=True, set_child_timer=True,
+                         complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register)
+    except MissingChildContext:
+        assert not initialize and evidence
+        return evidence
+    assert initialize and result["boundary"]["accepted_frame"]["task"] == 276
+    return dict(kernel=evidence, application=result["boundary"], stop=result["stop"],
+                pc=result["pc"], instruction_events=trace.count)
+
+
+class MissingChildContext(Exception):
+    """Stop the zero-table control before acknowledging an unusable saved context."""
+
+
+def main() -> None:
+    """Run both fixtures and retain the successful application instruction and service trace."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("elf", type=Path)
+    parser.add_argument("firmware", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    image = args.elf.read_bytes()
+    if not __debug__ or hashlib.sha256(image).hexdigest() != IMAGE_HASH:
+        parser.error("requires the archived stock application ELF and assertions")
+    kernel = load_kernel(args.firmware)
+    args.output.mkdir(parents=True, exist_ok=True)
+    with gzip.open(args.output / "frame-events.ndjson.gz", "wt") as stream:
+        control = run_frame(image, kernel, Trace(stream, set(), 100000), False)
+        continuation = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000), True)
+    print(json.dumps(dict(zero_table=control, continuation=continuation), indent=2))
+
+
+if __name__ == "__main__":
+    main()

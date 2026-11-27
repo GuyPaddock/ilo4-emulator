@@ -316,16 +316,22 @@ def verify_child_setup_packet(kernel: bytes) -> None:
         assert cpu.mem_read(0x10000, len(expected)) == expected
 
 
+def load_kernel(path: Path) -> bytes:
+    """Decode only the digest-pinned normal kernel from the archived stock package."""
+    image = path.read_bytes()
+    if not __debug__ or hashlib.sha256(image).hexdigest() != IMAGE_SHA256:
+        raise ValueError("requires assertions and the archived stock v2.77 image")
+    size, stored = struct.unpack_from("<II", image, 0xEF1B1C + 44)
+    kernel = decode_payload(image[0xEF1F60:0xEF1B1C + stored], size)
+    assert hashlib.sha256(kernel).hexdigest() == "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+    return kernel
+
+
 def main() -> None:
     """Check the stock image and report native results on three emulated processors."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
-    image = parser.parse_args().image.read_bytes()
-    if not __debug__ or hashlib.sha256(image).hexdigest() != IMAGE_SHA256:
-        parser.error("requires assertions and the archived stock v2.77 image")
-    size, stored = struct.unpack_from("<II", image, 0xEF1B1C + 44)
-    kernel = decode_payload(image[0xEF1F60:0xEF1B1C + stored], size)
-    assert hashlib.sha256(kernel).hexdigest() == "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+    kernel = load_kernel(parser.parse_args().image)
     verify_clock_query(kernel)
     print("Matched sixteen clock queries covering all three-bit classes")
     verify_child_setup_packet(kernel)

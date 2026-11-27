@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 elf=$(realpath -e -- "${1:?supply the archived stock application ELF}")
+firmware=
+if [[ $# -ge 2 ]]; then
+    firmware=$(realpath -e -- "$2")
+fi
 cd "$(dirname "$0")/.."
 python_bin=${REPLAY_PYTHON:-python3}
 scratch=$(mktemp -d)
@@ -9,6 +13,14 @@ sha256sum --quiet --check evidence/lifecycle/inputs.sha256
 "$python_bin" -B offline/qualification/check_startup_child.py "$elf"
 "$python_bin" -B offline/qualification/check_initial_stack.py "$elf" > "$scratch/initial-stack.json"
 diff -u evidence/lifecycle/initial-stack.json "$scratch/initial-stack.json"
+if [[ -n $firmware ]]; then
+    "$python_bin" -B offline/qualification/verify_processor_query.py "$firmware"
+    "$python_bin" -B offline/qualification/check_child_frame.py "$elf" "$firmware" "$scratch/frame" > "$scratch/frame.json"
+    diff -u evidence/lifecycle/accepted-frame.json "$scratch/frame.json"
+    gzip -dc evidence/lifecycle/accepted-frame.ndjson.gz > "$scratch/frame-reference.ndjson"
+    gzip -dc "$scratch/frame/frame-events.ndjson.gz" | cmp - "$scratch/frame-reference.ndjson"
+    echo "Matched stock child frame submission"
+fi
 for scenario in startup startup-error startup-tags startup-cpu startup-region-accepted startup-region-error startup-clocks startup-file-absent startup-child startup-transfer startup-name startup-name-absent startup-priority-127 startup-priority-255 startup-timer startup-first-packet startup-boot-stack constructor sync-child workers fault; do
     mode=$scenario
     args=()

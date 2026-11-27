@@ -7,6 +7,7 @@ import struct
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
+from collections.abc import Callable
 
 import unicorn
 from unicorn import Uc, UcError
@@ -108,7 +109,9 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False,
             write_child_name: bool = False, omit_name_storage: bool = False,
             apply_child_priority: bool = False, set_child_timer: bool = False, complete_first_packet: bool = False,
-            clock_classes: tuple[int, int] = (0, 0), boot_stack_reserve: int | None = None) -> dict:
+            clock_classes: tuple[int, int] = (0, 0), boot_stack_reserve: int | None = None,
+            submit_child_frame: Callable[[Uc, int, int], tuple[int, int]] | None = None,
+            set_child_stack_register: Callable[[int], None] | None = None) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -380,6 +383,26 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 namespace.completed_request = (block, 0x80000000)
                 boundary["first_packet"] = dict(task=boundary["r0"], address=block, result=(384, 40, 0, 1),
                                                 request_word_1c=namespace.completed_request[1])
+                machine.reg_write(UC_ARM_REG_R0, 0)
+            elif (submit_child_frame and namespace.completed_request and "accepted_frame" not in boundary
+                  and words == (257, 40, 0, 0) and block == boundary["prepared_context"]["frame"]
+                  and boundary["r0"] == boundary["prepared_context"]["task"]):
+                entry, stack = submit_child_frame(machine, namespace.completed_request[0], block)
+                prepared = boundary["prepared_context"]
+                assert (entry, stack) == (prepared["entry"], prepared["initial_sp"])
+                namespace.tasks[prepared["task"]].context = (entry, stack)
+                boundary["accepted_frame"] = dict(task=prepared["task"], entry=entry, sp=stack)
+                machine.reg_write(UC_ARM_REG_R0, 0)
+            else:
+                machine.emu_stop()
+        elif submit_child_frame and "accepted_frame" in boundary and number == 2 and boundary["r1"] == 52:
+            boundary["stack_register_operands"] = [machine.reg_read(reg) for reg in (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)]
+            task = namespace.tasks[boundary["accepted_frame"]["task"]]
+            if (set_child_stack_register and boundary["r0"] == boundary["accepted_frame"]["task"]
+                    and task.stack_bounds and boundary["stack_register_operands"] == [4, task.stack_bounds[1], 1]
+                    and "child_stack_register" not in boundary):
+                set_child_stack_register(task.stack_bounds[1])
+                boundary["child_stack_register"] = task.stack_bounds[1]
                 machine.reg_write(UC_ARM_REG_R0, 0)
             else:
                 machine.emu_stop()
