@@ -783,6 +783,127 @@ class ChildAssociation:
         return dict(status=cpu.reg_read(UC_ARM_REG_R0), r3=cpu.reg_read(UC_ARM_REG_R3),
                     r5=cpu.reg_read(UC_ARM_REG_R5))
 
+    def initialize_retry_clock(self, record: int, *, set_epoch: bool) -> int:
+        """Run board clock registration against simulated MMIO and attach a modeled local clock."""
+        cpu = self.cpu
+        saved = cpu.context_save()
+        driver = 0x200ef31c
+        backing = driver + 32
+        cpu.mem_map(driver & ~4095, 4096, 3)
+        cpu.mem_map(0xc0000000, 4096, 3)
+        try:
+            cpu.reg_write(UC_ARM_REG_R5, 0)
+            cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+            cpu.emu_start(0x2001E93C, 0x2001E960, count=50000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x2001E960
+            assert cpu.mem_read(0xc0000080, 4) == struct.pack("<I", 1001)
+            assert cpu.mem_read(backing, 4) == struct.pack("<I", 7)
+            assert cpu.mem_read(backing + 8, 4) == struct.pack("<I", 0x2001680c)
+            head = backing + 0x3c
+            assert cpu.mem_read(backing + 0x4c, 8) == struct.pack("<II", head, head)
+            cpu.reg_write(UC_ARM_REG_R0, backing)
+            cpu.reg_write(UC_ARM_REG_R1, record)
+            cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(0x200A242C, 0x11000, count=64)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+            assert cpu.mem_read(backing + 0x4c, 8) == struct.pack("<II", record, record)
+            assert cpu.mem_read(record + 0x30, 4) == struct.pack("<I", backing)
+            if set_epoch:
+                setter = struct.unpack("<I", cpu.mem_read(backing + 4, 4))[0]
+                assert setter == 0x200168cc
+                cpu.mem_write(driver + 0x400, bytes(8))
+                cpu.reg_write(UC_ARM_REG_R0, backing)
+                cpu.reg_write(UC_ARM_REG_R1, driver + 0x400)
+                cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+                cpu.emu_start(setter, 0x11000, count=8192)
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+                assert cpu.mem_read(driver + 0x7c, 4) == struct.pack("<I", 1)
+        finally:
+            cpu.context_restore(saved)
+        return backing
+
+    def wait_on_retry_timer(self, guest: Uc, handle: int) -> dict[str, int]:
+        """Run the parent's timer wait through the scheduler's first user return."""
+        cpu = self.cpu
+        parent, pc, _, _, _ = self.enter_supervisor(guest)
+        assert parent == 0x10400
+        page = pc & ~4095
+        cpu.mem_map(page, 4096, 5)
+        cpu.mem_write(page, bytes(guest.mem_read(page, 4096)))
+        records: list[int] = []
+
+        def observe_timer(machine: Uc, address: int, size: int, data: object) -> None:
+            """Record the native wait target before scheduler selection."""
+            records.append(machine.reg_read(UC_ARM_REG_R0))
+
+        def stop_at_user(machine: Uc, address: int, size: int, data: object) -> None:
+            """Preserve the selected context at exception return."""
+            machine.emu_stop()
+
+        hooks = [cpu.hook_add(UC_HOOK_CODE, observe_timer, begin=0x200A4E40, end=0x200A4E40),
+                 cpu.hook_add(UC_HOOK_CODE, stop_at_user, begin=page, end=page + 4095)]
+        cpu.mem_protect(0x200be000, 4096, 3)
+        try:
+            cpu.emu_start(0x20001008, 0, count=12000)
+        finally:
+            for hook in hooks:
+                cpu.hook_del(hook)
+            cpu.mem_unmap(page, 4096)
+            for data_page in (0x200be000, 0x200c2000):
+                cpu.mem_protect(data_page, 4096, 5)
+        assert records == [self.page + (handle - 1 - self.direct_count) * 64]
+        selected = struct.unpack("<I", cpu.mem_read(0x203B5B4C, 4))[0]
+        user_pc = cpu.reg_read(UC_ARM_REG_PC)
+        assert selected == self.child and cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 16
+        assert page <= user_pc < page + 4096 and user_pc != pc
+        return dict(parent=parent, parent_pc=pc, selected=selected, selected_pc=user_pc)
+
+    def expire_retry_timer(self, handle: int) -> dict:
+        """Deliver modeled board interrupts and drain the callback queued by the stock driver."""
+        cpu = self.cpu
+        saved = cpu.context_save()
+        record = self.page + (handle - 1 - self.direct_count) * 64
+        backing = struct.unpack("<I", cpu.mem_read(record + 0x30, 4))[0]
+        queue = 0x203b5b54
+        def wait_state() -> dict[str, int]:
+            """Read the saved startup task state and current run queue head."""
+            head = struct.unpack("<I", cpu.mem_read(0x203B5B48, 4))[0]
+            return dict(task_state=struct.unpack("<I", cpu.mem_read(0x10400 + 0x158, 4))[0],
+                        selected=struct.unpack("<I", cpu.mem_read(head, 4))[0] if head else 0)
+
+        before = wait_state()
+        snapshots = []
+        try:
+            assert cpu.mem_read(record + 32, 8) == struct.pack("<II", 0, 0x10000000)
+            assert cpu.mem_read(queue, 4) == bytes(4)
+            # The IRQ routine consumes a context flag at offset 28. Interrupt entry is modeled.
+            context = backing + 0x400
+            cpu.mem_write(context, bytes(28) + struct.pack("<I", 1))
+            for count in (*range(1000, 62001, 1000), 62499, 62500):
+                cpu.mem_write(0xc0000098, struct.pack("<Q", count))
+                cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+                cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+                cpu.reg_write(UC_ARM_REG_R0, context)
+                cpu.emu_start(0x2001E8A8, 0x11000, count=12000)
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+                pending = struct.unpack("<I", cpu.mem_read(queue, 4))[0]
+                assert pending == (backing + 0x24 if count == 62500 else 0)
+                if count >= 62499:
+                    flags = struct.unpack("<I", cpu.mem_read(record + 28, 4))[0]
+                    assert flags & 256
+                    snapshots.append(dict(counter=count, armed=True, queued=bool(pending)))
+            # Invoke the native pending-list drain at a modeled scheduling boundary.
+            cpu.reg_write(UC_ARM_REG_R0, queue)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(0x2009EBC0, 0x11000, count=12000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.mem_read(queue, 4) == bytes(4)
+            assert not struct.unpack("<I", cpu.mem_read(record + 28, 4))[0] & 256
+            snapshots.append(dict(counter=62500, armed=False, queued=False))
+        finally:
+            cpu.context_restore(saved)
+        return dict(irq_calls=64, snapshots=snapshots, before=before, after=wait_state())
+
     def query_local_region(self, guest: Uc, handle: int, base: int, length: int,
                            attributes: int | None = None) -> dict[str, int]:
         """Supply the boot-described region binding and execute the stock bounds query."""

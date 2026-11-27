@@ -137,7 +137,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             set_child_stack_register: Callable[[int], None] | None = None,
             child_association: ChildAssociation | None = None, explore_message: bool = False,
             model_space_owner: bool = False, region_attributes: int | None = None,
-            unbound_service: bool = False, broker_reply: Callable[[bytes], int] | None = None) -> dict:
+            unbound_service: bool = False, set_clock_epoch: bool = False, broker_reply: Callable[[bytes], int] | None = None) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -386,6 +386,32 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 reply = child_association.complete_task_call(machine, 0x200A2C18)
                 assert (reply["status"], reply["r3"]) == (0, clock_classes[1])
                 message["retry_clock_class"] = reply["r3"]
+            elif trace.task == "completed-parent" and broker_reply is not None and service == (6, 67):
+                clock = child_association.direct_base + 5 * 64
+                backing = child_association.initialize_retry_clock(clock, set_epoch=set_clock_epoch)
+                reply = child_association.complete_task_call(machine, 0x200A2704)
+                assert reply["status"] == 0 and reply["r3"] == namespace.allocate()
+                handle = reply["r3"]
+                record = child_association.page + (handle - 1 - child_association.direct_count) * 64
+                assert child_association.cpu.mem_read(record, 4) == struct.pack("<I", handle << 6 | 7)
+                assert child_association.cpu.mem_read(record + 16, 8) == struct.pack("<II", backing + 0x3c, clock)
+                assert child_association.cpu.mem_read(record + 0x30, 4) == struct.pack("<I", backing)
+                message["retry_timer"] = dict(handle=handle, clock=6)
+            elif trace.task == "completed-parent" and broker_reply is not None and service[1] == 70 and service[0] == message["retry_timer"]["handle"]:
+                argument = machine.reg_read(UC_ARM_REG_R3)
+                assert argument % 64 == 0 and stack_base <= argument <= stack_top - 32
+                packet = bytes(machine.mem_read(argument, 32))
+                assert struct.unpack_from("<II", packet) == tuple(message["retry_interval"])
+                assert struct.unpack_from("<II", packet, 16) == (0, 0)
+                assert struct.unpack_from("<I", packet, 28) == (2,)
+                child_association.cpu.mem_write(argument, packet)
+                reply = child_association.complete_task_call(machine, 0x200A2978)
+                message["timer_program_status"] = reply["status"]
+            elif trace.task == "completed-parent" and broker_reply is not None and service[1] == 153:
+                assert message["timer_program_status"] == 0 and service[0] == message["retry_timer"]["handle"]
+                message["timer_wait"] = child_association.wait_on_retry_timer(machine, service[0])
+                message["timer_expiry"] = child_association.expire_retry_timer(service[0])
+                machine.emu_stop()
             elif trace.task == "completed-parent" and service == (4, 104):
                 reply = child_association.complete_task_call(machine, child_association.stack_getter)
                 assert (reply["r3"], reply["r5"]) == (stack_base, stack_top)

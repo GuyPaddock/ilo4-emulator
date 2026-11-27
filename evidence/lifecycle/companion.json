@@ -3042,12 +3042,102 @@
       268435456
     ],
     "clock_class": 0,
+    "epoch_initialized": false,
+    "timer": {
+      "handle": 298,
+      "clock": 6
+    },
+    "program_status": 68,
     "next_request": {
       "task": 4,
-      "handle": 6,
-      "operation": 67,
+      "handle": 4,
+      "operation": 162,
+      "argument": 1404288,
+      "pc": 24644108
+    }
+  },
+  "retry_clock_unset": {
+    "reply": {
+      "transport": 0,
+      "service": 138,
+      "handle": 0
+    },
+    "interval": [
+      0,
+      268435456
+    ],
+    "clock_class": 7,
+    "epoch_initialized": false,
+    "timer": {
+      "handle": 298,
+      "clock": 6
+    },
+    "program_status": 118,
+    "next_request": {
+      "task": 4,
+      "handle": 4,
+      "operation": 162,
+      "argument": 1404288,
+      "pc": 24644108
+    }
+  },
+  "retry_clock_armed": {
+    "reply": {
+      "transport": 0,
+      "service": 138,
+      "handle": 0
+    },
+    "interval": [
+      0,
+      268435456
+    ],
+    "clock_class": 7,
+    "epoch_initialized": true,
+    "timer": {
+      "handle": 298,
+      "clock": 6
+    },
+    "program_status": 0,
+    "next_request": {
+      "task": 4,
+      "handle": 298,
+      "operation": 153,
       "argument": 0,
-      "pc": 24644208
+      "pc": 24644136
+    },
+    "wait": {
+      "parent": 66560,
+      "parent_pc": 24644136,
+      "selected": 68096,
+      "selected_pc": 24644108
+    },
+    "expiry": {
+      "irq_calls": 64,
+      "snapshots": [
+        {
+          "counter": 62499,
+          "armed": true,
+          "queued": false
+        },
+        {
+          "counter": 62500,
+          "armed": true,
+          "queued": true
+        },
+        {
+          "counter": 62500,
+          "armed": false,
+          "queued": false
+        }
+      ],
+      "before": {
+        "task_state": 21,
+        "selected": 68096
+      },
+      "after": {
+        "task_state": 0,
+        "selected": 66560
+      }
     }
   },
   "matched_parent_instructions": 353,

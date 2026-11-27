@@ -20,7 +20,7 @@ from verify_processor_query import load_kernel, make_service_machine, query_empt
 def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255,
               initial_handle: int = 7, map_child_stack: bool = True, explore_message: bool = False, object_limit: int = 291,
               model_space_owner: bool = False, region_attributes: int | None = None, unbound_service: bool = False,
-              service_unavailable: bool = False) -> dict:
+              service_unavailable: bool = False, high_res_class: int = 0, set_clock_epoch: bool = False) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -128,11 +128,11 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
             cpu.mem_write(stack_pages + 4 * (page >> 12), struct.pack("<I", page | 0xFFE))
     try:
         result = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
-                         missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True,
+                         missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True, clock_classes=(0, high_res_class),
                          write_child_name=True, apply_child_priority=True, set_child_timer=True,
                          complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register,
                          child_association=association, explore_message=explore_message, model_space_owner=model_space_owner,
-                         region_attributes=region_attributes, unbound_service=unbound_service,
+                         region_attributes=region_attributes, unbound_service=unbound_service, set_clock_epoch=set_clock_epoch,
                          broker_reply=partial(query_empty_service_directory, kernel) if service_unavailable else None)
     except MissingChildContext:
         assert not initialize and evidence
@@ -261,16 +261,29 @@ def main() -> None:
         stop = message["after_completion"][-1]
         assert (stop["handle"], stop["operation"]) == (4, 162)
         results["unbound_service"] = dict(status=message["unbound_service_status"], next_request=stop)
-        with gzip.open(args.output / "service-unavailable.ndjson.gz", "wt") as stream:
-            result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
-                               True, True, 255, explore_message=True, model_space_owner=True,
-                               region_attributes=7, service_unavailable=True)
-        message = result["application"]["exploratory_message"]
-        stop = message["after_completion"][-1]
-        assert (stop["handle"], stop["operation"]) == (6, 67)
-        assert message["retry_interval"] == [0, 0x10000000] and message["retry_clock_class"] == 0
-        results["service_unavailable"] = dict(reply=message["experimental_service_reply"], interval=message["retry_interval"],
-                                              clock_class=message["retry_clock_class"], next_request=stop)
+        for label, clock_class, epoch, status in (("service-unavailable", 0, False, 68),
+                                                  ("retry-clock-unset", 7, False, 118),
+                                                  ("retry-clock-armed", 7, True, 0)):
+            with gzip.open(args.output / f"{label}.ndjson.gz", "wt") as stream:
+                result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
+                                   True, True, 255, explore_message=True, model_space_owner=True,
+                                   region_attributes=7, service_unavailable=True, high_res_class=clock_class,
+                                   set_clock_epoch=epoch)
+            message = result["application"]["exploratory_message"]
+            stop = message["after_completion"][-1]
+            assert result["stop"] == "kernel interface"
+            assert message["retry_interval"] == [0, 0x10000000] and message["retry_clock_class"] == clock_class
+            assert message["timer_program_status"] == status and message["retry_timer"] == dict(handle=298, clock=6)
+            assert (stop["handle"], stop["operation"]) == ((298, 153) if epoch else (4, 162))
+            outcome = dict(reply=message["experimental_service_reply"], interval=message["retry_interval"],
+                           clock_class=clock_class, epoch_initialized=epoch, timer=message["retry_timer"],
+                           program_status=status, next_request=stop)
+            if epoch:
+                wait, expiry = message["timer_wait"], message["timer_expiry"]
+                assert expiry["before"] == dict(task_state=21, selected=wait["selected"])
+                assert expiry["after"] == dict(task_state=0, selected=wait["parent"])
+                outcome.update(wait=wait, expiry=expiry)
+            results[label.replace("-", "_")] = outcome
         resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
         uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)
         assert resumed == uninterrupted and len(resumed) == 353
