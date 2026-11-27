@@ -113,7 +113,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             clock_classes: tuple[int, int] = (0, 0), boot_stack_reserve: int | None = None,
             submit_child_frame: Callable[[Uc, int, int], tuple[int, int]] | None = None,
             set_child_stack_register: Callable[[int], None] | None = None,
-            child_association: ChildAssociation | None = None, explore_message: bool = False) -> dict:
+            child_association: ChildAssociation | None = None, explore_message: bool = False,
+            model_space_owner: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -303,6 +304,19 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                     trace.record("task", 4, result["pc"], result["sp"])
             elif trace.task == "completed-child" and service == (boundary["child_allocation"]["handle"], 59):
                 message["renewed_receive"] = child_association.complete_task_call(machine, child_association.peer_request)
+            elif trace.task == "completed-parent" and model_space_owner and service == (1, 93):
+                reply = child_association.complete_task_call(machine, child_association.semaphore_allocator)
+                handle = namespace.create_semaphore()
+                assert reply["status"] == 0 and reply["r3"] == handle
+                assert child_association.cpu.mem_read(child_association.space + 0x38, 4) == struct.pack("<I", handle)
+                message.setdefault("parent_semaphores", []).append(dict(handle=handle, wrapper=boundary["lr"]))
+            elif trace.task == "completed-parent" and model_space_owner and service[1] == 7 and 257 <= service[0] <= 271:
+                handle = service[0]
+                kind, owner, index = struct.unpack_from("<3I", image, translate + objects + 32 * (handle - 1))
+                assert (kind, owner) == (3, 8) and index < count
+                region = regions[index]
+                reply = child_association.query_local_region(machine, handle, region["base"], region["length"])
+                message.setdefault("region_queries", []).append(dict(handle=handle, index=index, **reply))
             elif trace.task == "completed-parent" and service == (4, 104):
                 reply = child_association.complete_task_call(machine, child_association.stack_getter)
                 assert (reply["r3"], reply["r5"]) == (stack_base, stack_top)

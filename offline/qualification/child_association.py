@@ -783,6 +783,18 @@ class ChildAssociation:
         return dict(status=cpu.reg_read(UC_ARM_REG_R0), r3=cpu.reg_read(UC_ARM_REG_R3),
                     r5=cpu.reg_read(UC_ARM_REG_R5))
 
+    def query_local_region(self, guest: Uc, handle: int, base: int, length: int) -> dict[str, int]:
+        """Supply the boot-described region binding and execute the stock bounds query."""
+        record = self.page + (handle - 1 - self.direct_count) * 64
+        fields = struct.pack("<II", base, length)
+        if self.cpu.mem_read(record, 64) == bytes(64):
+            self.cpu.mem_write(record, struct.pack("<I", handle << 6 | 4))
+            self.cpu.mem_write(record + 24, fields)
+        assert self.cpu.mem_read(record + 24, 8) == fields
+        reply = self.complete_task_call(guest, 0x200A8BEC)
+        assert (reply["status"], reply["r3"], reply["r5"]) == (0, base, length)
+        return reply
+
     def finish_message(self, guest: Uc, child_request: int) -> dict:
         """Return the last descriptor and follow the stock supervisor to either user's PC."""
         cpu = self.cpu

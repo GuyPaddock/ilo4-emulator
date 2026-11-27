@@ -26,7 +26,7 @@ if [[ -n $firmware ]]; then
         gzip -dc "evidence/lifecycle/companion-$path.ndjson.gz" > "$scratch/expected.ndjson"
         gzip -dc "$scratch/frame/companion-$path.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     done
-    for path in parent-alternate message-127 message-255 message-exhausted; do
+    for path in parent-alternate message-127 message-255 message-exhausted growth-127 growth-255; do
         gzip -dc "evidence/lifecycle/$path.ndjson.gz" > "$scratch/expected.ndjson"
         gzip -dc "$scratch/frame/$path.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     done

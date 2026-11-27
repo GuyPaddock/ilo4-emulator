@@ -17,7 +17,8 @@ from verify_processor_query import load_kernel, make_service_machine
 
 
 def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255,
-              initial_handle: int = 7, map_child_stack: bool = True, explore_message: bool = False, object_limit: int = 291) -> dict:
+              initial_handle: int = 7, map_child_stack: bool = True, explore_message: bool = False, object_limit: int = 291,
+              model_space_owner: bool = False) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -105,6 +106,16 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert cpu.mem_read(child, len(expected)) == expected
 
     association = ChildAssociation(cpu, kernel, child, linked, parent_priority, initial_handle, map_child_stack, object_limit) if linked is not None else None
+    if model_space_owner:
+        assert association is not None and object_limit == 291
+        # The populated slot pages already exist. Only their used count and owner are modeled.
+        cpu.mem_map(0x1c000, 4096, 3)
+        owner_record = 0x1c000
+        cpu.mem_write(owner_record, struct.pack("<I", 3))
+        cpu.mem_write(owner_record + 16, struct.pack("<I", association.space))
+        cpu.mem_write(association.space, struct.pack("<I", owner_record))
+        cpu.mem_write(association.space + 0x4c, struct.pack("<I", object_limit - association.direct_count))
+
     if association:
         # Model HEALTH as the current space in slot zero, with its five initial stack pages.
         stack_pages = 0x18000
@@ -118,7 +129,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
                          missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True,
                          write_child_name=True, apply_child_priority=True, set_child_timer=True,
                          complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register,
-                         child_association=association, explore_message=explore_message)
+                         child_association=association, explore_message=explore_message, model_space_owner=model_space_owner)
     except MissingChildContext:
         assert not initialize and evidence
         return evidence
@@ -207,6 +218,17 @@ def main() -> None:
         assert control["allocation_error"]["status"] == 3 and len(control["allocations"]) == 2
         assert (control["child_calls"][-1]["handle"], control["child_calls"][-1]["operation"]) == (1, 0)
         results["exhausted_message"] = control
+        for priority in (127, 255):
+            with gzip.open(args.output / f"growth-{priority}.ndjson.gz", "wt") as stream:
+                growth = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
+                                   True, True, priority, explore_message=True, model_space_owner=True)
+            message = growth["application"]["exploratory_message"]
+            assert [item["handle"] for item in message["parent_semaphores"]] == [293, 294, 295]
+            assert [item["r3"] for item in message["allocations"]] == [290, 291, 292]
+            assert message["region_queries"] == [dict(handle=257, index=0, status=0, r3=4096, r5=61440)]
+            stop = message["after_completion"][-1]
+            assert (stop["task"], stop["handle"], stop["operation"]) == (4, 257, 8)
+            results.setdefault("modeled_growth", []).append(message)
         resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
         uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)
         assert resumed == uninterrupted and len(resumed) == 353

@@ -338,6 +338,39 @@ def verify_child_setup_packet(kernel: bytes) -> None:
         assert cpu.mem_read(0x10000, len(expected)) == expected
 
 
+def verify_object_growth(kernel: bytes) -> None:
+    """Exercise empty-table semaphore allocations against three modeled space owners."""
+    space = 0x12000
+    owner = 0x10200
+    pages = 0x13000
+    destination = 0x10100
+    for backing, flags, admitted in ((0, 0, False), (owner, 0x10000000, False), (owner, 0, True)):
+        cpu = make_service_machine(kernel, None)
+        cpu.mem_map(space, 6 * 4096, 3)
+        cpu.mem_write(space, struct.pack("<I", backing))
+        cpu.mem_write(owner + 8, struct.pack("<I", flags))
+        cpu.mem_write(space + 8, struct.pack("<I", 1))
+        cpu.mem_write(space + 0x38, struct.pack("<7I", 291, space + 0x200, 21, space + 0x100, 2, 270, 0))
+        cpu.mem_write(space + 0x54, struct.pack("<I", 6))
+        cpu.mem_write(space + 0x100, struct.pack("<5I", *(pages + page * 4096 for page in range(5))))
+        cpu.mem_write(0x10478, struct.pack("<I", space))
+        cpu.mem_write(0x10810, struct.pack("<I", space))
+        for handle in (292, 293, 294, 295):
+            cpu.mem_write(destination, bytes(4))
+            cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+            cpu.reg_write(UC_ARM_REG_R1, destination)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(0x200AE594, 0x11000, count=1500)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+            assert cpu.reg_read(UC_ARM_REG_R0) == (0 if admitted else 3)
+            assert cpu.mem_read(destination, 4) == struct.pack("<I", handle if admitted else 0)
+            assert cpu.mem_read(space + 0x38, 4) == struct.pack("<I", handle if admitted else 291)
+            assert cpu.mem_read(space + 0x34, 4) == bytes(4)
+            record = pages + (handle - 22) * 64
+            expected = handle << 6 | 9 if admitted else 0
+            assert cpu.mem_read(record, 4) == struct.pack("<I", expected)
+
+
 def load_kernel(path: Path) -> bytes:
     """Decode only the digest-pinned normal kernel from the archived stock package."""
     image = path.read_bytes()
@@ -356,6 +389,8 @@ def main() -> None:
     kernel = load_kernel(parser.parse_args().image)
     verify_kernel_zero_fill(kernel)
     print("Matched both startup zero-fill regions and the preserved gap around the scheduler data")
+    verify_object_growth(kernel)
+    print("Matched empty object-table growth and two rejection controls")
     verify_clock_query(kernel)
     print("Matched sixteen clock queries covering all three-bit classes")
     verify_child_setup_packet(kernel)

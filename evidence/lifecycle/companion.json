@@ -1646,6 +1646,771 @@
       "destination": 1405936
     }
   },
+  "modeled_growth": [
+    {
+      "selected_task": 68096,
+      "bindings": [
+        [
+          286,
+          4
+        ],
+        [
+          287,
+          1
+        ],
+        [
+          288,
+          282
+        ],
+        [
+          289,
+          284
+        ]
+      ],
+      "rows": [
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          3,
+          286,
+          0,
+          1
+        ],
+        [
+          3,
+          287,
+          0,
+          1
+        ],
+        [
+          3,
+          288,
+          0,
+          1
+        ],
+        [
+          3,
+          289,
+          0,
+          1
+        ],
+        [
+          67,
+          0,
+          0,
+          1
+        ],
+        [
+          128,
+          0,
+          0,
+          0
+        ]
+      ],
+      "threshold_stores": [
+        [
+          537651340,
+          190
+        ],
+        [
+          537651344,
+          0
+        ]
+      ],
+      "application_stores": [
+        1405452,
+        1405452,
+        1405460,
+        1405468,
+        1405468,
+        1405476,
+        1405484,
+        1405484,
+        1405492,
+        1405500,
+        1405500,
+        1405508,
+        1405516,
+        1405524
+      ],
+      "scheduler_pc": 537523072,
+      "suspensions": [
+        {
+          "task": 68096,
+          "operation": 56,
+          "saved_r0": 0,
+          "pc": 24644208,
+          "sp": 1405328,
+          "lr": 24650084
+        },
+        {
+          "task": 66560,
+          "operation": 152,
+          "saved_r0": 49,
+          "pc": 24644136,
+          "sp": 1404468,
+          "lr": 24646108
+        }
+      ],
+      "returned": {
+        "operation": 56,
+        "pc": 24644208,
+        "sp": 1405328,
+        "status": 0,
+        "r3": 0,
+        "r5": 81,
+        "r6": 1405392
+      },
+      "child_calls": [
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 286,
+          "operation": 188,
+          "pc": 24644208,
+          "argument": 1405894
+        },
+        {
+          "handle": 286,
+          "operation": 137,
+          "pc": 24644136,
+          "argument": 0
+        },
+        {
+          "handle": 286,
+          "operation": 111,
+          "pc": 24644108,
+          "argument": 4294967295
+        },
+        {
+          "handle": 292,
+          "operation": 59,
+          "pc": 24644136,
+          "argument": 288
+        },
+        {
+          "handle": 291,
+          "operation": 59,
+          "pc": 24644136,
+          "argument": 286
+        },
+        {
+          "handle": 280,
+          "operation": 66,
+          "pc": 24644108,
+          "argument": 286
+        }
+      ],
+      "allocations": [
+        {
+          "status": 0,
+          "r3": 290,
+          "r5": 0,
+          "destination": 1405932
+        },
+        {
+          "status": 0,
+          "r3": 291,
+          "r5": 0,
+          "destination": 1405928
+        },
+        {
+          "status": 0,
+          "r3": 292,
+          "r5": 0,
+          "destination": 1405936
+        }
+      ],
+      "reference_reply": {
+        "status": 0,
+        "r3": 1,
+        "r5": 292
+      },
+      "mask_reply": {
+        "status": 0,
+        "r3": 0,
+        "r5": 32
+      },
+      "field_reply": {
+        "status": 0,
+        "r3": 4294967295,
+        "r5": 1405892
+      },
+      "posted_receives": [
+        [
+          292,
+          288
+        ],
+        [
+          291,
+          286
+        ]
+      ],
+      "completion": {
+        "task": 68096,
+        "pc": 24644108,
+        "status": 0,
+        "sp": 1405380,
+        "parent_state": 0,
+        "source_words": [
+          128,
+          0,
+          0,
+          0
+        ],
+        "returned_words": [
+          128,
+          0,
+          0,
+          1
+        ]
+      },
+      "after_completion": [
+        {
+          "task": 276,
+          "handle": 1,
+          "operation": 56,
+          "argument": 1,
+          "pc": 24644208
+        },
+        {
+          "task": 276,
+          "handle": 280,
+          "operation": 64,
+          "argument": 0,
+          "pc": 24644208
+        },
+        {
+          "task": 276,
+          "handle": 280,
+          "operation": 59,
+          "argument": 279,
+          "pc": 24644136
+        },
+        {
+          "task": 276,
+          "handle": 1,
+          "operation": 56,
+          "argument": 1,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 4,
+          "operation": 57,
+          "argument": 24788740,
+          "pc": 24644108
+        },
+        {
+          "task": 4,
+          "handle": 7,
+          "operation": 133,
+          "argument": 1,
+          "pc": 24644108
+        },
+        {
+          "task": 4,
+          "handle": 4,
+          "operation": 141,
+          "argument": 24653628,
+          "pc": 24644136
+        },
+        {
+          "task": 4,
+          "handle": 4,
+          "operation": 104,
+          "argument": 24799356,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 1,
+          "operation": 93,
+          "argument": 1404612,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 1,
+          "operation": 93,
+          "argument": 4,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 1,
+          "operation": 93,
+          "argument": 294,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 257,
+          "operation": 7,
+          "argument": 1404700,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 257,
+          "operation": 8,
+          "argument": 61440,
+          "pc": 24644208
+        }
+      ],
+      "child_waits": [
+        {
+          "task": 68096,
+          "pc": 24644208,
+          "status": 0,
+          "sp": 1405328,
+          "parent_state": 0
+        },
+        {
+          "task": 66560,
+          "pc": 24644136,
+          "status": 0,
+          "sp": 1404468,
+          "parent_state": 0
+        }
+      ],
+      "child_status": {
+        "status": 0,
+        "r3": 0,
+        "r5": 81
+      },
+      "renewed_receive": {
+        "status": 0,
+        "r3": 279,
+        "r5": 1405432
+      },
+      "parent_setup": {
+        "status": 0,
+        "r3": 24788740,
+        "r5": 4
+      },
+      "parent_companion_setup": {
+        "status": 0,
+        "r3": 1,
+        "r5": 25003520
+      },
+      "parent_pair": {
+        "status": 0,
+        "r3": 24653628,
+        "r5": 24653640
+      },
+      "parent_stack": {
+        "status": 0,
+        "r3": 1384448,
+        "r5": 1404928
+      },
+      "parent_semaphores": [
+        {
+          "handle": 293,
+          "wrapper": 24648316
+        },
+        {
+          "handle": 294,
+          "wrapper": 24648316
+        },
+        {
+          "handle": 295,
+          "wrapper": 24648316
+        }
+      ],
+      "region_queries": [
+        {
+          "handle": 257,
+          "index": 0,
+          "status": 0,
+          "r3": 4096,
+          "r5": 61440
+        }
+      ]
+    },
+    {
+      "selected_task": 68096,
+      "bindings": [
+        [
+          286,
+          4
+        ],
+        [
+          287,
+          1
+        ],
+        [
+          288,
+          281
+        ],
+        [
+          289,
+          283
+        ]
+      ],
+      "rows": [
+        [
+          0,
+          1,
+          0,
+          1
+        ],
+        [
+          3,
+          286,
+          0,
+          1
+        ],
+        [
+          3,
+          287,
+          0,
+          1
+        ],
+        [
+          3,
+          288,
+          0,
+          1
+        ],
+        [
+          3,
+          289,
+          0,
+          1
+        ],
+        [
+          67,
+          0,
+          0,
+          1
+        ],
+        [
+          128,
+          0,
+          0,
+          0
+        ]
+      ],
+      "threshold_stores": [
+        [
+          537651340,
+          255
+        ],
+        [
+          537651344,
+          0
+        ],
+        [
+          537651340,
+          190
+        ]
+      ],
+      "application_stores": [
+        1405452,
+        1405452,
+        1405460,
+        1405468,
+        1405468,
+        1405476,
+        1405484,
+        1405484,
+        1405492,
+        1405500,
+        1405500,
+        1405508,
+        1405516,
+        1405524
+      ],
+      "scheduler_pc": 537523072,
+      "suspensions": [
+        {
+          "task": 66560,
+          "operation": 152,
+          "saved_r0": 58,
+          "pc": 24644136,
+          "sp": 1404468,
+          "lr": 24646108
+        },
+        {
+          "task": 68096,
+          "operation": 59,
+          "saved_r0": 0,
+          "pc": 24644136,
+          "sp": 1405336,
+          "lr": 24649916
+        }
+      ],
+      "returned": {
+        "operation": 59,
+        "pc": 24644136,
+        "sp": 1405336,
+        "status": 0,
+        "r3": 279,
+        "r5": 1405432,
+        "r6": 1405392
+      },
+      "child_calls": [
+        {
+          "handle": 1,
+          "operation": 56,
+          "pc": 24644208,
+          "argument": 1
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 286,
+          "operation": 188,
+          "pc": 24644208,
+          "argument": 1405894
+        },
+        {
+          "handle": 286,
+          "operation": 137,
+          "pc": 24644136,
+          "argument": 0
+        },
+        {
+          "handle": 286,
+          "operation": 111,
+          "pc": 24644108,
+          "argument": 4294967295
+        },
+        {
+          "handle": 292,
+          "operation": 59,
+          "pc": 24644136,
+          "argument": 288
+        },
+        {
+          "handle": 291,
+          "operation": 59,
+          "pc": 24644136,
+          "argument": 286
+        },
+        {
+          "handle": 285,
+          "operation": 66,
+          "pc": 24644108,
+          "argument": 286
+        }
+      ],
+      "allocations": [
+        {
+          "status": 0,
+          "r3": 290,
+          "r5": 0,
+          "destination": 1405932
+        },
+        {
+          "status": 0,
+          "r3": 291,
+          "r5": 0,
+          "destination": 1405928
+        },
+        {
+          "status": 0,
+          "r3": 292,
+          "r5": 0,
+          "destination": 1405936
+        }
+      ],
+      "event": {
+        "status": 0,
+        "r3": 0,
+        "r5": 81
+      },
+      "reference_reply": {
+        "status": 0,
+        "r3": 3,
+        "r5": 292
+      },
+      "mask_reply": {
+        "status": 0,
+        "r3": 0,
+        "r5": 32
+      },
+      "field_reply": {
+        "status": 0,
+        "r3": 4294967295,
+        "r5": 1405892
+      },
+      "posted_receives": [
+        [
+          292,
+          288
+        ],
+        [
+          291,
+          286
+        ]
+      ],
+      "completion": {
+        "task": 66560,
+        "pc": 24644136,
+        "status": 0,
+        "sp": 1404468,
+        "parent_state": 0,
+        "source_words": [
+          128,
+          0,
+          0,
+          0
+        ],
+        "returned_words": [
+          128,
+          0,
+          0,
+          1
+        ]
+      },
+      "after_completion": [
+        {
+          "task": 4,
+          "handle": 4,
+          "operation": 57,
+          "argument": 24788740,
+          "pc": 24644108
+        },
+        {
+          "task": 4,
+          "handle": 7,
+          "operation": 133,
+          "argument": 1,
+          "pc": 24644108
+        },
+        {
+          "task": 4,
+          "handle": 4,
+          "operation": 141,
+          "argument": 24653628,
+          "pc": 24644136
+        },
+        {
+          "task": 4,
+          "handle": 4,
+          "operation": 104,
+          "argument": 24799356,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 1,
+          "operation": 93,
+          "argument": 1404612,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 1,
+          "operation": 93,
+          "argument": 4,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 1,
+          "operation": 93,
+          "argument": 294,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 257,
+          "operation": 7,
+          "argument": 1404700,
+          "pc": 24644208
+        },
+        {
+          "task": 4,
+          "handle": 257,
+          "operation": 8,
+          "argument": 61440,
+          "pc": 24644208
+        }
+      ],
+      "parent_setup": {
+        "status": 0,
+        "r3": 24788740,
+        "r5": 4
+      },
+      "parent_companion_setup": {
+        "status": 0,
+        "r3": 1,
+        "r5": 25003520
+      },
+      "parent_pair": {
+        "status": 0,
+        "r3": 24653628,
+        "r5": 24653640
+      },
+      "parent_stack": {
+        "status": 0,
+        "r3": 1384448,
+        "r5": 1404928
+      },
+      "parent_semaphores": [
+        {
+          "handle": 293,
+          "wrapper": 24648316
+        },
+        {
+          "handle": 294,
+          "wrapper": 24648316
+        },
+        {
+          "handle": 295,
+          "wrapper": 24648316
+        }
+      ],
+      "region_queries": [
+        {
+          "handle": 257,
+          "index": 0,
+          "status": 0,
+          "r3": 4096,
+          "r5": 61440
+        }
+      ]
+    }
+  ],
   "matched_parent_instructions": 353,
   "alternate_parent": {
     "kernel": {
