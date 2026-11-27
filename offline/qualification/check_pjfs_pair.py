@@ -471,7 +471,8 @@ def dispatch_initial_service(provider: Uc, guest: Uc, handler: int, admitted: bo
 
 
 def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: TextIO,
-                             kernel_stream: TextIO, region_attribute: int | None = None, bind_self: bool = False) -> dict[str, object]:
+                             kernel_stream: TextIO, region_attribute: int | None = None, bind_self: bool = False,
+                             initial_priority: int | None = None, initial_file: bytes = b"") -> dict[str, object]:
     """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     provider = initialize_service_directory(kernel)
@@ -498,6 +499,18 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
     if bind_self:
         provider.mem_write(0x40400, struct.pack("<I", 1 << 6 | 3))
         provider.mem_write(0x40410, struct.pack("<I", space))
+    if initial_priority is not None:
+        assert bind_self and initial_priority in (127, 255)
+        if initial_file:
+            provider.mem_map(0x5e000, 4096, 3)
+            provider.mem_write(0x5e000, initial_file)
+            provider.mem_write(task + 0xd0, struct.pack("<II", 0x5e000, len(initial_file)))
+        provider.reg_write(UC_ARM_REG_R5, task)
+        provider.mem_write(stack + 0x40, struct.pack("<II", initial_priority, 1))
+        provider.emu_start(0x200ab22c, 0x200ab240, count=16)
+        assert provider.reg_read(UC_ARM_REG_PC) == 0x200ab240
+        provider.emu_start(0x200ab270, 0x200ab294, count=512)
+        assert provider.reg_read(UC_ARM_REG_PC) == 0x200ab294
     prefix = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
                      boot_stack_reserve=0, partition=12, application_cpu=guest,
                      allocate_initial_semaphore=lambda: allocate_provider_semaphore(provider, kernel, 93, 0))
@@ -543,8 +556,9 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             bounds = boundary["initial_stack"]
             lower, upper = bounds["lower"], bounds["upper"]
             # Supply boot-declared bounds as the loader input to the stock setter.
-            seeded = call_worker_service(provider, kernel, 105, (parent, lower, upper, 0))
-            assert seeded == 0
+            if not any(event["operation"] == 104 for event in events[:-1]):
+                seeded = call_worker_service(provider, kernel, 105, (parent, lower, upper, 0))
+                assert seeded == 0
             status = call_worker_service(provider, kernel, 104, (parent, 0x10100, 0x10104, 0))
             limits = struct.unpack("<II", provider.mem_read(0x10100, 8))
             assert limits == (lower, upper)
@@ -594,9 +608,89 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             events[-1].update(handler_entered=bind_self, index=index, value=value)
             if bind_self:
                 assert provider.mem_read(space + 0x194 + index * 4, 4) == struct.pack("<I", value)
+        elif (handle, operation) == (4, 32) and initial_priority is not None:
+            status = dispatch_initial_service(provider, guest, 0x200ab7a4, admitted=True)
+            events[-1]["priority"] = guest.reg_read(UC_ARM_REG_R3)
+            events[-1]["weight"] = guest.reg_read(UC_ARM_REG_R5)
+        elif (handle, operation) == (4, 33) and initial_priority is not None:
+            events[-1]["weight"] = guest.reg_read(UC_ARM_REG_R5)
+            status = dispatch_initial_service(provider, guest, 0x200ab8f0, admitted=True)
+        elif (handle, operation) == (4, 94) and initial_priority is not None:
+            events[-1].update(size=guest.reg_read(UC_ARM_REG_R5), offset=guest.reg_read(UC_ARM_REG_R6))
+            status = dispatch_initial_service(provider, guest, 0x200aa89c, admitted=True)
+            assert status == (97 if initial_file else 135)
+        elif (handle, operation) == (5, 152) and initial_priority is not None:
+            kind, source, size, progress = struct.unpack("<4I", guest.mem_read(first, 16))
+            assert kind == 65 and progress == 0 and 0 < size < 128
+            command = bytes(guest.mem_read(source, size))
+            verb, name, _ = command.split(b" ", 2)
+            events[-1]["lookup"] = name.removeprefix(b"name=").decode("ascii")
+            if verb != b"procure" or name not in (b"name=__args_noname", b"name=__env_noname", b"name=__fds_noname"):
+                break
+            saved = provider.context_save()
+            try:
+                provider.reg_write(UC_ARM_REG_SP, stack)
+                provider.reg_write(UC_ARM_REG_LR, 0x11000)
+                directory_status = lookup_service(provider, command)
+            finally:
+                provider.context_restore(saved)
+            assert directory_status == 138
+            assert guest.mem_read(first + 16, 16) == bytes(16)
+            guest.mem_write(first + 20, struct.pack("<I", directory_status))
+            events[-1]["directory_status"] = directory_status
+            status = 0
+        elif (handle, operation) == (4, 162) and initial_priority is not None:
+            bounds = boundary["initial_stack"]
+            lower, upper = bounds["lower"], bounds["upper"]
+            assert lower <= first <= upper - 16
+            data = bytes(guest.mem_read(lower, upper - lower))
+            provider.mem_map(lower, upper - lower, 3)
+            provider.mem_write(lower, data)
+            # Match the existing HEALTH fixture's identity mapping for the declared stack only.
+            provider.mem_map(0x18000, 4096, 3)
+            provider.mem_write(0x203b5be0, struct.pack("<I", space))
+            provider.mem_write(space + 0x64, struct.pack("<I", 0x18000))
+            for page in range(lower, upper, 4096):
+                provider.mem_write(0x18000 + 4 * (page >> 12), struct.pack("<I", page | 0xffe))
+            events[-1]["descriptor"] = struct.unpack("<4I", guest.mem_read(first, 16))
+            assert events[-1]["descriptor"] == (0x30017, 0, 0, 0)
+            status = dispatch_initial_service(provider, guest, 0x200ad398, admitted=True)
+            assert status == 1
+            updated = bytes(provider.mem_read(lower, upper - lower))
+            output = first + 120
+            offset = output - lower
+            assert data[offset:offset + 4] == bytes([255]) * 4
+            expected_stack = bytearray(data)
+            struct.pack_into("<I", expected_stack, offset, 89)
+            assert updated == expected_stack
+            guest.mem_write(output, updated[offset:offset + 4])
+            events[-1].update(output=output, output_word=89)
+        elif (handle, operation) == (1, 149) and initial_priority is not None:
+            assert (first, guest.reg_read(UC_ARM_REG_R5)) == (4, 4)
+            status = dispatch_initial_service(provider, guest, 0x200aa21c, admitted=True)
+        elif (handle, operation) == (4, 34) and initial_priority is not None:
+            status = dispatch_initial_service(provider, guest, 0x200ab5dc, admitted=True)
+            assert (guest.reg_read(UC_ARM_REG_R3), guest.reg_read(UC_ARM_REG_R5)) == (initial_priority, 1)
+        elif (handle, operation) == (4, 179) and initial_priority is not None:
+            # A self-targeted frame submission requests scheduling before the user continuation.
+            bounds = boundary["initial_stack"]
+            lower, upper = bounds["lower"], bounds["upper"]
+            assert lower <= first <= upper - 16
+            provider.mem_write(lower, bytes(guest.mem_read(lower, upper - lower)))
+            enter_task_supervisor(provider, guest)
+            provider.emu_start(0x20001008, 0x200b0a00, count=4096)
+            assert provider.reg_read(UC_ARM_REG_PC) == 0x200b0a00
+            assert provider.mem_read(0x203b5b34, 4) == struct.pack("<I", 1)
+            assert provider.mem_read(companion + 0x24, 8) == struct.pack("<II", first, task)
+            assert provider.mem_read(task + 0x138, 4) == struct.pack("<I", companion)
+            assert provider.mem_read(task, 4) == struct.pack("<I", 49)
+            assert provider.mem_read(first, 16) == guest.mem_read(first, 16)
+            events[-1].update(kernel_stop=provider.reg_read(UC_ARM_REG_PC), pending_companion=slot,
+                              saved_r0=49, reschedule=1)
+            break
         else:
             break
-        assert status == 0 or operation in (6, 172), (handle, operation, first, status)
+        assert status == 0 or operation in (6, 94, 162, 172), (handle, operation, first, status)
         events[-1]["status"] = status
         guest.reg_write(UC_ARM_REG_R0, status)
         guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
@@ -608,6 +702,16 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         expected.append((1, 93))
         if bind_self:
             expected.extend(((1, 93), (4, 32)))
+    if initial_priority is not None:
+        expected.extend(((4, 33), (4, 94), (5, 152), (5, 152), (5, 152), (4, 162),
+                         (1, 149), (4, 34), (4, 32), (4, 33), (4, 33), (4, 104), (4, 179)))
+        assert [event["first"] for event in events if event["operation"] == 33] == [127, initial_priority, 127]
+        assert [event["priority"] for event in events if event["operation"] == 32] == [initial_priority, 127]
+        assert [event["lookup"] for event in events if event["operation"] == 152] == [
+            "__args_noname", "__env_noname", "__fds_noname"]
+        packet = struct.unpack("<4I", guest.mem_read(events[-1]["first"], 16))
+        assert packet == (384, 40, 0, 0)
+        events[-1]["descriptor"] = packet
     assert [(event["handle"], event["operation"]) for event in events] == expected
     assert [event["allocated"] for event in events if "allocated" in event] == list(range(274, 279 if bind_self else 277))
     return dict(slot=slot, calls=events, pc=guest.reg_read(UC_ARM_REG_PC),
@@ -683,6 +787,14 @@ def main() -> None:
             result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, attribute, bind_self)
         result["experimental_region_attribute"] = attribute
         result["modeled_self_binding"] = bind_self
+        launch_results.append(result)
+    for priority, backing in ((127, b""), (255, b""), (255, path)):
+        label = f"launch-{priority}-{'path' if backing else 'absent'}"
+        with (gzip.open(args.output / f"pjfs-{label}.ndjson.gz", "wt") as stream,
+              gzip.open(args.output / f"kernel-{label}.ndjson.gz", "wt") as kernel_stream):
+            result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, 7, True, priority, backing)
+        result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=priority,
+                      modeled_task_file=backing.decode("ascii"))
         launch_results.append(result)
     (args.output / "pjfs-initial.json").write_text(json.dumps(launch_results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
