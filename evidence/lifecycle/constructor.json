@@ -1,0 +1,11 @@
+{
+  "entry": 233680,
+  "initial_sp": 1646592,
+  "wait_handle": 0,
+  "operation": 153,
+  "pc": 24644136,
+  "mode": "constructor",
+  "instructions": 515,
+  "sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+  "unicorn": "2.1.4"
+}

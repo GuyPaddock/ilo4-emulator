@@ -6,16 +6,23 @@ python_bin=${REPLAY_PYTHON:-python3}
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 sha256sum --quiet --check evidence/lifecycle/inputs.sha256
-for scenario in startup workers fault; do
+for scenario in startup startup-error startup-tags constructor workers fault; do
     mode=$scenario
     args=()
     if [[ $scenario == fault ]]; then
         mode=workers
         args=(--fault)
     fi
+    trace=(peripheral)
+    if [[ $mode != workers ]]; then
+        trace=(instruction task kernel)
+    fi
     for repeat in 1 2; do
         target="$scratch/$scenario-$repeat"
-        "$python_bin" -B offline/qualification/health_lifecycle.py "$mode" "${args[@]}" --trace peripheral --elf "$elf" --out "$target"
+        "$python_bin" -B offline/qualification/health_lifecycle.py "$mode" "${args[@]}" --trace "${trace[@]}" --elf "$elf" --out "$target"
+        if [[ $mode != workers ]]; then
+            gzip -dc "evidence/lifecycle/$scenario.ndjson.gz" | cmp - "$target/events.ndjson"
+        fi
         diff -u "evidence/lifecycle/$scenario.json" "$target/summary.json"
     done
     cmp "$scratch/$scenario-1/events.ndjson" "$scratch/$scenario-2/events.ndjson"

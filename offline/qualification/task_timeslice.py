@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from collections.abc import Callable
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_INTR, Uc
 from unicorn.arm_const import (
@@ -19,7 +20,9 @@ CHILD = 102
 
 
 def check_worker(image: bytes, selector: int, start: int, priority: int,
-                 timer: tuple[int, int]) -> None:
+                 timer: tuple[int, int], *,
+                 on_machine: Callable[[Uc], None] | None = None,
+                 on_child: Callable[[Uc, int, int], None] | None = None) -> None:
     """Vary the synthetic creator's timer and inspect the worker's actual kernel request.
 
     Args:
@@ -27,9 +30,14 @@ def check_worker(image: bytes, selector: int, start: int, priority: int,
         selector: Active HEALTH task-creation API, zero or one.
         start: Creation site in the reference HEALTH disassembly.
         priority: Expected native scheduling argument for this worker.
+        on_machine: Optional observer installed before the constructor runs.
+        on_child: Optional consumer of the guest-produced entry and initial SP.
         timer: Two opaque words supplied by the kernel model to the creator's timer read.
     """
     cpu = make_report_machine(image)
+    new_context = cpu.context_save()
+    if on_machine is not None:
+        on_machine(cpu)
     cpu.reg_write(UC_ARM_REG_R4, 0x195000)
     store(cpu, 0x1950E4, CREATOR, 4)
     store(cpu, 0x17D81DC, selector, 4)
@@ -85,7 +93,7 @@ def check_worker(image: bytes, selector: int, start: int, priority: int,
             raise AssertionError(("unexpected kernel service", op, hex(machine.reg_read(UC_ARM_REG_PC))))
         machine.reg_write(UC_ARM_REG_R0, 0)
 
-    cpu.hook_add(UC_HOOK_INTR, model_kernel)
+    kernel_hook = cpu.hook_add(UC_HOOK_INTR, model_kernel)
     cpu.hook_add(UC_HOOK_CODE, provide_stack, begin=0x9337EC + LIBC_BIAS, end=0x9337EC + LIBC_BIAS)
     execute(cpu, start - HEALTH_BIAS, 0x934244 + LIBC_BIAS, instruction_limit=100000)
     expected = [(45, CREATOR, 0), (33, CHILD, priority), (46, CHILD, 0, *timer)]
@@ -108,6 +116,10 @@ def check_worker(image: bytes, selector: int, start: int, priority: int,
         assert lower == 0x190000 and upper - lower == expected_size
         assert entry == 0xE150D0 - HEALTH_BIAS and initial_sp == upper & ~7
         assert cpu.reg_read(UC_ARM_REG_R0) == CHILD
+        if on_child is not None:
+            cpu.hook_del(kernel_hook)
+            cpu.context_restore(new_context)
+            on_child(cpu, entry, initial_sp)
         print(f"fan child context: entry={entry:#x}, stack bounds={lower:#x}..{upper:#x} exclusive, "
               f"initial SP={initial_sp:#x}, {initial_sp - lower} bytes above base")
     print(f"creation={start:#x} selector={selector} priority={priority} "

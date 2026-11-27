@@ -10,13 +10,16 @@ from typing import TextIO
 
 import unicorn
 from unicorn import Uc, UcError
-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1
+from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0,
+                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
 
 from curve_output import ZONE_RECORDS, captured_pieces
 from integration import TABLE, REGISTER, OutputPasses, execute, read, store
 from rear_fan_handover import configure_rear_channels, rear_report
 from scan_history import Scan, run_scans
 from stock_tail import IMAGE_HASH
+from task_timeslice import check_worker
+from report_task import HEALTH_BIAS, substitute
 
 
 class Trace:
@@ -61,7 +64,19 @@ class Trace:
             cpu.hook_add(unicorn.UC_HOOK_MEM_READ | unicorn.UC_HOOK_MEM_WRITE, memory)
 
 
-def startup(image: bytes, trace: Trace) -> dict:
+def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
+    """Resolve the named HEALTH initial-task record and its local task-object binding."""
+    count, table = struct.unpack_from("<II", image, offset + 8)
+    records = [struct.unpack_from("<16I", image, translate + table + i * 64)
+               for i in range(count)]
+    [(index, record)] = [(i, record) for i, record in enumerate(records) if record[0] == 8]
+    name, path = (image[translate + ptr:translate + ptr + 96].partition(b"\0")[0]
+                  for ptr in record[8:10])
+    assert name == b"Initial" and path.endswith(rb"\health\bin\health.elf")
+    return index, record[1]
+
+
+def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -86,22 +101,93 @@ def startup(image: bytes, trace: Trace) -> dict:
         item.update(mapped=True, file_bytes=size, permissions=perms)
     cpu.mem_map(0x4000000, 8192, 3)
     cpu.reg_write(UC_ARM_REG_SP, 0x4002000)
+    task_index, entry = initial_task(image, offset, translate)
+    descriptor = translate + partitions + 8 * 64
+    objects = struct.unpack_from("<I", image, descriptor + 20)[0]
+    assert struct.unpack_from("<3I", image, translate + objects + 3 * 32) == (4, task_index, 0)
+    if tagged_launch:
+        for reg, tag in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2), (17, 34, 51), strict=True):
+            cpu.reg_write(reg, tag)
     trace.attach(cpu)
+    trace.record("task", 8, task_index, entry)
     boundary = {}
+
+    if error_probe:
+        def output_pointer(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Capture the caller-owned result slot before the wrapper saves registers."""
+            boundary["output_slot"] = machine.reg_read(UC_ARM_REG_R1)
+
+        cpu.hook_add(unicorn.UC_HOOK_CODE, output_pointer, begin=0x1782554, end=0x1782554)
 
     def kernel(machine: Uc, number: int, data: object) -> None:
         """Stop at the first unmodeled kernel operation with caller evidence."""
         boundary.update(interrupt=number, r0=machine.reg_read(UC_ARM_REG_R0),
                         r1=machine.reg_read(UC_ARM_REG_R1), lr=machine.reg_read(UC_ARM_REG_LR))
-        machine.emu_stop()
+        if tagged_launch:
+            boundary["launch_r0_r1_r2"] = [17, 34, 51]
+        trace.record("kernel", machine.reg_read(UC_ARM_REG_PC), boundary["r0"], boundary["r1"],
+                     machine.reg_read(UC_ARM_REG_R2), machine.reg_read(UC_ARM_REG_R3))
+        if error_probe:
+            assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
+            # Distinct sentinels reveal the native error-path copy and clear.
+            machine.reg_write(UC_ARM_REG_R0, 1)
+            machine.reg_write(UC_ARM_REG_R3, 0x12345678)
+        else:
+            machine.emu_stop()
 
     cpu.hook_add(unicorn.UC_HOOK_INTR, kernel)
     try:
-        cpu.emu_start(0x10000, 0xffffffff, count=trace.budget)
+        cpu.emu_start(entry, 0x17A3074 if error_probe else 0xffffffff, count=trace.budget)
         reason = "kernel interface" if boundary else "budget or end address"
     except UcError as error:
         reason = str(error)
+    if error_probe and cpu.reg_read(UC_ARM_REG_PC) == 0x17A3074:
+        reason = "native libc error handler"
+        boundary["cleared_output"] = read(cpu, boundary["output_slot"], 4)
+        assert boundary["cleared_output"] == 0 and cpu.reg_read(UC_ARM_REG_R0) == 1
     return dict(regions=regions, boundary=boundary, stop=reason, pc=cpu.reg_read(UC_ARM_REG_PC))
+
+
+def fan_constructor(image: bytes, trace: Trace) -> dict:
+    """Dispatch the constructed child once and inspect its first native wait request."""
+    outcome = {}
+    trace.task = "constructor"
+
+    def child(cpu: Uc, entry: int, initial_sp: int) -> None:
+        """Model child dispatch after context preparation on the same machine."""
+        trace.task = "constructed-fan"
+        trace.record("task", entry, initial_sp)
+        cpu.reg_write(UC_ARM_REG_SP, initial_sp)
+        # Logging is the only application call suppressed in the child.
+        substitute(cpu, 0xE15100 - HEALTH_BIAS, 0)
+
+        def wait(machine: Uc, number: int, data: object) -> None:
+            """Leave the wait unresolved and expose the actual handle."""
+            handle = machine.reg_read(UC_ARM_REG_R0)
+            operation = machine.reg_read(UC_ARM_REG_R1)
+            assert number == 2 and operation == 153
+            outcome.update(entry=entry, initial_sp=initial_sp, wait_handle=handle,
+                           operation=operation, pc=machine.reg_read(UC_ARM_REG_PC))
+            machine.emu_stop()
+
+        cpu.hook_add(unicorn.UC_HOOK_INTR, wait)
+        cpu.emu_start(entry, 0xffffffff, count=trace.budget)
+        if not outcome:
+            raise RuntimeError("child did not reach its first wait")
+
+    def observe_constructor(cpu: Uc) -> None:
+        """Trace service calls from the real constructor before fixture replies."""
+        trace.attach(cpu)
+
+        def service(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Observe each SVC instruction in the shared syscall wrappers."""
+            if int.from_bytes(machine.mem_read(pc, 4), "little") == 0xEF000000:
+                trace.record("kernel", pc, machine.reg_read(UC_ARM_REG_R0), machine.reg_read(UC_ARM_REG_R1))
+
+        cpu.hook_add(unicorn.UC_HOOK_CODE, service, begin=0x1780000, end=0x17847EB)
+
+    check_worker(image, 0, 0xE1AFE4, 127, (0, 23000), on_machine=observe_constructor, on_child=child)
+    return outcome
 
 
 def workers(image: bytes, trace: Trace, fault: bool) -> dict:
@@ -186,12 +272,12 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "constructor", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
     parser.add_argument("--fault", action="store_true")
-    parser.add_argument("--trace", nargs="*", choices=("instruction", "branch", "stack", "memory", "peripheral"), default=[])
+    parser.add_argument("--trace", nargs="*", choices=("instruction", "branch", "stack", "memory", "peripheral", "task", "kernel"), default=[])
     args = parser.parse_args()
     image = args.elf.read_bytes()
     if hashlib.sha256(image).hexdigest() != IMAGE_HASH or args.budget < 1 or not __debug__:
@@ -199,7 +285,13 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     with (args.out / "events.ndjson").open("w") as stream:
         trace = Trace(stream, set(args.trace), args.budget)
-        result = startup(image, trace) if args.mode == "startup" else workers(image, trace, args.fault)
+        if args.mode == "workers":
+            result = workers(image, trace, args.fault)
+        elif args.mode == "constructor":
+            result = fan_constructor(image, trace)
+        else:
+            result = startup(image, trace, error_probe=args.mode == "startup-error",
+                             tagged_launch=args.mode == "startup-tags")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 
