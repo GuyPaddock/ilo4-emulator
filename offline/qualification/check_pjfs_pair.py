@@ -8,7 +8,7 @@ import struct
 from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
-from typing import TextIO
+from typing import Literal, TextIO
 
 from unicorn import UC_ARCH_ARM, UC_ERR_FETCH_PROT, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
@@ -16,26 +16,12 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 
 from check_child_frame import run_frame
 from child_association import enter_task_supervisor
-from filesystem_reply import FilesystemReply, transfer_endpoint
+from filesystem_reply import FilesystemReply, initialize_indexed_space, transfer_endpoint
 from health_lifecycle import Trace, map_partition, startup
+from pjfs_board_memory import check_sram_registration
 from pjfs_worker_creation import call_worker_service, probe_worker_creation, query_provider_region
 from stock_tail import IMAGE_HASH
 from verify_processor_query import initialize_service_directory, load_kernel, lookup_service, make_service_machine
-
-
-def initialize_indexed_space(cpu: Uc, space: int, free_handles: tuple[int, ...]) -> tuple[int, ...]:
-    """Create a bounded local table with the specified free list for the IPC experiment."""
-    table = space + 0x400
-    limit = max(free_handles)
-    assert 0 < min(free_handles) and table + 64 * limit <= space + 0x8000
-    cpu.mem_map(space, 0x8000, 3)
-    records = tuple(table + (handle - 1) * 64 for handle in free_handles)
-    cpu.mem_write(space + 8, struct.pack("<I", 1))
-    cpu.mem_write(space + 0x34, struct.pack("<4I", records[0], limit, table, limit))
-    for index, record in enumerate(records):
-        cpu.mem_write(record, struct.pack("<I", free_handles[index] << 6))
-        cpu.mem_write(record + 16, struct.pack("<II", records[(index + 1) % len(records)], records[index - 1]))
-    return records
 
 
 def allocate_provider_semaphore(broker_cpu: Uc, kernel: bytes, operation: int, initial_count: int) -> int:
@@ -540,7 +526,8 @@ def dispatch_pjfs_entry_frame(provider: Uc, guest: Uc, pointer: int, lower: int,
 
 def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: TextIO,
                              kernel_stream: TextIO, region_attribute: int | None = None, bind_self: bool = False,
-                             initial_priority: int | None = None, initial_file: bytes = b"") -> dict[str, object]:
+                             initial_priority: int | None = None, initial_file: bytes = b"",
+                             sram_directory: Literal["empty", "registered"] | None = None) -> dict[str, object]:
     """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     provider = initialize_service_directory(kernel)
@@ -645,6 +632,25 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                 guest.reg_write(UC_ARM_REG_R3, value)
                 status = 0
             events[-1]["allocated"] = value
+        elif (handle, operation) == (259, 5) and sram_directory == "registered":
+            record = 0x40400 + 258 * 64
+            before = bytes(provider.mem_read(record, 64))
+            free_head = bytes(provider.mem_read(space + 0x34, 4))
+            assert first == 0x36000 and before[20:24] == struct.pack("<I", space)
+            assert provider.mem_read(space, 4) == bytes(4)
+            status = dispatch_initial_service(provider, guest, 0x200a86dc, admitted=True)
+            assert status == 97 and provider.mem_read(record, 64) == before
+            assert provider.mem_read(space + 0x34, 4) == free_head
+            events[-1].update(status=status, pool_owner=0)
+            guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
+            assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (1, 93)
+            events.append(dict(handle=1, operation=93, first=guest.reg_read(UC_ARM_REG_R3)))
+            break
+        elif (handle, operation) == (279, 7) and sram_directory == "registered":
+            status = dispatch_initial_service(provider, guest, 0x200a8bec, admitted=True)
+            limits = (guest.reg_read(UC_ARM_REG_R3), guest.reg_read(UC_ARM_REG_R5))
+            assert limits == (0xd000a000, 0xd003ffff)
+            events[-1]["bounds"] = limits
         elif operation == 7 and 257 <= handle <= 268:
             region = query_provider_region(guest, provider, image, kernel, handle)
             events[-1].update(region)
@@ -691,12 +697,41 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             kind, source, size, progress = struct.unpack("<4I", guest.mem_read(first, 16))
             assert kind == 65 and progress == 0 and 0 < size < 128
             command = bytes(guest.mem_read(source, size))
-            verb, name, _ = command.split(b" ", 2)
-            events[-1]["lookup"] = name.removeprefix(b"name=").decode("ascii")
-            if verb != b"procure" or name not in (b"name=__args_noname", b"name=__env_noname", b"name=__fds_noname"):
-                break
+            verb, name = command.rstrip(bytes(1)).split(b" ")[:2]
+            resource = name.removeprefix(b"name=").decode("ascii")
+            events[-1]["lookup"] = resource
+            if resource == "MRSRAM_CFG":
+                if sram_directory is None:
+                    break
+                trials = [check_sram_registration(kernel, selector, command) for selector in (3, 6, 7)]
+                events[-1]["board_fixtures"] = [trial for trial, _ in trials]
+                if sram_directory == "registered":
+                    trial, tables = trials[-1]
+                    provider.mem_map(0x60000, len(tables), 3)
+                    provider.mem_write(0x60000, tables)
+                    provider.mem_map(0x5a000, 4096, 3)
+                    provider.mem_write(0x5a100, struct.pack("<4I", *trial["broker_reply"]))
+                    kind, nested, _, _ = struct.unpack("<4I", guest.mem_read(first + 32, 16))
+                    bounds = boundary["initial_stack"]
+                    assert kind == 5 and bounds["lower"] <= nested <= bounds["upper"] - 16
+                    receive = bytes(guest.mem_read(nested, 16))
+                    assert receive == struct.pack("<4I", 130, 0, 0, 0)
+                    provider.mem_write(nested, receive)
+                    transfer_endpoint(provider, 0x200a3284, 0x68000, 0x5a100, space, nested)
+                    delivered = bytes(provider.mem_read(nested, 16))
+                    assert delivered == struct.pack("<4I", 130, 279, 0, 1)
+                    assert provider.mem_read(0x40400 + 278 * 64 + 32, 4) == struct.pack("<I", trial["source_record"])
+                    guest.mem_write(nested, delivered)
+                    assert guest.mem_read(first + 16, 16) == bytes(16)
+                    events[-1].update(status=0, directory_status=0, received_handle=279)
+                    guest.reg_write(UC_ARM_REG_R0, 0)
+                    guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
+                    continue
+            assert verb == b"procure" and resource in (
+                "__args_noname", "__env_noname", "__fds_noname", "MRSRAM_CFG", "debug_fyi")
             saved = provider.context_save()
             try:
+                provider.reg_write(UC_ARM_REG_CPSR, 0x13)
                 provider.reg_write(UC_ARM_REG_SP, stack)
                 provider.reg_write(UC_ARM_REG_LR, 0x11000)
                 directory_status = lookup_service(provider, command)
@@ -788,8 +823,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             source, size = struct.unpack("<II", guest.mem_read(envelope + 4, 8))
             assert lower <= source <= upper - size and 0 < size <= 256
             assert bytes(guest.mem_read(source, size)).split(b" ", 2)[:2] == [b"procure", b"name=MRSRAM_CFG"]
-            events.append(dict(handle=5, operation=152, first=envelope, lookup="MRSRAM_CFG"))
-            break
+            continue
         else:
             break
         assert status == 0 or operation in (6, 94, 162, 172), (handle, operation, first, status)
@@ -809,10 +843,15 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                          (1, 149), (4, 34), (4, 32), (4, 33), (4, 33), (4, 104), (4, 179), (4, 179), (5, 152)))
         assert [event["first"] for event in events if event["operation"] == 33] == [127, initial_priority, 127]
         assert [event["priority"] for event in events if event["operation"] == 32] == [initial_priority, 127]
-        assert [event["lookup"] for event in events if event["operation"] == 152] == [
-            "__args_noname", "__env_noname", "__fds_noname", "MRSRAM_CFG"]
+        lookups = ["__args_noname", "__env_noname", "__fds_noname", "MRSRAM_CFG"]
+        if sram_directory == "empty":
+            expected.extend(((1, 93), (5, 152), (279, 153)))
+            lookups.append("debug_fyi")
+        if sram_directory == "registered":
+            expected.extend(((279, 7), (259, 5), (1, 93)))
+        assert [event["lookup"] for event in events if event["operation"] == 152] == lookups
     assert [(event["handle"], event["operation"]) for event in events] == expected
-    assert [event["allocated"] for event in events if "allocated" in event] == list(range(274, 279 if bind_self else 277))
+    assert [event["allocated"] for event in events if "allocated" in event] == list(range(274, (279 if bind_self else 277) + int(sram_directory == "empty")))
     return dict(slot=slot, calls=events, pc=guest.reg_read(UC_ARM_REG_PC),
                 initial_semaphores=sorted(boundary["allocated_semaphores"]))
 
@@ -894,6 +933,14 @@ def main() -> None:
             result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, 7, True, priority, backing)
         result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=priority,
                       modeled_task_file=backing.decode("ascii"))
+        launch_results.append(result)
+    for directory, label in (("empty", "missing-sram"), ("registered", "registered-sram")):
+        with (gzip.open(args.output / f"pjfs-{label}.ndjson.gz", "wt") as stream,
+              gzip.open(args.output / f"kernel-{label}.ndjson.gz", "wt") as kernel_stream):
+            result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, 7, True, 127,
+                                              sram_directory=directory)
+        result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=127,
+                      modeled_task_file="", modeled_directory=directory)
         launch_results.append(result)
     (args.output / "pjfs-initial.json").write_text(json.dumps(launch_results, indent=2) + "\n")
     print(json.dumps(results, indent=2))

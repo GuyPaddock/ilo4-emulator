@@ -10,6 +10,22 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
 from child_association import ChildAssociation
 
 
+def initialize_indexed_space(cpu: Uc, space: int, free_handles: tuple[int, ...],
+                             uses_indices: bool = True) -> tuple[int, ...]:
+    """Create a bounded local table with the specified free list for the IPC experiment."""
+    table = space + 0x400
+    limit = max(free_handles)
+    assert 0 < min(free_handles) and table + 64 * limit <= space + 0x8000
+    cpu.mem_map(space, 0x8000, 3)
+    records = tuple(table + (handle - 1) * 64 for handle in free_handles)
+    cpu.mem_write(space + 8, struct.pack("<I", int(uses_indices)))
+    cpu.mem_write(space + 0x34, struct.pack("<4I", records[0], limit, table, limit))
+    for index, record in enumerate(records):
+        cpu.mem_write(record, struct.pack("<I", free_handles[index] << 6))
+        cpu.mem_write(record + 16, struct.pack("<II", records[(index + 1) % len(records)], records[index - 1]))
+    return records
+
+
 def transfer_endpoint(cpu: Uc, handler: int, sender: int, source: int, receiver: int, destination: int) -> None:
     """Execute one native object descriptor handler with modeled matched requests."""
     saved = cpu.context_save()
