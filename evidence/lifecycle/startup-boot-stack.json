@@ -1,0 +1,624 @@
+{
+  "regions": [
+    {
+      "index": 0,
+      "base": 4096,
+      "length": 61440,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 1,
+      "base": 65536,
+      "length": 708608,
+      "segment": 129,
+      "mapped": true,
+      "file_bytes": 708424,
+      "permissions": 5
+    },
+    {
+      "index": 2,
+      "base": 774144,
+      "length": 8192,
+      "segment": 141,
+      "mapped": true,
+      "file_bytes": 0,
+      "permissions": 3
+    },
+    {
+      "index": 3,
+      "base": 782336,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 4,
+      "base": 786432,
+      "length": 593920,
+      "segment": 130,
+      "mapped": true,
+      "file_bytes": 11916,
+      "permissions": 3
+    },
+    {
+      "index": 5,
+      "base": 1384448,
+      "length": 20480,
+      "segment": 138,
+      "mapped": true,
+      "file_bytes": 0,
+      "permissions": 3
+    },
+    {
+      "index": 6,
+      "base": 1404928,
+      "length": 196608,
+      "segment": 139,
+      "mapped": true,
+      "file_bytes": 0,
+      "permissions": 3
+    },
+    {
+      "index": 7,
+      "base": 1601536,
+      "length": 32768,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 8,
+      "base": 1634304,
+      "length": 196608,
+      "segment": 140,
+      "mapped": true,
+      "file_bytes": 0,
+      "permissions": 3
+    },
+    {
+      "index": 9,
+      "base": 1830912,
+      "length": 16384,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 10,
+      "base": 1847296,
+      "length": 4444160,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 11,
+      "base": 6291456,
+      "length": 16777216,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 12,
+      "base": 23068672,
+      "length": 1572864,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 13,
+      "base": 24641536,
+      "length": 20480,
+      "segment": 51,
+      "mapped": true,
+      "file_bytes": 18412,
+      "permissions": 5
+    },
+    {
+      "index": 14,
+      "base": 24662016,
+      "length": 12288,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 15,
+      "base": 24674304,
+      "length": 4096,
+      "segment": 131,
+      "mapped": true,
+      "file_bytes": 20,
+      "permissions": 3
+    },
+    {
+      "index": 16,
+      "base": 24678400,
+      "length": 94208,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 17,
+      "base": 24772608,
+      "length": 212992,
+      "segment": 53,
+      "mapped": true,
+      "file_bytes": 211844,
+      "permissions": 5
+    },
+    {
+      "index": 18,
+      "base": 24985600,
+      "length": 4096,
+      "segment": 132,
+      "mapped": true,
+      "file_bytes": 2044,
+      "permissions": 3
+    },
+    {
+      "index": 19,
+      "base": 24989696,
+      "length": 12288,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 20,
+      "base": 25001984,
+      "length": 8192,
+      "segment": 133,
+      "mapped": true,
+      "file_bytes": 0,
+      "permissions": 3
+    },
+    {
+      "index": 21,
+      "base": 25010176,
+      "length": 679936,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 22,
+      "base": 25690112,
+      "length": 28672,
+      "segment": 59,
+      "mapped": true,
+      "file_bytes": 27672,
+      "permissions": 5
+    },
+    {
+      "index": 23,
+      "base": 25718784,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 24,
+      "base": 25722880,
+      "length": 4096,
+      "segment": 136,
+      "mapped": true,
+      "file_bytes": 100,
+      "permissions": 3
+    },
+    {
+      "index": 25,
+      "base": 25726976,
+      "length": 12288,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 26,
+      "base": 25739264,
+      "length": 4096,
+      "segment": 137,
+      "mapped": true,
+      "file_bytes": 0,
+      "permissions": 3
+    },
+    {
+      "index": 27,
+      "base": 25743360,
+      "length": 3616768,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 28,
+      "base": 29360128,
+      "length": 249856,
+      "segment": 56,
+      "mapped": true,
+      "file_bytes": 249140,
+      "permissions": 5
+    },
+    {
+      "index": 29,
+      "base": 29609984,
+      "length": 12288,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 30,
+      "base": 29622272,
+      "length": 12288,
+      "segment": 134,
+      "mapped": true,
+      "file_bytes": 9068,
+      "permissions": 3
+    },
+    {
+      "index": 31,
+      "base": 29634560,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 32,
+      "base": 29638656,
+      "length": 40960,
+      "segment": 135,
+      "mapped": true,
+      "file_bytes": 0,
+      "permissions": 3
+    },
+    {
+      "index": 33,
+      "base": 29679616,
+      "length": 2826240,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 34,
+      "base": 32505856,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 35,
+      "base": 32509952,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 36,
+      "base": 32514048,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 37,
+      "base": 32518144,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 38,
+      "base": 32522240,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 39,
+      "base": 32526336,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 40,
+      "base": 32530432,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 41,
+      "base": 32534528,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 42,
+      "base": 32538624,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 43,
+      "base": 32542720,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 44,
+      "base": 32546816,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 45,
+      "base": 32550912,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 46,
+      "base": 32555008,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 47,
+      "base": 32559104,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 48,
+      "base": 32563200,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 49,
+      "base": 32567296,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 50,
+      "base": 32571392,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 51,
+      "base": 32575488,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 52,
+      "base": 32579584,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 53,
+      "base": 32583680,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 54,
+      "base": 32587776,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 55,
+      "base": 32591872,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 56,
+      "base": 32595968,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 57,
+      "base": 32600064,
+      "length": 16384,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 58,
+      "base": 32616448,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 59,
+      "base": 32620544,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 60,
+      "base": 32624640,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 61,
+      "base": 32628736,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 62,
+      "base": 32632832,
+      "length": 4096,
+      "segment": 4294967295,
+      "mapped": false
+    },
+    {
+      "index": 63,
+      "base": 32636928,
+      "length": 917504,
+      "segment": 4294967295,
+      "mapped": false
+    }
+  ],
+  "boundary": {
+    "initial_stack": {
+      "section": ".health.Initial.stack",
+      "lower": 1384448,
+      "upper": 1404928,
+      "launch_sp": 1404928
+    },
+    "interrupt": 2,
+    "r0": 276,
+    "r1": 179,
+    "lr": 24644780,
+    "creation_sizes": [
+      18,
+      0
+    ],
+    "scheduling_transfer": {
+      "source": 4,
+      "first": 255,
+      "second": 1
+    },
+    "transfer_result": {
+      "child": [
+        255,
+        1
+      ],
+      "parent": [
+        255,
+        0
+      ]
+    },
+    "child_backing_request": {
+      "r3": 729392,
+      "r5": 18,
+      "r6": 0,
+      "bytes_hex": "4173706163654572726f7248616e646c6572"
+    },
+    "name_result": {
+      "status": 0,
+      "storage": "4173706163654572726f7248616e646c657200"
+    },
+    "priority_request": [
+      190,
+      1,
+      0
+    ],
+    "applied_priority_request": [
+      190,
+      1,
+      0
+    ],
+    "priority_status": 0,
+    "child_timer": {
+      "task": 276,
+      "index": 0,
+      "words": [
+        0,
+        23000
+      ],
+      "ticks": 1
+    },
+    "child_bounds": {
+      "lower": 1405060,
+      "upper": 1405572,
+      "stored": [
+        1405060,
+        1405572
+      ]
+    },
+    "operation_179": {
+      "argument": 1404084,
+      "words": [
+        257,
+        40,
+        0,
+        0
+      ]
+    },
+    "first_packet": {
+      "task": 276,
+      "address": 1404212,
+      "result": [
+        384,
+        40,
+        0,
+        1
+      ],
+      "request_word_1c": 2147483648
+    },
+    "prepared_context": {
+      "task": 276,
+      "frame": 1404084,
+      "entry": 732900,
+      "initial_sp": 1405568
+    },
+    "allocated_semaphores": {
+      "272": null,
+      "273": null,
+      "274": null,
+      "275": null
+    },
+    "constructor_events": [
+      {
+        "name": "AspaceErrorHandler",
+        "requested_priority": 190,
+        "requested_entry": 732900,
+        "requested_stack": 512,
+        "caller": 733336
+      },
+      {
+        "created": 276,
+        "companion": 277,
+        "parent": 4
+      }
+    ],
+    "processor_query": {
+      "task": 4,
+      "modeled_midr": 1093648625,
+      "result": 6155
+    },
+    "exploratory_assumptions": [
+      "cross-partition region query returns synthetic error 1",
+      "clock object 3: successful query with synthetic class zero",
+      "clock object 6: successful query with synthetic class zero",
+      "initial task has no executable-file backing",
+      "initial task timer uses fixture words (0, 23000)",
+      "task bound fields span the complete boot-declared initial stack",
+      "initial scheduling fields use fixture values 255 and 1",
+      "first transfer uses two unqueued task records and zero child scheduling fields",
+      "caller-to-task copy completes in full",
+      "operation 179 uses a free request record and direct caller buffer"
+    ]
+  },
+  "stop": "kernel interface",
+  "pc": 24644108,
+  "mode": "startup-boot-stack",
+  "instructions": 57796,
+  "sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+  "unicorn": "2.1.4"
+}

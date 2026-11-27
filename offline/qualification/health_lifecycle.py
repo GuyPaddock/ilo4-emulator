@@ -77,13 +77,38 @@ def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
     return index, record[1]
 
 
+def initial_stack(image: bytes, offset: int, translate: int, task_index: int) -> tuple[int, int, str]:
+    """Resolve a boot task's stack-region reference to its ELF NOBITS section and local bounds."""
+    partition_count, partitions, task_count, tasks = struct.unpack_from("<4I", image, offset)
+    assert task_index < task_count
+    owner, _, slot = struct.unpack_from("<3I", image, translate + tasks + task_index * 64)
+    assert owner < partition_count
+    _, region_count, regions = struct.unpack_from("<3I", image, translate + partitions + owner * 64)
+    assert slot < region_count
+    kind, _, base, length, segment = struct.unpack_from("<5I", image, translate + regions + slot * 32)
+    ph, sh = struct.unpack_from("<II", image, 28)
+    ph_size, ph_count, sh_size, sh_count, names_index = struct.unpack_from("<5H", image, 42)
+    assert kind == 1 and segment < ph_count
+    ptype, _, address, _, file_size, capacity, rights = struct.unpack_from("<7I", image, ph + ph_size * segment)
+    assert ptype == 1 and rights & 2 and file_size == 0 and capacity == length
+    names = struct.unpack_from("<I", image, sh + names_index * sh_size + 16)[0]
+    matches = []
+    for i in range(sh_count):
+        name, section_type, _, start, _, size = struct.unpack_from("<6I", image, sh + i * sh_size)
+        if section_type == 8 and start == address and size == capacity:
+            start_name = names + name
+            matches.append(image[start_name:image.index(b"\0", start_name)].decode())
+    assert len(matches) == 1 and matches[0].endswith(".stack")
+    return base, base + length, matches[0]
+
+
 def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
             explore: bool = False, reject_region: bool = False, probe_clocks: bool = False,
             accept_region: bool = False, missing_file: bool = False,
             parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False,
             write_child_name: bool = False, omit_name_storage: bool = False,
             apply_child_priority: bool = False, set_child_timer: bool = False, complete_first_packet: bool = False,
-            clock_classes: tuple[int, int] = (0, 0)) -> dict:
+            clock_classes: tuple[int, int] = (0, 0), boot_stack_reserve: int | None = None) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -106,9 +131,18 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
         if size:
             cpu.mem_write(base, image[source:source + size])
         item.update(mapped=True, file_bytes=size, permissions=perms)
-    cpu.mem_map(0x4000000, 8192, 3)
-    cpu.reg_write(UC_ARM_REG_SP, 0x4002000)
     task_index, entry = initial_task(image, offset, translate)
+    if boot_stack_reserve is None:
+        stack_base, stack_top = 0x4000000, 0x4002000
+        cpu.mem_map(stack_base, stack_top - stack_base, 3)
+        launch_sp = stack_top
+    else:
+        stack_base, stack_top, section = initial_stack(image, offset, translate, task_index)
+        assert section == ".health.Initial.stack"
+        if boot_stack_reserve < 0 or boot_stack_reserve >= stack_top - stack_base or boot_stack_reserve % 8:
+            raise ValueError("initial stack reservation must fit and preserve eight-byte alignment")
+        launch_sp = stack_top - boot_stack_reserve
+    cpu.reg_write(UC_ARM_REG_SP, launch_sp)
     descriptor = translate + partitions + 8 * 64
     objects = struct.unpack_from("<I", image, descriptor + 20)[0]
     assert struct.unpack_from("<3I", image, translate + objects + 3 * 32) == (4, task_index, 0)
@@ -118,6 +152,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     trace.attach(cpu)
     trace.record("task", 8, task_index, entry)
     boundary = {}
+    if boot_stack_reserve is not None:
+        boundary["initial_stack"] = dict(section=section, lower=stack_base, upper=stack_top, launch_sp=launch_sp)
     assumptions = []
     processor_result = {}
     constructor_events = []
@@ -216,9 +252,10 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R0, 0)
             assumptions.append("initial task timer uses fixture words (0, 23000)")
         elif missing_file and namespace and (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 104):
-            assumptions.append("task bound fields describe the synthetic initial stack")
-            machine.reg_write(UC_ARM_REG_R3, 0x4000000)
-            machine.reg_write(UC_ARM_REG_R5, 0x4002000)
+            assumptions.append("task bound fields describe the synthetic initial stack" if boot_stack_reserve is None
+                               else "task bound fields span the complete boot-declared initial stack")
+            machine.reg_write(UC_ARM_REG_R3, stack_base)
+            machine.reg_write(UC_ARM_REG_R5, stack_top)
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif parent_scheduling and namespace and (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 34):
             parent = namespace.tasks[namespace.current]
@@ -546,7 +583,7 @@ def workers(image: bytes, trace: Trace, fault: bool, *,
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "startup-transfer", "startup-name", "startup-name-absent", "startup-priority-127", "startup-priority-255", "startup-timer", "startup-first-packet", "constructor", "sync-child", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "startup-transfer", "startup-name", "startup-name-absent", "startup-priority-127", "startup-priority-255", "startup-timer", "startup-first-packet", "startup-boot-stack", "constructor", "sync-child", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
@@ -564,7 +601,7 @@ def main() -> None:
         elif args.mode in ("constructor", "sync-child"):
             result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:
-            set_timer = args.mode in ("startup-timer", "startup-first-packet")
+            set_timer = args.mode in ("startup-timer", "startup-first-packet", "startup-boot-stack")
             apply_priority = set_timer or args.mode in ("startup-priority-127", "startup-priority-255")
             write_name = apply_priority or args.mode in ("startup-name", "startup-name-absent")
             child_creation = write_name or args.mode in ("startup-child", "startup-transfer")
@@ -576,7 +613,8 @@ def main() -> None:
                              probe_clocks=clocks, missing_file=absent_file, transfer_first_child=write_name or args.mode == "startup-transfer",
                              write_child_name=write_name, omit_name_storage=args.mode == "startup-name-absent",
                              apply_child_priority=apply_priority, set_child_timer=set_timer,
-                             complete_first_packet=args.mode == "startup-first-packet",
+                             complete_first_packet=args.mode in ("startup-first-packet", "startup-boot-stack"),
+                             boot_stack_reserve=0 if args.mode == "startup-boot-stack" else None,
                              parent_scheduling=((255 if set_timer or args.mode == "startup-priority-255" else 127), 1) if child_creation else None, accept_region=args.mode == "startup-region-accepted")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")

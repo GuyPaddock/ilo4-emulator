@@ -1,0 +1,38 @@
+{
+  "task_stacks": 49,
+  "section": ".health.Initial.stack",
+  "lower": 1384448,
+  "upper": 1404928,
+  "runs": [
+    {
+      "reserved": 0,
+      "minimum_sp": 1404064,
+      "maximum_sp": 1404928,
+      "frame": 1404084,
+      "child_sp": 1405568,
+      "child_entry": 732900,
+      "instructions": 57796,
+      "pc_digest": "a46d2c40702db2f5268bee348788d7db2233a2501df02e8e1290ec716c66482f"
+    },
+    {
+      "reserved": 8,
+      "minimum_sp": 1404056,
+      "maximum_sp": 1404920,
+      "frame": 1404076,
+      "child_sp": 1405568,
+      "child_entry": 732900,
+      "instructions": 57796,
+      "pc_digest": "a46d2c40702db2f5268bee348788d7db2233a2501df02e8e1290ec716c66482f"
+    },
+    {
+      "reserved": 64,
+      "minimum_sp": 1404000,
+      "maximum_sp": 1404864,
+      "frame": 1404020,
+      "child_sp": 1405568,
+      "child_entry": 732900,
+      "instructions": 57796,
+      "pc_digest": "a46d2c40702db2f5268bee348788d7db2233a2501df02e8e1290ec716c66482f"
+    }
+  ]
+}
