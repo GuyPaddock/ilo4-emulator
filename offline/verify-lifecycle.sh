@@ -15,7 +15,8 @@ sha256sum --quiet --check evidence/lifecycle/inputs.sha256
 diff -u evidence/lifecycle/initial-stack.json "$scratch/initial-stack.json"
 if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/verify_processor_query.py "$firmware"
-    "$python_bin" -B offline/qualification/check_root_boot.py "$firmware"
+    "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --trace "$scratch/root-boot.ndjson"
+    cmp evidence/lifecycle/root-boot.ndjson "$scratch/root-boot.ndjson"
     "$python_bin" -B offline/qualification/check_pjfs_loader.py "$elf" "$firmware"
     "$python_bin" -B offline/qualification/check_pjfs_pair.py "$elf" "$firmware" "$scratch/provider" > "$scratch/provider.json"
     diff -u evidence/lifecycle/pjfs-provider.json "$scratch/provider.json"
