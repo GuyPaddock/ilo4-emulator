@@ -1,0 +1,7 @@
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "heap growth", "lower": 541026992, "upper": 543910576, "proposed_end": 541031088, "bytes": 4096}
+{"phase": "return", "pc": 536910732, "r0": 0}
+{"phase": "stream initialization", "stream3": 537896924, "stream4": 537896940}
+{"phase": "root error", "status": 140, "task": 572264448}
+{"phase": "ResourceManager entry", "task": 671039488, "priority": 254, "sp": 541028528, "pc": 536910000}
+{"phase": "Idle entry", "task": 572268544, "manager_state": 21, "manager_resume": 537471816}

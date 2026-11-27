@@ -1,0 +1,4 @@
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "heap growth", "lower": 541026992, "upper": 543910576, "proposed_end": 541031088, "bytes": 4096}
+{"phase": "return", "pc": 536910732, "r0": 0}
+{"phase": "boot progress character", "character": 46, "stream": 0, "pc": 537434524}

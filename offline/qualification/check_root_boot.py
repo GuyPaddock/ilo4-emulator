@@ -80,7 +80,74 @@ def prepare_elf_source(cpu: Uc, image: bytes, base: int) -> int:
     return context
 
 
-def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, initialize_heap: bool) -> None:
+def initialize_boot_streams(cpu: Uc, events: list[dict[str, int | str]]) -> None:
+    """Run the stream initializer with linked BSS storage and preserve the caller frame."""
+    saved = cpu.context_save()
+    cpu.mem_map(0x200fa000, 4096, 3)
+    cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+    cpu.emu_start(0x20098dd4, 0x11000, count=500000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+    streams = tuple(int.from_bytes(cpu.mem_read(slot, 4), "little") for slot in (0x20113ddc, 0x200ee08c))
+    assert streams == (0x200fa7dc, 0x200fa7ec)
+    events.append(dict(phase="stream initialization", stream3=streams[0], stream4=streams[1]))
+    cpu.context_restore(saved)
+
+
+def check_manager_dispatch(cpu: Uc, initial: int, idle: int, initialize_streams: bool,
+                           events: list[dict[str, int | str]]) -> None:
+    """Follow root after successful creation; compare the two boot output prerequisites."""
+    def word(address: int) -> int:
+        return int.from_bytes(cpu.mem_read(address, 4), "little")
+
+    if not initialize_streams:
+        cpu.emu_start(0x20009b8c, 0x2008999c, count=100000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2008999c
+        assert word(0x203b5b4c) == initial and word(0x200ee08c) == 0
+        assert cpu.reg_read(UC_ARM_REG_R5) == 46 and cpu.reg_read(UC_ARM_REG_R6) == 0
+        events.append(dict(phase="boot progress character", character=46, stream=0, pc=0x2008999c))
+        return
+
+    initialize_boot_streams(cpu, events)
+    cpu.emu_start(0x20009b8c, 0x20095810, count=1000000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x20095810 and cpu.reg_read(UC_ARM_REG_R0) == 140
+    assert word(0x203b5b4c) == initial
+    events.append(dict(phase="root error", status=cpu.reg_read(UC_ARM_REG_R0), task=initial))
+    cpu.emu_start(0x20095810, 0x200098b0, count=1000000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200098b0
+    manager = word(0x203b5b4c)
+    assert manager not in (initial, idle) and word(manager + 0x90) == 254
+    assert word(initial + 0x158) == 4 and word(initial + 28) == 0x20092c28
+    events.append(dict(phase="ResourceManager entry", task=manager, priority=word(manager + 0x90),
+                       sp=cpu.reg_read(UC_ARM_REG_SP), pc=cpu.reg_read(UC_ARM_REG_PC)))
+    cpu.emu_start(0x200098b0, 0x200b72fc, count=1000000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc and word(0x203b5b4c) == idle
+    assert word(manager + 0x158) == 21 and word(manager + 28) == 0x20092b48
+    events.append(dict(phase="Idle entry", task=idle, manager_state=word(manager + 0x158),
+                       manager_resume=word(manager + 28)))
+
+
+def check_root_timer_wait(cpu: Uc, initial: int, manager: int, idle: int,
+                          events: list[dict[str, int | str]]) -> None:
+    """Resume root through the first timed wait and verify both saved task frames."""
+    for page in (0x20111000, 0x2012f000, 0x200f1000, 0x203b1000, 0x20125000):
+        cpu.mem_map(page, 4096, 3)
+    cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x200833c4, count=4000000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200833c4
+    assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
+    duration = struct.unpack("<II", cpu.mem_read(cpu.reg_read(UC_ARM_REG_R0), 8))
+    assert duration == (0, 0x20000000)
+    events.append(dict(phase="root wait requested", pc=0x200833c4, high=duration[0], low=duration[1]))
+    cpu.emu_start(0x200833c4, 0x200b72fc, count=1000000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+    assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", idle)
+    for task, name, resume in ((initial, "Initial", 0x20090af8), (manager, "ResourceManager", 0x20092b48)):
+        assert cpu.mem_read(task + 0x158, 4) == struct.pack("<I", 21)
+        assert cpu.mem_read(task + 28, 4) == struct.pack("<I", resume)
+        events.append(dict(phase="waiting at Idle dispatch", task=name, state=21, resume=resume))
+    events.append(dict(phase="Idle entry", task=idle, pc=cpu.reg_read(UC_ARM_REG_PC)))
+
+
+def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, stage: str) -> None:
     """Follow the dispatched Initial task through its first suspension on this fixture."""
     for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, 0x2000),
                        (0x20121000, 4096), (0x20124000, 4096), (0x20126000, 4096), (0x203b2000, 4096)):
@@ -104,21 +171,49 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, ini
             heap_requests.append((lower, upper, machine.reg_read(UC_ARM_REG_R1), machine.reg_read(UC_ARM_REG_R6)))
 
     cpu.hook_add(UC_HOOK_CODE, observe_heap, begin=0x20098c4c, end=0x20098c4c)
-    for address, phase in ((0x20009b88, "create"), (0x20009b8c, "return")):
-        cpu.hook_add(UC_HOOK_CODE, observe, user_data=phase, begin=address, end=address)
-    if initialize_heap:
+    cpu.hook_add(UC_HOOK_CODE, observe, user_data="create", begin=0x20009b88, end=0x20009b88)
+    return_hook = cpu.hook_add(UC_HOOK_CODE, observe, user_data="return", begin=0x20009b8c, end=0x20009b8c)
+    if stage != "root-handoff":
         saved = cpu.context_save()
         cpu.mem_map(0x203f6000, 0x206b6000 - 0x203f6000, 3)
         cpu.emu_start(0x200b5274, 0x200b528c, count=6)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b528c
         assert struct.unpack("<II", cpu.mem_read(0x200c2e10, 8)) == (0x203f6ab0, 0x206b6ab0)
         cpu.context_restore(saved)
+        if stage in ("manager-resume", "root-timer-wait"):
+            cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x200b3478, count=40000000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b3478
+            initialize_boot_streams(cpu, events)
         cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x20009b8c, count=40000000)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009b8c and cpu.reg_read(UC_ARM_REG_R0) == 0
+        if stage in ("manager-resume", "root-timer-wait"):
+            assert not heap_requests and events[-1]["name"] == "ResourceManager"
+            cpu.hook_del(return_hook)
+            events.append(dict(phase="return", pc=0x20009b8c, r0=0))
+            cpu.emu_start(0x20009b8c, 0x200098b0, count=1000000)
+            manager = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200098b0 and manager not in (initial, idle)
+            assert cpu.mem_read(manager + 0x90, 4) == struct.pack("<I", 254)
+            saved_sp, saved_pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
+            assert cpu.mem_read(initial + 0x158, 4) == struct.pack("<I", 21)
+            assert (saved_sp, saved_pc) == (0x206ba91c, 0x20090ba0)
+            events.append(dict(phase="ResourceManager entry", task=manager, root_state=21, root_resume=saved_pc))
+            cpu.emu_start(0x200098b0, saved_pc, count=1000000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == saved_pc and cpu.reg_read(UC_ARM_REG_SP) == saved_sp
+            assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
+            events.append(dict(phase="root resumed", task=initial, pc=saved_pc, sp=saved_sp))
+            if stage == "root-timer-wait":
+                check_root_timer_wait(cpu, initial, manager, idle, events)
+            if trace is not None:
+                trace.write_text("".join(json.dumps(event) + "\n" for event in events))
+            return
         assert heap_requests == [(0x203f6ab0, 0x206b6ab0, 0x203f7ab0, 4096)]
         assert len(events) == 1 and events[0]["name"] == "ResourceManager"
         events.append(dict(phase="heap growth", lower=0x203f6ab0, upper=0x206b6ab0, proposed_end=0x203f7ab0, bytes=4096))
+        cpu.hook_del(return_hook)
         events.append(dict(phase="return", pc=cpu.reg_read(UC_ARM_REG_PC), r0=cpu.reg_read(UC_ARM_REG_R0)))
+        if stage in ("manager-console", "manager-dispatch"):
+            check_manager_dispatch(cpu, initial, idle, stage == "manager-dispatch", events)
         if trace is not None:
             trace.write_text("".join(json.dumps(event) + "\n" for event in events))
         return
@@ -269,7 +364,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     # The baseline selects Initial directly. The scheduler variant enters through the boot dispatcher.
     initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
-    if startup_stage in ("schedule-root", "root-handoff", "root-heap"):
+    if startup_stage in ("schedule-root", "root-handoff", "root-heap", "manager-console", "manager-dispatch", "manager-resume", "root-timer-wait"):
         # Reserve a scheduler stack distinct from the fixture's later supervisor stacks.
         cpu.mem_map(0x1800000, 0x4000, 3)
         cpu.reg_write(UC_ARM_REG_SP, 0x1804000)
@@ -279,9 +374,9 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_SP) == sp
         assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
         assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", 0x1803fa4, 0x2009f428)
-        if startup_stage in ("root-handoff", "root-heap"):
+        if startup_stage in ("root-handoff", "root-heap", "manager-console", "manager-dispatch", "manager-resume", "root-timer-wait"):
             idle = int.from_bytes(cpu.mem_read(record(128 + clocks) + 16, 4), "little")
-            check_root_handoff(cpu, initial, idle, trace, startup_stage == "root-heap")
+            check_root_handoff(cpu, initial, idle, trace, startup_stage)
             return
     else:
         cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
@@ -395,7 +490,7 @@ if __name__ == "__main__":
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
     parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
-    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root", "root-handoff", "root-heap"),
+    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root", "root-handoff", "root-heap", "manager-console", "manager-dispatch", "manager-resume", "root-timer-wait"),
                         help="last startup integration stage to execute")
     args = parser.parse_args()
     if args.startup_stage and not args.publish_request:
@@ -417,6 +512,9 @@ if __name__ == "__main__":
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
     check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage)
+    if args.startup_stage in ("manager-console", "manager-dispatch", "manager-resume", "root-timer-wait"):
+        print(f"Matched {args.startup_stage} after native ResourceManager creation")
+        raise SystemExit(0)
     if args.startup_stage == "root-heap":
         print("Matched ResourceManager creation using stock heap initialization")
         raise SystemExit(0)

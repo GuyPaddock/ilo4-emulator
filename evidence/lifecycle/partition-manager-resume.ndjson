@@ -1,0 +1,5 @@
+{"phase": "stream initialization", "stream3": 537896924, "stream4": 537896940}
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "return", "pc": 536910732, "r0": 0}
+{"phase": "ResourceManager entry", "task": 671039488, "root_state": 21, "root_resume": 537463712}
+{"phase": "root resumed", "task": 572264448, "pc": 537463712, "sp": 543926556}
