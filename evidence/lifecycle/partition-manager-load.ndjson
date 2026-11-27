@@ -1,4 +1,4 @@
-{"event": "ResourceManager waiting on root endpoint", "task": 671039488, "peer": 572257280, "request": 572257152, "descriptor": 541029232}
+{"event": "ResourceManager waiting on root endpoint", "task": 671039488, "peer": 572257280, "request": 572257152, "descriptor": 541029232, "loader_task": 671043584, "loader_wait_pc": 536927400, "loader_wait_selector": 1, "loader_first_output": 541033752, "loader_second_output": 541033760, "loader_resume": 537471816, "loader_state": 21, "loader_timing_high": 0, "loader_timing_low": 0}
 {"event": "partition return", "partition": 1, "status": 0, "owner": 671059072, "root_pages": 23140, "namespace": 671059968, "pages": 54}
 {"event": "partition return", "partition": 2, "status": 0, "owner": 671059136, "root_pages": 23014, "namespace": 575258624, "pages": 19}
 {"event": "partition return", "partition": 3, "status": 0, "owner": 575027392, "root_pages": 22923, "namespace": 575774720, "pages": 17}

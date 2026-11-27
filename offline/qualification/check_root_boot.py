@@ -416,11 +416,28 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
             receives.append((owner, machine.reg_read(UC_ARM_REG_R0), machine.reg_read(UC_ARM_REG_R1),
                              machine.reg_read(UC_ARM_REG_R2)))
 
+        loader_waits: list[tuple[int, int, int, int]] = []
+
+        def record_loader_wait(machine: Uc, address: int, size: int, data: object) -> None:
+            """Capture the loader's own wait before control passes to Idle."""
+            task = int.from_bytes(machine.mem_read(0x203b5b4c, 4), "little")
+            loader_waits.append((task, machine.reg_read(UC_ARM_REG_R0), machine.reg_read(UC_ARM_REG_R1),
+                                 machine.reg_read(UC_ARM_REG_R2)))
+
         hook = cpu.hook_add(UC_HOOK_CODE, record_receive, begin=0x200099d8, end=0x200099d8)
+        loader_hook = cpu.hook_add(UC_HOOK_CODE, record_loader_wait, begin=0x2000dca8, end=0x2000dca8)
         try:
             check_root_handoff(cpu, initial, idle, None, "root-timer-wait", None)
         finally:
             cpu.hook_del(hook)
+            cpu.hook_del(loader_hook)
+        (loader, wait_selector, first_output, second_output), = loader_waits
+        name, length = struct.unpack("<II", cpu.mem_read(loader + 0xc4, 8))
+        assert bytes(cpu.mem_read(name, length)) == b"LoaderTask"
+        assert cpu.mem_read(loader + 0xdc, 8) == bytes(8)
+        assert cpu.mem_read(loader + 28, 4) == struct.pack("<I", 0x20092b48)
+        assert cpu.mem_read(loader + 0x158, 4) == struct.pack("<I", 21)
+        assert wait_selector == 1 and loader not in (idle, initial)
         manager, request, peer, descriptor = receives[-1]
         assert cpu.mem_read(manager + 28, 4) == struct.pack("<I", 0x20092b48)
         assert cpu.mem_read(manager + 0x158, 4) == struct.pack("<I", 21)
@@ -428,7 +445,10 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.mem_read(peer + 12, 4) == struct.pack("<I", request)
         assert cpu.mem_read(request + 36, 4) == struct.pack("<I", descriptor)
         receive_event = dict(event="ResourceManager waiting on root endpoint", task=manager, peer=peer,
-                             request=request, descriptor=descriptor)
+                             request=request, descriptor=descriptor, loader_task=loader, loader_wait_pc=0x2000dca8,
+                             loader_wait_selector=wait_selector, loader_first_output=first_output,
+                             loader_second_output=second_output, loader_resume=0x20092b48,
+                             loader_state=21, loader_timing_high=0, loader_timing_low=0)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
         # Enter the same offline loader fixture with its scratch stack; retain the boot task and heap.
         cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
