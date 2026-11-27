@@ -21,10 +21,10 @@ if [[ -n $firmware ]]; then
     cmp evidence/lifecycle/root-prepared.ndjson "$scratch/root-prepared.ndjson"
     "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --prepare-regions --elf-source --trace "$scratch/root-elf-source.ndjson"
     cmp evidence/lifecycle/root-elf-source.ndjson "$scratch/root-elf-source.ndjson"
-    for variant in static 64 128 translation tasks boot-clocks dispatch-request bind-companions activate-initial schedule-root root-handoff root-heap manager-console manager-dispatch manager-resume root-timer-wait timer-stepped timer-delayed timer-repeated board-zero board-pattern board-outer board-kernel board-resource fan-sleep fan-epoch fan-create; do
+    for variant in static 64 128 translation tasks boot-clocks dispatch-request bind-companions activate-initial schedule-root root-handoff root-heap manager-console manager-dispatch manager-resume root-timer-wait timer-stepped timer-delayed timer-repeated board-zero board-pattern board-outer board-kernel board-resource fan-sleep fan-epoch fan-create fan-platform; do
         args=(--prepare-regions --iterate)
         case $variant in
-            dispatch-request|bind-companions|activate-initial|schedule-root|root-handoff|root-heap|manager-console|manager-dispatch|manager-resume|root-timer-wait|timer-stepped|timer-delayed|timer-repeated|board-zero|board-pattern|board-outer|board-kernel|board-resource|fan-sleep|fan-epoch|fan-create)
+            dispatch-request|bind-companions|activate-initial|schedule-root|root-handoff|root-heap|manager-console|manager-dispatch|manager-resume|root-timer-wait|timer-stepped|timer-delayed|timer-repeated|board-zero|board-pattern|board-outer|board-kernel|board-resource|fan-sleep|fan-epoch|fan-create|fan-platform)
                 args+=(--elf-source --board-mib 128 --translation-tables --copy-stacks --boot-clocks --publish-request)
                 if [[ $variant != dispatch-request ]]; then
                     args+=(--startup-stage "$variant")

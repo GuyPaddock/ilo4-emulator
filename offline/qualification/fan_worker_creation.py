@@ -8,7 +8,7 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
                                UC_ARM_REG_SP)
 
 from fan_sleep import return_task_service, word
-from initial_task_services import publish_current_request
+from initial_task_services import page_descriptor, publish_current_request
 
 
 def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) -> list[dict[str, int | str]]:
@@ -121,3 +121,29 @@ def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) 
     events.append(dict(event="unresolved platform-table read", pc=accesses[0][0], address=accesses[0][1],
                        size=accesses[0][2], pointer_slot=0xd63f4, base=0, lock_owner=child))
     return events
+
+
+def check_platform_region(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) -> list[dict[str, int | str]]:
+    """Trace the native producer of the platform-table pointer to its first clock read."""
+    slot = 0xd63f4
+    assert word(guest, slot) == 0
+    guest.emu_start(0x64480, 0, count=20000)
+    assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (11, 7)
+    status, base = return_task_service(cpu, guest, buffers, 7, 0x9b838)
+    assert status == 0 and guest.reg_read(UC_ARM_REG_PC) == 0x9b838
+    assert word(guest, slot) == base == 0x18f000
+    descriptor = page_descriptor(cpu, 0xa000000 + base)
+    assert descriptor & 3 == 2
+    count_address = base + 0x1f48
+    count_page = page_descriptor(cpu, 0xa000000 + count_address) & ~4095
+    count = int.from_bytes(guest.mem_read(count_address, 2), "little")
+    assert int.from_bytes(cpu.mem_read(count_page + (count_address & 4095), 2), "little") == count == 0
+    guest.emu_start(0x9b838, 0x9b848, count=8)
+    assert guest.reg_read(UC_ARM_REG_PC) == 0x9b848
+    counter = guest.reg_read(UC_ARM_REG_R2)
+    assert counter == 0x1f10098 and page_descriptor(cpu, 0xa000000 + counter) == 0
+    assert not any(start <= counter <= end for start, end, _ in guest.mem_regions())
+    return [dict(event="platform region published", handle=11, operation=7, status=status, slot=slot,
+                 base=base, physical=descriptor & ~4095, first_count_address=count_address, first_count=count),
+            dict(event="platform initialization needs clock mapping", pc=0x9b848, address=counter,
+                 page_descriptor=0)]
