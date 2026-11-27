@@ -17,7 +17,7 @@ if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/verify_processor_query.py "$firmware"
     "$python_bin" -B offline/qualification/check_pjfs_pair.py "$elf" "$firmware" "$scratch/provider" > "$scratch/provider.json"
     diff -u evidence/lifecycle/pjfs-provider.json "$scratch/provider.json"
-    for trace_name in {pjfs,broker}-{280,301}; do
+    for trace_name in {pjfs,broker,consumer}-{280,301}; do
         gzip -dc "evidence/lifecycle/$trace_name.ndjson.gz" > "$scratch/expected.ndjson"
         gzip -dc "$scratch/provider/$trace_name.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     done

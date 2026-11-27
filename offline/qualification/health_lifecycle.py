@@ -14,6 +14,7 @@ from unicorn import Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0,
                                 UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6)
 
+from filesystem_reply import FilesystemReply
 from child_association import ChildAssociation
 from curve_output import ZONE_RECORDS, captured_pieces
 from health_objects import HealthObjects, processor_class
@@ -137,7 +138,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             set_child_stack_register: Callable[[int], None] | None = None,
             child_association: ChildAssociation | None = None, explore_message: bool = False,
             model_space_owner: bool = False, region_attributes: int | None = None,
-            unbound_service: bool = False, set_clock_epoch: bool = False, broker_reply: Callable[[bytes], int | None] | None = None) -> dict:
+            unbound_service: bool = False, set_clock_epoch: bool = False, broker_reply: Callable[[bytes], int | None] | None = None,
+            filesystem_reply: FilesystemReply | None = None) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -347,6 +349,10 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 assert reply["status"] == 0
                 assert child_association.cpu.mem_read(child_association.space + 0x194 + index * 4, 4) == struct.pack("<I", value)
                 message.setdefault("space_fields", []).append([index, value])
+            elif (trace.task == "completed-parent" and filesystem_reply is not None and "filesystem_delivery" in message
+                  and service == (message["filesystem_delivery"]["handle"], 152)):
+                message["filesystem_request"] = filesystem_reply.trace_send(child_association, machine)
+                machine.emu_stop()
             elif trace.task == "completed-parent" and service == (5, 152):
                 address = machine.reg_read(UC_ARM_REG_R3)
                 kind, buffer, size, flags = struct.unpack("<4I", machine.mem_read(address, 16))
@@ -368,6 +374,15 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                     reply = child_association.complete_task_call(machine, child_association.submit_message, admitted=False)
                     assert reply["status"] == 5
                     message["unbound_service_status"] = reply["status"]
+                elif filesystem_reply is not None and "filesystem_delivery" not in message:
+                    handle = filesystem_reply.deliver(child_association, machine, nested, bytes(machine.mem_read(buffer, size)))
+                    assert handle == namespace.next_handle
+                    namespace.receive_reference(handle, filesystem_reply.descriptor[1])
+                    store(machine, reply_status, 0, 4)
+                    machine.reg_write(UC_ARM_REG_R0, 0)
+                    message["filesystem_delivery"] = dict(handle=handle, broker_handle=filesystem_reply.descriptor[1],
+                                                          peer=filesystem_reply.peer, endpoint=filesystem_reply.endpoint,
+                                                          nested=nested, transport_status_modeled=True)
                 elif broker_reply is not None:
                     # Model delivery of the request and reply between separate emulated machines.
                     status = broker_reply(bytes(machine.mem_read(buffer, size)))

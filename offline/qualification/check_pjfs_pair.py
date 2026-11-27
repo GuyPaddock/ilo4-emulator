@@ -14,6 +14,7 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_SP)
 
 from check_child_frame import run_frame
+from filesystem_reply import FilesystemReply, transfer_endpoint
 from health_lifecycle import Trace, map_partition
 from stock_tail import IMAGE_HASH
 from verify_processor_query import initialize_service_directory, load_kernel, make_service_machine
@@ -59,7 +60,8 @@ def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int) -> tuple[int, int]:
     return handles
 
 
-def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query: bytes, broker_stream: TextIO) -> dict:
+def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query: bytes, broker_stream: TextIO,
+           replies: list[FilesystemReply]) -> dict:
     """Follow the provider's missing-connection branch until its formatted reglink request."""
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     offset = 0x16596fc
@@ -118,13 +120,14 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
     assert packet[0][:2] == (1, command)
     assert packet[1] == (66, first_handle, 0, 0) and packet[2] == (128, 0, 0, 0)
     broker = check_registered_service(broker_cpu, bytes(cpu.mem_read(command, packet[0][2])), query, packet[1],
-                                      first_handle + 100, broker_stream)
+                                      first_handle + 100, broker_stream, replies)
     return dict(broker=broker, packet=packet, instructions=trace.count, handles=pairs[0], descriptor=words, service="PJFSClientConnection",
                 verb="reglink", entry=0x13114, stop=cpu.reg_read(UC_ARM_REG_PC))
 
 
 def check_registered_service(cpu: Uc, advertisement: bytes, query: bytes,
-                             offered: tuple[int, int, int, int], received_handle: int, stream: TextIO) -> dict[str, object]:
+                             offered: tuple[int, int, int, int], received_handle: int, stream: TextIO,
+                             replies: list[FilesystemReply]) -> dict[str, object]:
     """Register an endpoint and procure it twice using one persistent stock broker."""
     cpu.mem_map(0x20124000, 4096, 3)
     heap = 0x18000
@@ -156,22 +159,7 @@ def check_registered_service(cpu: Uc, advertisement: bytes, query: bytes,
     endpoint, = initialize_indexed_space(cpu, broker_space, (received_handle,))
     consumer_handles = (298, 299)
     references = initialize_indexed_space(cpu, consumer_space, consumer_handles)
-
-    def transfer(handler: int, sender: int, source: int, receiver: int, destination: int) -> None:
-        """Execute one native object descriptor handler with modeled matched requests."""
-        saved = cpu.context_save()
-        try:
-            cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
-            cpu.mem_write(0x11f00, struct.pack("<II", 0x10880, destination))
-            cpu.reg_write(UC_ARM_REG_R0, sender)
-            cpu.reg_write(UC_ARM_REG_R1, 0x10840)
-            cpu.reg_write(UC_ARM_REG_R2, source)
-            cpu.reg_write(UC_ARM_REG_R3, receiver)
-            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-            cpu.emu_start(handler, 0x11000, count=8192)
-            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 49
-        finally:
-            cpu.context_restore(saved)
+    cpu.mem_map(0x5a000, 4096, 3)
 
     def dispatch(command: bytes, *, has_endpoint: bool = False) -> int:
         """Model a received envelope and execute its broker dispatch and return."""
@@ -200,7 +188,7 @@ def check_registered_service(cpu: Uc, advertisement: bytes, query: bytes,
                 cpu.context_restore(saved)
             assert struct.unpack("<4I", cpu.mem_read(envelope + 16, 16)) == (2, 0, 0, 0)
             assert struct.unpack("<4I", cpu.mem_read(envelope + 32, 16)) == (4, 0x20124470, 1024, 0)
-            transfer(0x200a31ec, provider_space, source, broker_space, envelope + 16)
+            transfer_endpoint(cpu, 0x200a31ec, provider_space, source, broker_space, envelope + 16)
             assert struct.unpack("<4I", cpu.mem_read(envelope + 16, 16)) == (2, received_handle, 0, 1)
             assert struct.unpack("<4I", cpu.mem_read(source, 16)) == (*offered[:3], 1)
             assert cpu.mem_read(first, 4) == struct.pack("<I", offered[1] << 6)
@@ -227,10 +215,13 @@ def check_registered_service(cpu: Uc, advertisement: bytes, query: bytes,
         assert dispatch(query) == 0
         reply = struct.unpack("<4I", cpu.mem_read(envelope + 32, 16))
         assert reply == expected
+        if handle == consumer_handles[0]:
+            replies.append(FilesystemReply(query, bytes(cpu.mem_read(provider_space, 0x10000)),
+                                          reply, endpoint, first + 64))
         # HEALTH's startup checks the nested receive descriptor before observing the command.
         destination = 0x10620
         cpu.mem_write(destination, struct.pack("<4I", 130, 0, 0, 0))
-        transfer(0x200a3284, broker_space, envelope + 32, consumer_space, destination)
+        transfer_endpoint(cpu, 0x200a3284, broker_space, envelope + 32, consumer_space, destination)
         assert struct.unpack("<4I", cpu.mem_read(destination, 16)) == (130, handle, 0, 1)
         assert cpu.mem_read(reference, 4) == struct.pack("<I", handle << 6 | 1)
         assert cpu.mem_read(reference + 32, 4) == struct.pack("<I", endpoint)
@@ -279,10 +270,22 @@ def main() -> None:
     assert consumer_message["initial_service_message"]["name"] == "PJFSClientConnection"
     assert "experimental_service_reply" not in consumer_message
     results = []
+    replies: list[FilesystemReply] = []
     for handle in (280, 301):
         with (gzip.open(args.output / f"pjfs-{handle}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"broker-{handle}.ndjson.gz", "wt") as broker_stream):
-            results.append(replay(image, kernel, handle, stream, queries[0], broker_stream))
+            results.append(replay(image, kernel, handle, stream, queries[0], broker_stream, replies))
+        with gzip.open(args.output / f"consumer-{handle}.ndjson.gz", "wt") as stream:
+            continuation = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
+                                     True, True, 255, explore_message=True, model_space_owner=True,
+                                     region_attributes=7, filesystem_reply=replies[-1])
+        state = continuation["application"]["exploratory_message"]
+        assert continuation["stop"] == "kernel interface"
+        request = state["after_completion"][-1]
+        assert (request["task"], request["handle"], request["operation"]) == (4, 298, 152)
+        assert request["argument"] == state["filesystem_request"]["packet"]
+        results[-1]["consumer"] = dict(delivery=state["filesystem_delivery"], next_call=request,
+                                       dispatch=state["filesystem_request"])
     print(json.dumps(results, indent=2))
 
 

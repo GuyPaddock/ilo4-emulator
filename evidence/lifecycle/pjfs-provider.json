@@ -62,7 +62,93 @@
     "service": "PJFSClientConnection",
     "verb": "reglink",
     "entry": 78100,
-    "stop": 24644136
+    "stop": 24644136,
+    "consumer": {
+      "delivery": {
+        "handle": 298,
+        "broker_handle": 380,
+        "peer": 281088,
+        "endpoint": 320192,
+        "nested": 1404568,
+        "transport_status_modeled": true
+      },
+      "next_call": {
+        "task": 4,
+        "handle": 298,
+        "operation": 152,
+        "argument": 1404368,
+        "pc": 24644136
+      },
+      "dispatch": {
+        "parent_pc": 24644136,
+        "packet": 1404368,
+        "option": 0,
+        "request": 74624,
+        "rows": [
+          [
+            1,
+            1404464,
+            72,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            65,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1404692,
+            16,
+            0
+          ],
+          [
+            129,
+            1377244,
+            64,
+            0
+          ]
+        ],
+        "header": [
+          1,
+          0,
+          0,
+          4294967295,
+          4294967295,
+          4294967295,
+          0,
+          4294967295,
+          4294967295,
+          4294967295,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          64
+        ],
+        "peer": 281088,
+        "parent_state": 21,
+        "saved_r0": 58,
+        "selected": 68096,
+        "stop": 24644108
+      }
+    }
   },
   {
     "broker": {
@@ -127,6 +213,92 @@
     "service": "PJFSClientConnection",
     "verb": "reglink",
     "entry": 78100,
-    "stop": 24644136
+    "stop": 24644136,
+    "consumer": {
+      "delivery": {
+        "handle": 298,
+        "broker_handle": 401,
+        "peer": 282432,
+        "endpoint": 321536,
+        "nested": 1404568,
+        "transport_status_modeled": true
+      },
+      "next_call": {
+        "task": 4,
+        "handle": 298,
+        "operation": 152,
+        "argument": 1404368,
+        "pc": 24644136
+      },
+      "dispatch": {
+        "parent_pc": 24644136,
+        "packet": 1404368,
+        "option": 0,
+        "request": 74624,
+        "rows": [
+          [
+            1,
+            1404464,
+            72,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            65,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1404692,
+            16,
+            0
+          ],
+          [
+            129,
+            1377244,
+            64,
+            0
+          ]
+        ],
+        "header": [
+          1,
+          0,
+          0,
+          4294967295,
+          4294967295,
+          4294967295,
+          0,
+          4294967295,
+          4294967295,
+          4294967295,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          64
+        ],
+        "peer": 282432,
+        "parent_state": 21,
+        "saved_r0": 58,
+        "selected": 68096,
+        "stop": 24644108
+      }
+    }
   }
 ]

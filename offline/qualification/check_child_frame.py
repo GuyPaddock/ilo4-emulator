@@ -12,6 +12,7 @@ from pathlib import Path
 from unicorn import Uc
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R7
 
+from filesystem_reply import FilesystemReply
 from child_association import ChildAssociation
 from health_lifecycle import Trace, startup
 from stock_tail import IMAGE_HASH
@@ -22,7 +23,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
               initial_handle: int = 7, map_child_stack: bool = True, explore_message: bool = False, object_limit: int = 291,
               model_space_owner: bool = False, region_attributes: int | None = None, unbound_service: bool = False,
               service_unavailable: bool = False, high_res_class: int = 0, set_clock_epoch: bool = False,
-              observe_service: Callable[[bytes], None] | None = None) -> dict:
+              observe_service: Callable[[bytes], None] | None = None, filesystem_reply: FilesystemReply | None = None) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -135,7 +136,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
                          write_child_name=True, apply_child_priority=True, set_child_timer=True,
                          complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register,
                          child_association=association, explore_message=explore_message, model_space_owner=model_space_owner,
-                         region_attributes=region_attributes, unbound_service=unbound_service, set_clock_epoch=set_clock_epoch,
+                         region_attributes=region_attributes, unbound_service=unbound_service, set_clock_epoch=set_clock_epoch, filesystem_reply=filesystem_reply,
                          broker_reply=partial(query_empty_service_directory, kernel) if service_unavailable else observe_service)
     except MissingChildContext:
         assert not initialize and evidence
