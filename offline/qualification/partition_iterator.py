@@ -10,7 +10,7 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 
 
 def check_partition_iteration(cpu: Uc, metadata: int, partitions: int, root: int, source: int,
-                              board_mib: int, trace: Path | None) -> None:
+                              board_mib: int, trace: Path | None, translation_tables: bool) -> None:
     """Collect constructor outcomes on the root namespace built by this run."""
     events: list[dict[str, int | str]] = []
     returned: list[tuple[int, int]] = []
@@ -74,9 +74,23 @@ def check_partition_iteration(cpu: Uc, metadata: int, partitions: int, root: int
         cpu.reg_write(UC_ARM_REG_R1, 0xffffffff)
         cpu.reg_write(UC_ARM_REG_R2, 1)
         cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-        cpu.emu_start(0x2008aaa4, 0x200b2674, count=10000000)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b2674 and cpu.reg_read(UC_ARM_REG_R0) == 0
-        events.append(dict(event="initial task setup stopped before missing record", pc=0x200b2674,
-                           record=cpu.reg_read(UC_ARM_REG_R0)))
+        if translation_tables:
+            def observe_copy(machine: Uc, pc: int, size: int, data: object) -> None:
+                """Stop immediately before the guest copy requires a translated destination."""
+                if machine.reg_read(UC_ARM_REG_R0) == 0x205b000:
+                    machine.emu_stop()
+
+            cpu.hook_add(UC_HOOK_CODE, observe_copy, begin=0x200b2fec, end=0x200b2fec)
+            cpu.emu_start(0x2008aaa4, 0x11000, count=10000000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b2fec and cpu.reg_read(UC_ARM_REG_R0) == 0x205b000
+            entry = int.from_bytes(cpu.mem_read(0xa0004080, 4), "little")
+            assert entry != 0
+            events.append(dict(event="copy awaiting translated destination", destination=0x205b000,
+                               pc=0x200b2fec, table_entry=entry))
+        else:
+            cpu.emu_start(0x2008aaa4, 0x200b2674, count=10000000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b2674 and cpu.reg_read(UC_ARM_REG_R0) == 0
+            events.append(dict(event="initial task setup stopped before missing record", pc=0x200b2674,
+                               record=cpu.reg_read(UC_ARM_REG_R0)))
     if trace is not None:
         trace.write_text("".join(json.dumps(row) + "\n" for row in events))
