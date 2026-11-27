@@ -24,6 +24,13 @@ def check_child_request(image: bytes) -> None:
         assert allocation["parent"] == 4 and allocation["created"] != allocation["companion"]
         assert (boundary["r0"], boundary["r1"]) == (allocation["created"], 35)
         assert boundary["scheduling_transfer"] == {"source": 4, "first": scheduling[0], "second": 1}
+        continued = startup(image, Trace(StringIO(), set(), 100000), explore=True,
+                            reject_region=True, probe_clocks=True, missing_file=True,
+                            parent_scheduling=scheduling, transfer_first_child=True)["boundary"]
+        assert continued["transfer_result"] == {
+            "child": (scheduling[0], 1), "parent": (scheduling[0], scheduling[1] - 1)}
+        assert bytes.fromhex(continued["child_backing_request"]["bytes_hex"]) == b"AspaceErrorHandler"
+        assert (continued["r0"], continued["r1"]) == (allocation["created"], 92)
     print("Matched child creation and transfer operands for four parent scheduling pairs")
 
 

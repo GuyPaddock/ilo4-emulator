@@ -85,6 +85,56 @@ def verify_scheduling_query(kernel: bytes) -> None:
         assert bytes(cpu.mem_read(0x10000, 12)) == struct.pack("<I4sI", first, b"XXXX", second)
 
 
+def verify_scheduling_transfer(kernel: bytes) -> None:
+    """Check both task records after stock transfers between unqueued fixture tasks."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 35)
+    assert (target, adapter, kind) == (0x200AB61C, 18, 6)
+    # Parent starts at (127, available). All other scheduling fields start at zero.
+    for available, old_child, request, status, remaining in (
+        (1, (0, 0), (127, 1), 0, 0),
+        (255, (0, 0), (127, 1), 0, 254),
+        (1, (127, 3), (127, 2), 0, 2),
+        (255, (0, 0), (126, 1), 0, 255),
+        (1, (0, 0), (128, 1), 26, 1),
+        (1, (0, 0), (127, 2), 27, 1),
+        (1, (0, 0), (127, 65536), 61, 1),
+    ):
+        cpu = make_service_machine(kernel, None)
+        cpu.mem_write(0x10810, struct.pack("<I", 0x10900))
+        cpu.mem_write(0x10C10, struct.pack("<I", 0x10D00))
+        cpu.mem_write(0x10994, struct.pack("<III", old_child[0], 0, old_child[1]))
+        cpu.mem_write(0x10D94, struct.pack("<III", 127, 0, available))
+        expected = bytearray(cpu.mem_read(0x10800, 0x800))
+        if status == 0:
+            struct.pack_into("<III", expected, 0x194, request[0], 0, request[1])
+            struct.pack_into("<I", expected, 0x59C, remaining)
+        cpu.reg_write(UC_ARM_REG_R1, 0x10C00)
+        cpu.reg_write(UC_ARM_REG_R2, request[0])
+        cpu.reg_write(UC_ARM_REG_R3, request[1])
+        cpu.emu_start(target, 0x11000, count=1024)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        assert cpu.reg_read(UC_ARM_REG_R0) == status
+        assert cpu.mem_read(0x10800, 0x800) == expected
+
+
+def verify_child_backing_errors(kernel: bytes) -> None:
+    """Observe the two early operation-92 errors before any caller-data transfer."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 92)
+    assert (target, adapter, kind) == (0x200AA484, 30, 6)
+    for backing, offset, status in ((0, 0, 131), (0x10C00, 33, 133)):
+        cpu = make_service_machine(kernel, None)
+        cpu.mem_write(0x10810, struct.pack("<I", 0x10900))
+        cpu.mem_write(0x109C4, struct.pack("<III", backing, 0, 32))
+        cpu.mem_write(0x10008, struct.pack("<I", offset))
+        expected = bytes(cpu.mem_read(0x10000, 0x1000))
+        cpu.reg_write(UC_ARM_REG_R2, 0x10004)
+        cpu.reg_write(UC_ARM_REG_R3, 0x10008)
+        cpu.emu_start(target, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        assert cpu.reg_read(UC_ARM_REG_R0) == status
+        assert cpu.mem_read(0x10000, 0x1000) == expected
+
+
 def verify_executable_query(kernel: bytes) -> None:
     """Compare size-only queries for an absent, empty, and present task file record."""
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 94)
@@ -116,6 +166,10 @@ def main() -> None:
     size, stored = struct.unpack_from("<II", image, 0xEF1B1C + 44)
     kernel = decode_payload(image[0xEF1F60:0xEF1B1C + stored], size)
     assert hashlib.sha256(kernel).hexdigest() == "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+    verify_child_backing_errors(kernel)
+    print("Matched two child backing errors")
+    verify_scheduling_transfer(kernel)
+    print("Matched seven two-task scheduling transfers")
     verify_scheduling_query(kernel)
     print("Matched three initial scheduling queries")
     verify_executable_query(kernel)

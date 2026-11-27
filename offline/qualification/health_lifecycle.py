@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 import struct
-from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
@@ -81,7 +80,7 @@ def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
 def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
             explore: bool = False, reject_region: bool = False, probe_clocks: bool = False,
             accept_region: bool = False, missing_file: bool = False,
-            parent_scheduling: tuple[int, int] | None = None) -> dict:
+            parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -203,7 +202,10 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R5, 0x4002000)
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif parent_scheduling and namespace and (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 34):
-            priority, weight = parent_scheduling
+            parent = namespace.tasks[namespace.current]
+            if parent.scheduling is None:
+                parent.scheduling = parent_scheduling
+            priority, weight = parent.scheduling
             assumptions.append(f"initial scheduling fields use fixture values {priority} and {weight}")
             machine.reg_write(UC_ARM_REG_R3, priority)
             machine.reg_write(UC_ARM_REG_R5, weight)
@@ -218,6 +220,27 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             boundary["scheduling_transfer"] = dict(source=machine.reg_read(UC_ARM_REG_R3),
                                                    first=machine.reg_read(UC_ARM_REG_R5),
                                                    second=machine.reg_read(UC_ARM_REG_R6))
+            request = boundary["scheduling_transfer"]
+            child = namespace.tasks[boundary["r0"]]
+            parent = namespace.tasks[namespace.current]
+            if (transfer_first_child and number == 2 and child.parent == request["source"] == namespace.current
+                    and child.scheduling is None and parent.scheduling == parent_scheduling
+                    and request["first"] == parent_scheduling[0] and request["second"] == 1
+                    and 0 < parent_scheduling[1] < 65536 and "transfer_result" not in boundary):
+                assumptions.append("first transfer uses two unqueued task records and zero child scheduling fields")
+                child.scheduling = (request["first"], 1)
+                parent.scheduling = (request["first"], parent_scheduling[1] - 1)
+                boundary["transfer_result"] = dict(child=child.scheduling, parent=parent.scheduling)
+                machine.reg_write(UC_ARM_REG_R0, 0)
+            else:
+                machine.emu_stop()
+        elif transfer_first_child and number == 2 and boundary["r1"] == 92:
+            boundary["child_backing_request"] = {
+                "r3": machine.reg_read(UC_ARM_REG_R3), "r5": machine.reg_read(UC_ARM_REG_R5),
+                "r6": machine.reg_read(UC_ARM_REG_R6)}
+            if machine.reg_read(UC_ARM_REG_R5) == 18:
+                address = machine.reg_read(UC_ARM_REG_R3)
+                boundary["child_backing_request"]["bytes_hex"] = bytes(machine.mem_read(address, 18)).hex()
             machine.emu_stop()
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
@@ -287,7 +310,7 @@ def fan_constructor(image: bytes, trace: Trace, join_sync: bool = False) -> dict
         cpu.emu_start(entry, resume, count=trace.budget)
         if objects:
             assert cpu.reg_read(UC_ARM_REG_PC) == resume
-            outcome.update(tasks={str(h): asdict(t) for h, t in objects.tasks.items()},
+            outcome.update(tasks={str(h): dict(parent=t.parent, priority=t.priority, context=t.context) for h, t in objects.tasks.items()},
                            semaphores=objects.semaphores, allocators=objects.allocators,
                            resumed_pc=resume, service_slot=read(cpu, 0xC2E94, 4))
         if not outcome:
@@ -410,7 +433,7 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "constructor", "sync-child", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "startup-transfer", "constructor", "sync-child", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
@@ -428,13 +451,13 @@ def main() -> None:
         elif args.mode in ("constructor", "sync-child"):
             result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:
-            child_creation = args.mode == "startup-child"
+            child_creation = args.mode in ("startup-child", "startup-transfer")
             absent_file = child_creation or args.mode == "startup-file-absent"
             clocks = absent_file or args.mode == "startup-clocks"
             result = startup(image, trace, error_probe=args.mode == "startup-error",
                              tagged_launch=args.mode == "startup-tags", explore=clocks or args.mode in ("startup-cpu", "startup-region-accepted", "startup-region-error"),
                              reject_region=clocks or args.mode == "startup-region-error",
-                             probe_clocks=clocks, missing_file=absent_file, parent_scheduling=(127, 1) if child_creation else None, accept_region=args.mode == "startup-region-accepted")
+                             probe_clocks=clocks, missing_file=absent_file, transfer_first_child=args.mode == "startup-transfer", parent_scheduling=(127, 1) if child_creation else None, accept_region=args.mode == "startup-region-accepted")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 
