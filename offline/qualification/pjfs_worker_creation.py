@@ -48,6 +48,28 @@ def allocate_worker_objects(cpu: Uc, name_size: int, file_size: int) -> tuple[in
     return child, companion
 
 
+def call_worker_service(cpu: Uc, kernel: bytes, operation: int, arguments: tuple[int, int, int, int]) -> int:
+    """Execute the admitted task service with four handler arguments and retain guest memory effects."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + operation * 8)
+    assert (target, adapter, kind) == {
+        33: (0x200ab8f0, 17, 6), 35: (0x200ab61c, 18, 6),
+        92: (0x200aa484, 30, 6), 95: (0x200aa730, 30, 6),
+    }[operation]
+    saved = cpu.context_save()
+    try:
+        registers = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
+        for register, value in zip(registers, arguments, strict=True):
+            cpu.reg_write(register, value)
+        cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(target, 0x11000, count=1024)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        status = cpu.reg_read(UC_ARM_REG_R0)
+    finally:
+        cpu.context_restore(saved)
+    return status
+
+
 def transfer_worker_schedule(cpu: Uc, kernel: bytes, child: int, priority: int, share: int) -> None:
     """Transfer a modeled parent's scheduling share to the linked worker record."""
     parent_record = 0x40400 + 3 * 64
@@ -59,27 +81,31 @@ def transfer_worker_schedule(cpu: Uc, kernel: bytes, child: int, priority: int, 
     cpu.mem_write(parent_record, struct.pack("<I", 4 << 6 | 6))
     cpu.mem_write(parent_record + 16, struct.pack("<I", parent))
     cpu.mem_write(parent + 0x94, struct.pack("<III", priority, 0, share))
-    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + 35 * 8)
-    assert (target, adapter, kind) == (0x200ab61c, 18, 6)
-    saved = cpu.context_save()
-    try:
-        cpu.reg_write(UC_ARM_REG_R0, child_record)
-        cpu.reg_write(UC_ARM_REG_R1, parent_record)
-        cpu.reg_write(UC_ARM_REG_R2, priority)
-        cpu.reg_write(UC_ARM_REG_R3, share)
-        cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
-        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-        cpu.emu_start(target, 0x11000, count=1024)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
-        assert cpu.mem_read(parent + 0x9c, 4) == bytes(4)
-        assert cpu.mem_read(child_state + 0x94, 12) == struct.pack("<III", priority, 0, share)
-    finally:
-        cpu.context_restore(saved)
+    status = call_worker_service(cpu, kernel, 35, (child_record, parent_record, priority, share))
+    assert status == 0 and cpu.mem_read(parent + 0x9c, 4) == bytes(4)
+    assert cpu.mem_read(child_state + 0x94, 12) == struct.pack("<III", priority, 0, share)
+
+
+def submit_worker_metadata(cpu: Uc, kernel: bytes, child: int, operation: int,
+                           arguments: tuple[int, ...]) -> int:
+    """Run the metadata handler against the current provider namespace and child record."""
+    current = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+    space = int.from_bytes(cpu.mem_read(current + 0x78, 4), "little")
+    assert space == 0x40000 and cpu.mem_read(space, 4) == bytes(4)
+    assert cpu.mem_read(space + 8, 4) == struct.pack("<I", 1)
+    record = 0x40400 + (child - 1) * 64
+    task = int.from_bytes(cpu.mem_read(record + 16, 4), "little")
+    before = bytes(cpu.mem_read(task, 700))
+    cpu.mem_write(0x10100, struct.pack("<3I", *arguments))
+    status = call_worker_service(cpu, kernel, operation, (record, 0x10100, 0x10104, 0x10108))
+    assert status == 97 and cpu.mem_read(task, len(before)) == before
+    assert cpu.mem_read(0x10100, 12) == struct.pack("<3I", *arguments)
+    return status
 
 
 def probe_worker_creation(cpu: Uc, provider_kernel: Uc, kernel: bytes, backing: bytes, stack: dict[str, int],
-                          calls: list[tuple[int, int]]) -> dict[str, object]:
-    """Follow the constructor under a specified task-file binding through the child's first metadata write request.
+                          calls: list[tuple[int, int]], use_provider_query: bool, heap_block: int) -> dict[str, object]:
+    """Follow the constructor under a specified task-file binding through scheduling cleanup after a rejected metadata write.
 
     Kernel operation 94 runs against a fixture task. The copy between address
     spaces and the parent timer, bounds and scheduling replies are modeled.
@@ -92,23 +118,68 @@ def probe_worker_creation(cpu: Uc, provider_kernel: Uc, kernel: bytes, backing: 
     target, _, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + 94 * 8)
     assert (target, kind) == (0x200aa89c, 6)
     frame = query_cpu.context_save()
+    # Compare the first query in the recorded provider space at the same
+    # handler entry. The separate constructor experiment retains its baseline.
+    current = int.from_bytes(provider_kernel.mem_read(0x203b5b4c, 4), "little")
+    space = int.from_bytes(provider_kernel.mem_read(current + 0x78, 4), "little")
+    header = bytes(provider_kernel.mem_read(space, 12))
+    assert struct.unpack("<3I", header) == (0, 0, 1)
+    query_cpu.mem_write(0x10600, header)
+    query_cpu.reg_write(UC_ARM_REG_R2, 0x10004)
+    query_cpu.reg_write(UC_ARM_REG_R3, 0x10008)
+    query_cpu.emu_start(target, 0x11000, count=256)
+    assert query_cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+    provider_query_status = query_cpu.reg_read(UC_ARM_REG_R0)
+    assert provider_query_status == (97 if backing else 135)
+    assert query_cpu.mem_read(0x10000, 12) == bytes(12)
+    if use_provider_query:
+        assert backing and calls == [(4, 94)]
+        assert all(cpu.reg_read(reg) == 0 for reg in (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6))
+        cpu.reg_write(UC_ARM_REG_R0, provider_query_status)
+        cpu.ctl_flush_tb()
+        cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x17b86f4, count=20000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x17b86f4 and cpu.reg_read(UC_ARM_REG_R0) == heap_block
+        cpu.emu_start(0x17b86f4, 0x1347c, count=20000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x1347c
+        constructor_result = cpu.reg_read(UC_ARM_REG_R0)
+        cpu.emu_start(0x1347c, 0xffffffff, count=20000)
+        assert calls == [(4, 94), (10, 7)]
+        return dict(backing=backing.decode("ascii"), provider_query_status=provider_query_status,
+                    released_block=heap_block, constructor_result=constructor_result,
+                    calls=calls, pc=cpu.reg_read(UC_ARM_REG_PC))
+    query_cpu.mem_write(0x10600, bytes(12))
     inputs = (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)
     exchanges = []
     child = companion = 0
-    for _ in range(9):
+    for _ in range(12):
         handle, operation = calls[-1]
         arguments = tuple(cpu.reg_read(reg) for reg in inputs)
         exchanges.append(dict(handle=handle, operation=operation, arguments=arguments))
-        if child and (handle, operation) == (child, 35):
+        if child and (handle, operation) == (child, 35) and calls.count((child, 35)) == 1:
             assert arguments == (4, 255, 1)
             transfer_worker_schedule(provider_kernel, kernel, child, arguments[1], arguments[2])
             status = 0
-        elif child:
+        elif child and operation in (92, 95):
             assert (handle, operation) == (child, 95 if backing else 92)
             payload = backing or b"Worker_0_0"
             assert arguments[1:] == (len(payload), 0)
             assert cpu.mem_read(arguments[0], len(payload)) == payload
             exchanges[-1]["payload"] = payload.decode("ascii")
+            status = submit_worker_metadata(provider_kernel, kernel, child, operation, arguments)
+        elif child and (handle, operation) == (child, 33):
+            assert arguments == (0, 0, 0)
+            record = 0x40400 + (child - 1) * 64
+            status = call_worker_service(provider_kernel, kernel, 33, (record, *arguments))
+            assert status == 0
+        elif child and (handle, operation) == (child, 35):
+            assert arguments == (4, 0, 0)
+            record = 0x40400 + (child - 1) * 64
+            parent = 0x40400 + (arguments[0] - 1) * 64
+            status = call_worker_service(provider_kernel, kernel, 35, (record, parent, 0, 0))
+            assert status == 0 and provider_kernel.mem_read(0x5d09c, 4) == struct.pack("<I", 1)
+            assert provider_kernel.mem_read(0x5c094, 12) == bytes(12)
+        elif child:
+            assert (handle, operation) == (1, 0) and arguments == (3, 0, companion)
             break
         elif (handle, operation) == (1, 24):
             assert arguments[:2] == (len("Worker_0_0"), len(backing))
@@ -164,5 +235,7 @@ def probe_worker_creation(cpu: Uc, provider_kernel: Uc, kernel: bytes, backing: 
         previous = len(calls)
         cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
         assert len(calls) == previous + 1
-    assert calls == [(4, 94)] * (2 if backing else 1) + [(4, 45), (4, 104), (4, 34), (1, 24), (child, 35), (child, 95 if backing else 92)]
-    return dict(backing=backing.decode("ascii"), child=child, companion=companion, exchanges=exchanges)
+    assert calls[-3:] == [(child, 33), (child, 35), (1, 0)]
+    assert calls[:-3] == [(4, 94)] * (2 if backing else 1) + [(4, 45), (4, 104), (4, 34), (1, 24), (child, 35), (child, 95 if backing else 92)]
+    return dict(backing=backing.decode("ascii"), provider_query_status=provider_query_status,
+                child=child, companion=companion, exchanges=exchanges)

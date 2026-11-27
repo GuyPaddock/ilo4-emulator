@@ -1,6 +1,7 @@
 [
   {
     "backing": "",
+    "provider_query_status": 135,
     "child": 282,
     "companion": 283,
     "exchanges": [
@@ -72,12 +73,43 @@
           10,
           0
         ],
-        "payload": "Worker_0_0"
+        "payload": "Worker_0_0",
+        "status": 97
+      },
+      {
+        "handle": 282,
+        "operation": 33,
+        "arguments": [
+          0,
+          0,
+          0
+        ],
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 35,
+        "arguments": [
+          4,
+          0,
+          0
+        ],
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 0,
+        "arguments": [
+          3,
+          0,
+          283
+        ]
       }
     ]
   },
   {
     "backing": "C:\\ilo4\\r277\\pjfs\\bin\\pjfs.elf",
+    "provider_query_status": 97,
     "child": 282,
     "companion": 283,
     "exchanges": [
@@ -159,8 +191,55 @@
           30,
           0
         ],
-        "payload": "C:\\ilo4\\r277\\pjfs\\bin\\pjfs.elf"
+        "payload": "C:\\ilo4\\r277\\pjfs\\bin\\pjfs.elf",
+        "status": 97
+      },
+      {
+        "handle": 282,
+        "operation": 33,
+        "arguments": [
+          0,
+          0,
+          0
+        ],
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 35,
+        "arguments": [
+          4,
+          0,
+          0
+        ],
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 0,
+        "arguments": [
+          3,
+          0,
+          283
+        ]
       }
     ]
+  },
+  {
+    "backing": "C:\\ilo4\\r277\\pjfs\\bin\\pjfs.elf",
+    "provider_query_status": 97,
+    "released_block": 315396,
+    "constructor_result": 97,
+    "calls": [
+      [
+        4,
+        94
+      ],
+      [
+        10,
+        7
+      ]
+    ],
+    "pc": 24644208
   }
 ]

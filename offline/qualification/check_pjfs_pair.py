@@ -90,7 +90,7 @@ def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int, limit: int, is_init
 
 def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query: bytes, broker_stream: TextIO,
            replies: list[FilesystemReply], setup_limit: int | None = None, boot_prefix: bool = False,
-           worker_backing: bytes | None = None) -> dict:
+           worker_backing: bytes | None = None, use_provider_query: bool = False) -> dict:
     """Follow the provider from its connection-table initializer through server-reference publication."""
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     offset = 0x16596fc
@@ -278,7 +278,7 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
                 boot_evidence.update(next_service=constructor_calls[0], next_pc=cpu.reg_read(UC_ARM_REG_PC))
                 if worker_backing is not None:
                     boot_evidence["creation_probe"] = probe_worker_creation(
-                        cpu, broker_cpu, kernel, worker_backing, boundary["initial_stack"], constructor_calls)
+                        cpu, broker_cpu, kernel, worker_backing, boundary["initial_stack"], constructor_calls, use_provider_query, block)
             return dict(semaphores=semaphores, priority=priority, entry=entry, name=worker_name,
                                             stack_bytes=stack_size, allocation_bytes=stack_size + 316,
                                             endpoint_slot=record + 64, boundary_pc=cpu.reg_read(UC_ARM_REG_PC))
@@ -492,10 +492,11 @@ def main() -> None:
     path = image[translate + path_pointer:translate + path_pointer + 128].split(bytes(1))[0]
     assert path == rb"C:\ilo4\r277\pjfs\bin\pjfs.elf"
     probes = []
-    for label, backing in (("absent", b""), ("path", path)):
+    for label, backing in (("absent", b""), ("path", path), ("provider-path", path)):
         with (gzip.open(args.output / f"pjfs-worker-{label}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"kernel-worker-{label}.ndjson.gz", "wt") as kernel_stream):
-            trial = replay(image, kernel, static + 6, stream, queries[0], kernel_stream, [], limit, True, backing)
+            trial = replay(image, kernel, static + 6, stream, queries[0], kernel_stream, [], limit, True, backing,
+                           use_provider_query=label == "provider-path")
         probes.append(trial["broker"]["boot_prefix"]["creation_probe"])
     (args.output / "worker-creation.json").write_text(json.dumps(probes, indent=2) + "\n")
     print(json.dumps(results, indent=2))
