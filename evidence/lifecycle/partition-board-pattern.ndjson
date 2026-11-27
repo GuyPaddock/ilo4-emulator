@@ -1,0 +1,20 @@
+{"phase": "stream initialization", "stream3": 537896924, "stream4": 537896940}
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "return", "pc": 536910732, "r0": 0}
+{"phase": "ResourceManager entry", "task": 671039488, "root_state": 21, "root_resume": 537463712}
+{"phase": "root resumed", "task": 572264448, "pc": 537463712, "sp": 543926556}
+{"phase": "root wait requested", "pc": 537408452, "high": 0, "low": 536870912}
+{"phase": "waiting at Idle dispatch", "task": "Initial", "state": 21, "resume": 537463544}
+{"phase": "waiting at Idle dispatch", "task": "ResourceManager", "state": 21, "resume": 537471816}
+{"phase": "Idle entry", "task": 572268544, "pc": 537621244}
+{"phase": "counter schedule", "callbacks": 2, "first": 124999}
+{"phase": "callback returned", "counter": 124999, "seconds": 60, "fraction": 536866617, "queued": 0, "root_state": 21}
+{"phase": "callback returned", "counter": 125000, "seconds": 60, "fraction": 536870912, "queued": 537850720, "root_state": 21}
+{"phase": "root timer resumed", "task": 572264448, "pc": 537463544, "sp": 543926768}
+{"phase": "wait returned and requested again", "status": 0, "high": 0, "low": 536870912}
+{"phase": "wait completed", "cycle": 2, "counter": 250000, "status": 0}
+{"phase": "wait completed", "cycle": 40, "counter": 5000000, "status": 0}
+{"phase": "wait completed", "cycle": 80, "counter": 10000000, "status": 0}
+{"phase": "board data copy requested", "pc": 537088564, "source": 536870912, "destination": 537995712, "length": 28}
+{"phase": "synthetic board page", "pattern": "ascending", "first_copy": 28, "second_copy": 36, "published_bytes": 60, "blocks": 134, "block_addresses_sha256": "4b18bb9d7114a6ba17d04ac8d5b7a7a95b293edb8f2bf6f97d8c012f75f9b22d", "stop": 537088804}
+{"phase": "formatted board fields", "first_hex": "33392e34352e3007", "second_hex": "34302e32372e323427", "stop": 537088840}

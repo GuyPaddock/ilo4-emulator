@@ -14,9 +14,17 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 
 from partition_iterator import check_partition_iteration
 from pjfs_board_memory import initialize_cache_geometry
+from root_board_data import compare_board_copy
 from root_timer import check_repeated_root_waits, check_root_timer_delivery
 from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel, make_service_machine
+
+
+BOARD_PROBES = ("board-zero", "board-pattern")
+TIMER_STAGES = ("timer-stepped", "timer-delayed", "timer-repeated", *BOARD_PROBES)
+WAIT_STAGES = ("root-timer-wait", *TIMER_STAGES)
+MANAGER_STAGES = ("manager-console", "manager-dispatch", "manager-resume", *WAIT_STAGES)
+ROOT_STAGES = ("root-handoff", "root-heap", *MANAGER_STAGES)
 
 
 def prepare_region_arrays(cpu: Uc, metadata: int, partitions: int, file_loader: bool = False) -> None:
@@ -181,13 +189,13 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b528c
         assert struct.unpack("<II", cpu.mem_read(0x200c2e10, 8)) == (0x203f6ab0, 0x206b6ab0)
         cpu.context_restore(saved)
-        if stage in ("manager-resume", "root-timer-wait", "timer-stepped", "timer-delayed", "timer-repeated"):
+        if stage in ("manager-resume", *WAIT_STAGES):
             cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x200b3478, count=40000000)
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b3478
             initialize_boot_streams(cpu, events)
         cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x20009b8c, count=40000000)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009b8c and cpu.reg_read(UC_ARM_REG_R0) == 0
-        if stage in ("manager-resume", "root-timer-wait", "timer-stepped", "timer-delayed", "timer-repeated"):
+        if stage in ("manager-resume", *WAIT_STAGES):
             assert not heap_requests and events[-1]["name"] == "ResourceManager"
             cpu.hook_del(return_hook)
             events.append(dict(phase="return", pc=0x20009b8c, r0=0))
@@ -203,12 +211,14 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
             assert cpu.reg_read(UC_ARM_REG_PC) == saved_pc and cpu.reg_read(UC_ARM_REG_SP) == saved_sp
             assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
             events.append(dict(phase="root resumed", task=initial, pc=saved_pc, sp=saved_sp))
-            if stage in ("root-timer-wait", "timer-stepped", "timer-delayed", "timer-repeated"):
+            if stage in WAIT_STAGES:
                 check_root_timer_wait(cpu, initial, manager, idle, events)
                 if stage != "root-timer-wait":
                     check_root_timer_delivery(cpu, initial, manager, idle, stage == "timer-stepped", events)
-                    if stage == "timer-repeated":
+                    if stage in ("timer-repeated", *BOARD_PROBES):
                         check_repeated_root_waits(cpu, initial, idle, events)
+                        if stage in BOARD_PROBES:
+                            compare_board_copy(cpu, stage == "board-pattern", events)
             if trace is not None:
                 trace.write_text("".join(json.dumps(event) + "\n" for event in events))
             return
@@ -369,7 +379,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     # The baseline selects Initial directly. The scheduler variant enters through the boot dispatcher.
     initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
-    if startup_stage in ("schedule-root", "root-handoff", "root-heap", "manager-console", "manager-dispatch", "manager-resume", "root-timer-wait", "timer-stepped", "timer-delayed", "timer-repeated"):
+    if startup_stage in ("schedule-root", *ROOT_STAGES):
         # Reserve a scheduler stack distinct from the fixture's later supervisor stacks.
         cpu.mem_map(0x1800000, 0x4000, 3)
         cpu.reg_write(UC_ARM_REG_SP, 0x1804000)
@@ -379,7 +389,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_SP) == sp
         assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
         assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", 0x1803fa4, 0x2009f428)
-        if startup_stage in ("root-handoff", "root-heap", "manager-console", "manager-dispatch", "manager-resume", "root-timer-wait", "timer-stepped", "timer-delayed", "timer-repeated"):
+        if startup_stage in ROOT_STAGES:
             idle = int.from_bytes(cpu.mem_read(record(128 + clocks) + 16, 4), "little")
             check_root_handoff(cpu, initial, idle, trace, startup_stage)
             return
@@ -495,7 +505,7 @@ if __name__ == "__main__":
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
     parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
-    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root", "root-handoff", "root-heap", "manager-console", "manager-dispatch", "manager-resume", "root-timer-wait", "timer-stepped", "timer-delayed", "timer-repeated"),
+    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root", *ROOT_STAGES),
                         help="last startup integration stage to execute")
     args = parser.parse_args()
     if args.startup_stage and not args.publish_request:
@@ -517,7 +527,7 @@ if __name__ == "__main__":
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
     check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage)
-    if args.startup_stage in ("manager-console", "manager-dispatch", "manager-resume", "root-timer-wait", "timer-stepped", "timer-delayed", "timer-repeated"):
+    if args.startup_stage in MANAGER_STAGES:
         print(f"Matched {args.startup_stage} after native ResourceManager creation")
         raise SystemExit(0)
     if args.startup_stage == "root-heap":
