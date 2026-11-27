@@ -6,6 +6,7 @@ from unicorn import UC_ERR_INSN_INVALID, Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
+from paged_namespace import inline_pjfs_record
 from verify_processor_query import lookup_service, make_service_machine
 
 
@@ -105,7 +106,8 @@ def submit_worker_metadata(cpu: Uc, kernel: bytes, child: int, operation: int,
     return status
 
 
-def query_provider_region(cpu: Uc, provider: Uc, image: bytes, kernel: bytes, handle: int) -> dict[str, int]:
+def query_provider_region(cpu: Uc, provider: Uc, image: bytes, kernel: bytes, handle: int,
+                          record_address: int | None = None) -> dict[str, int]:
     """Resolve a provider boot binding and return the native region bounds to libc."""
     metadata = 0x16596fc
     translate = metadata - 0x3d85000
@@ -117,10 +119,11 @@ def query_provider_region(cpu: Uc, provider: Uc, image: bytes, kernel: bytes, ha
     assert (kind, owner) == (3, 12) and index < count
     source_kind, _, base, length, segment = struct.unpack_from("<5I", image, translate + regions + index * 32)
     assert source_kind in (0, 1) and (source_kind == 0) == (segment == 0xffffffff) and length > 0
-    record = 0x40400 + (handle - 1) * 64
+    record = inline_pjfs_record(handle) if record_address is None else record_address
     header = struct.pack("<I", handle << 6 | 4)
     bounds = struct.pack("<II", base, base + length - 1)
-    if provider.mem_read(record, 64) == bytes(64):
+    empty = struct.pack("<I", handle << 6) + bytes(60)
+    if bytes(provider.mem_read(record, 64)) in (bytes(64), empty):
         provider.mem_write(record, header)
         provider.mem_write(record + 24, bounds)
     assert provider.mem_read(record, 4) == header and provider.mem_read(record + 24, 8) == bounds

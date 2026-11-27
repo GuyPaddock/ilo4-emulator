@@ -19,13 +19,15 @@ from check_child_frame import run_frame
 from child_association import enter_task_supervisor
 from filesystem_reply import FilesystemReply, initialize_indexed_space, transfer_endpoint
 from health_lifecycle import Trace, map_partition, startup
+from paged_namespace import PagedNamespace, inline_pjfs_record
 from pjfs_board_memory import check_sram_registration, initialize_cache_geometry, supply_experimental_pages
 from pjfs_worker_creation import call_worker_service, probe_worker_creation, query_provider_region
 from stock_tail import IMAGE_HASH
 from verify_processor_query import initialize_service_directory, load_kernel, lookup_service, make_service_machine
 
 
-def allocate_provider_semaphore(broker_cpu: Uc, kernel: bytes, operation: int, initial_count: int) -> int:
+def allocate_provider_semaphore(broker_cpu: Uc, kernel: bytes, operation: int, initial_count: int,
+                                record_for: Callable[[int], int] = inline_pjfs_record) -> int:
     """Run the stock service and check the allocated object's identity, type and count."""
     entry, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + operation * 8)
     assert (adapter, kind) == ((7 if operation == 93 else 4), 3)
@@ -39,7 +41,7 @@ def allocate_provider_semaphore(broker_cpu: Uc, kernel: bytes, operation: int, i
         broker_cpu.emu_start(entry, 0x11000, count=2048)
         assert broker_cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and broker_cpu.reg_read(UC_ARM_REG_R0) == 0
         value = int.from_bytes(broker_cpu.mem_read(0x10110, 4), "little")
-        record = 0x40400 + (value - 1) * 64
+        record = record_for(value)
         assert broker_cpu.mem_read(record, 4) == struct.pack("<I", value << 6 | 9)
         assert broker_cpu.mem_read(record + 24, 8) == struct.pack("<II", 2 if operation == 93 else 1, initial_count)
     finally:
@@ -527,7 +529,7 @@ def dispatch_pjfs_entry_frame(provider: Uc, guest: Uc, pointer: int, lower: int,
 
 
 def dispatch_media_task_service(provider: Uc, guest: Uc, kernel: bytes, child_task: int,
-                                stack: tuple[int, int], operation: int) -> dict[str, object]:
+                                stack: tuple[int, int], operation: int, record_for: Callable[[int], int]) -> dict[str, object]:
     """Replay constructor services with the same caller stack and allocated media task."""
     entries = {33: 0x200ab8f0, 46: 0x200abb08, 52: 0x200ac87c, 54: 0x200ac68c,
                57: 0x200ab450, 63: 0x200a4130, 92: 0x200aa484, 105: 0x200ac778,
@@ -578,7 +580,7 @@ def dispatch_media_task_service(provider: Uc, guest: Uc, kernel: bytes, child_ta
         assert guest.reg_read(UC_ARM_REG_R3) == 287
     elif operation == 63:
         slot = guest.reg_read(UC_ARM_REG_R3)
-        record = 0x40400 + (slot - 1) * 64
+        record = record_for(slot)
         assert provider.mem_read(record, 4) == struct.pack("<I", slot << 6 | 5)
         result["request_handle"] = slot
     return result
@@ -589,7 +591,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                              initial_priority: int | None = None, initial_file: bytes = b"",
                              sram_directory: Literal["empty", "registered"] | None = None,
                              model_space_owner: bool = False, cpu_model: int | None = None,
-                             experimental_pages: int = 0) -> dict[str, object]:
+                             experimental_pages: int = 0, paged: bool = False) -> dict[str, object]:
     """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     if cpu_model is not None:
@@ -598,12 +600,23 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
     provider = initialize_service_directory(kernel, cpu_model)
     trace = Trace(stream, {"instruction", "kernel", "task"}, 180000)
     trace.task = "PJFS-initial"
-    kernel_trace = Trace(kernel_stream, {"instruction"}, 60000 if cpu_model is not None else 40000)
+    kernel_trace = Trace(kernel_stream, {"instruction"}, 220000 if paged else (60000 if cpu_model is not None else 40000))
     kernel_trace.task = "PJFS-initial-kernel"
     kernel_trace.attach(provider)
     provider.ctl_flush_tb()
-    space, parent, task, stack = 0x40000, 0x404c0, 0x10400, 0x11f00
-    initialize_indexed_space(provider, space, (slot, *range(269, 289)))
+    space, task, stack = 0x40000, 0x10400, 0x11f00
+    record_for = inline_pjfs_record
+    if paged:
+        assert experimental_pages == 2 and initial_priority == 255
+        namespace = PagedNamespace(provider, space, 0x1c000, 0x900000)
+        for index in reversed(range(5)):
+            namespace.supply(index)
+        assert namespace.grow(288) == 0
+        namespace.reserve_boot_slots(kernel, 268, slot)
+        record_for = namespace.record
+    else:
+        initialize_indexed_space(provider, space, (slot, *range(269, 289)))
+    parent = record_for(4)
     for address, word in ((parent, 4 << 6 | 6), (parent + 16, task), (task + 0x88, parent),
                           (task + 0x78, space), (0x10810, space), (0x203b5b50, space)):
         provider.mem_write(address, struct.pack("<I", word))
@@ -612,13 +625,13 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
     provider.reg_write(UC_ARM_REG_R9, space)
     provider.mem_write(stack + 16, struct.pack("<I", 0x10100))
     provider.emu_start(0x200ab368, 0x200ab3a4, count=3000)
-    companion = 0x40400 + (slot - 1) * 64
+    companion = record_for(slot)
     assert provider.reg_read(UC_ARM_REG_PC) == 0x200ab3a4
     assert provider.mem_read(0x10100, 4) == struct.pack("<I", slot)
     assert provider.mem_read(task + 0x124, 4) == struct.pack("<I", companion)
     if bind_self:
-        provider.mem_write(0x40400, struct.pack("<I", 1 << 6 | 3))
-        provider.mem_write(0x40410, struct.pack("<I", space))
+        provider.mem_write(record_for(1), struct.pack("<I", 1 << 6 | 3))
+        provider.mem_write(record_for(1) + 16, struct.pack("<I", space))
     if initial_priority is not None:
         assert bind_self and initial_priority in (127, 255)
         if initial_file:
@@ -640,7 +653,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         provider.mem_write(space, struct.pack("<I", 0x1c000))
     prefix = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
                      boot_stack_reserve=0, partition=12, application_cpu=guest,
-                     allocate_initial_semaphore=lambda: allocate_provider_semaphore(provider, kernel, 93, 0))
+                     allocate_initial_semaphore=lambda: allocate_provider_semaphore(provider, kernel, 93, 0, record_for))
     boundary = prefix["boundary"]
     assert (boundary["r0"], boundary["r1"]) == (4, 116)
     if region_attribute is not None:
@@ -704,16 +717,21 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert limits == (lower, upper)
             guest.reg_write(UC_ARM_REG_R3, limits[0])
             guest.reg_write(UC_ARM_REG_R5, limits[1])
-        elif experimental_pages == 3 and media_startup and (handle, operation) in ((1, 93), (1, 85)) and constructor_names:
+        elif (paged or experimental_pages == 3) and media_startup and (handle, operation) in ((1, 93), (1, 85)) and constructor_names:
             free_head, slots, table, inline_slots = struct.unpack("<4I", provider.mem_read(space + 0x34, 16))
-            assert free_head == 0 and table == 0x40400 and inline_slots == 288 and 288 <= slots <= 290
+            assert free_head == 0 and 288 <= slots <= 290
+            assert (table, inline_slots) == ((space + 448, 57) if paged else (0x40400, 288))
             handler = 0x200ae594 if operation == 93 else 0x200ae518
             status = dispatch_initial_service(provider, guest, handler, admitted=True)
             allocated = guest.reg_read(UC_ARM_REG_R3)
             assert status == 0 and allocated == slots + 1
-            page_table = page + 8192
-            assert provider.mem_read(space + 0x44, 4) == struct.pack("<I", page_table)
-            record = page_table + 64 * (allocated - 289)
+            if paged:
+                record = record_for(allocated)
+                assert record == 0x904000 + (allocated - 250) * 64
+            else:
+                page_table = page + 8192
+                assert provider.mem_read(space + 0x44, 4) == struct.pack("<I", page_table)
+                record = page_table + 64 * (allocated - 289)
             assert provider.mem_read(record, 4) == struct.pack("<I", allocated << 6 | 9)
             assert provider.mem_read(record + 24, 8) == struct.pack("<II", 2 if operation == 93 else 1, 0)
             assert provider.mem_read(space + 0x14, 8) == bytes(8)
@@ -730,10 +748,10 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             if bind_self:
                 status = dispatch_initial_service(provider, guest, 0x200ae594, admitted=True)
                 value = guest.reg_read(UC_ARM_REG_R3)
-                record = 0x40400 + (value - 1) * 64
+                record = record_for(value)
                 assert provider.mem_read(record, 4) == struct.pack("<I", value << 6 | 9)
             else:
-                value = allocate_provider_semaphore(provider, kernel, 93, 0)
+                value = allocate_provider_semaphore(provider, kernel, 93, 0, record_for)
                 guest.reg_write(UC_ARM_REG_R3, value)
                 status = 0
             events[-1]["allocated"] = value
@@ -741,16 +759,17 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert first in (4096, 8192)
             status = dispatch_initial_service(provider, guest, 0x200a86dc, admitted=True)
             allocated = guest.reg_read(UC_ARM_REG_R3)
-            record = 0x40400 + (allocated - 1) * 64
-            if experimental_pages == 3 and constructor_names:
+            record = record_for(allocated)
+            if (paged or experimental_pages == 3) and constructor_names:
                 assert status == 0 and (allocated, first) == (292, 8192)
-                record = page + 8192 + 64 * (allocated - 289)
+                if not paged:
+                    record = page + 8192 + 64 * (allocated - 289)
             else:
                 assert status == 0 and allocated == (281 if first == 4096 else 282)
             base, end = struct.unpack("<II", provider.mem_read(record + 24, 8))
             assert end - base + 1 == first
             events[-1].update(region_handle=allocated, start=base, inclusive_end=end)
-        elif experimental_pages == 3 and constructor_names and (handle, operation) == (1, 19):
+        elif (paged or experimental_pages == 3) and constructor_names and (handle, operation) == (1, 19):
             assert provider.mem_read(space + 0x14, 8) == bytes(8)
             status = dispatch_initial_service(provider, guest, 0x200a9b74, admitted=True)
             assert status == 44 and guest.reg_read(UC_ARM_REG_R3) == 0
@@ -766,7 +785,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             result = guest.reg_read(UC_ARM_REG_R3)
             if experimental_pages:
                 assert status == 0 and result == 283
-                physical = 0x40400 + (result - 1) * 64
+                physical = record_for(result)
                 assert provider.mem_read(physical + 24, 8) == struct.pack("<II", page, page + 4095)
                 assert provider.mem_read(space + 24, 4) == struct.pack("<I", experimental_pages - 1)
                 events[-1].update(pool_head=page, pool_count=experimental_pages, result=result)
@@ -779,7 +798,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             allocated = guest.reg_read(UC_ARM_REG_R3)
             assert status == 0 and allocated in (284, 285)
             base = 4096 * (allocated - 283)
-            assert provider.mem_read(0x40400 + (allocated - 1) * 64 + 24, 8) == struct.pack("<II", base, base + 4095)
+            assert provider.mem_read(record_for(allocated) + 24, 8) == struct.pack("<II", base, base + 4095)
             events[-1].update(region_handle=allocated, start=base, inclusive_end=base + 4095)
         elif (handle, operation) == (285, 21) and experimental_pages:
             table = bytearray(provider.mem_read(0x18000, 4096))
@@ -806,9 +825,9 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             child_task = page + 4096
             assert status == 0 and (child, companion_handle) == (286, 287)
             for offset, slot_number in ((0x88, child), (0x124, companion_handle)):
-                linked_record = 0x40400 + (slot_number - 1) * 64
+                linked_record = record_for(slot_number)
                 assert provider.mem_read(child_task + offset, 4) == struct.pack("<I", linked_record)
-            assert provider.mem_read(0x40400 + (child - 1) * 64 + 16, 4) == struct.pack("<I", child_task)
+            assert provider.mem_read(record_for(child) + 16, 4) == struct.pack("<I", child_task)
             events[-1].update(child=child, companion=companion_handle, task_record=child_task)
         elif (handle, operation) == (286, 35) and media_startup:
             assert (first, guest.reg_read(UC_ARM_REG_R5), guest.reg_read(UC_ARM_REG_R6)) == (4, 255, 1)
@@ -819,7 +838,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         elif media_startup and handle in (286, 287):
             stack_bounds = boundary["initial_stack"]
             events[-1].update(dispatch_media_task_service(provider, guest, kernel, child_task,
-                              (stack_bounds["lower"], stack_bounds["upper"]), operation))
+                              (stack_bounds["lower"], stack_bounds["upper"]), operation, record_for))
             status = 0
         elif (handle, operation) == (286, 35) and experimental_pages == 2:
             assert (first, guest.reg_read(UC_ARM_REG_R5), guest.reg_read(UC_ARM_REG_R6)) == (4, 127, 1)
@@ -845,7 +864,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert status == 0 and result == 12
             events[-1]["result"] = result
         elif (handle, operation) == (259, 5) and sram_directory == "registered":
-            record = 0x40400 + 258 * 64
+            record = record_for(259)
             before = bytes(provider.mem_read(record, 64))
             free_head = bytes(provider.mem_read(space + 0x34, 4))
             assert first == 0x36000 and before[20:24] == struct.pack("<I", space)
@@ -856,7 +875,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             if model_space_owner:
                 allocated = guest.reg_read(UC_ARM_REG_R3)
                 assert status == 0 and allocated == 280
-                new_record = 0x40400 + (allocated - 1) * 64
+                new_record = record_for(allocated)
                 assert free_head == struct.pack("<I", new_record)
                 assert provider.mem_read(new_record, 4) == struct.pack("<I", allocated << 6 | 4)
                 base, end = struct.unpack_from("<II", before, 24)
@@ -877,7 +896,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert value == (0x507 if handle == 279 else region_attribute)
             events[-1]["attribute"] = value
         elif model_space_owner and (handle, operation) == (280, 20):
-            record = 0x40400 + 279 * 64
+            record = record_for(280)
             expected_record = bytearray(provider.mem_read(record, 64))
             flags = struct.unpack_from("<I", expected_record, 16)[0]
             attributes = guest.reg_read(UC_ARM_REG_R5)
@@ -893,7 +912,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             # The diagnostic-mask word at 0x200d4840 belongs to kernel zero-fill.
             provider.mem_map(0x200d4000, 4096, 3)
             table = bytearray(provider.mem_read(0x18000, 4096))
-            record = 0x40400 + 279 * 64
+            record = record_for(280)
             base, end = struct.unpack("<II", provider.mem_read(record + 24, 8))
             assert (base, end) == (0x61000, 0x96fff)
             pages = (end + 1 - base) // 4096
@@ -917,11 +936,11 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert limits == (0xd000a000, 0xd003ffff)
             events[-1]["bounds"] = limits
         elif operation == 7 and 257 <= handle <= 268:
-            region = query_provider_region(guest, provider, image, kernel, handle)
+            region = query_provider_region(guest, provider, image, kernel, handle, record_for(handle))
             events[-1].update(region)
             status = 0
         elif operation == 8 and 257 <= handle <= 268 and region_attribute is not None:
-            record = 0x40400 + (handle - 1) * 64
+            record = record_for(handle)
             assert provider.mem_read(record, 4) == struct.pack("<I", handle << 6 | 4)
             provider.mem_write(record + 16, struct.pack("<II", region_attribute << 12 | 11, space))
             status = call_worker_service(provider, kernel, operation, (record, 0x10100, 0, 0))
@@ -935,12 +954,12 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         elif (handle, operation, first) == (257, 6, 281) and cpu_model is not None:
             status = dispatch_initial_service(provider, guest, 0x200a8920, admitted=True)
             assert status == 0
-            bounds = struct.unpack("<II", provider.mem_read(0x40400 + 256 * 64 + 24, 8))
+            bounds = struct.unpack("<II", provider.mem_read(record_for(257) + 24, 8))
             assert bounds == (0x1000, 0xffff)
             events[-1]["restored_bounds"] = bounds
         elif operation == 6 and 257 <= handle <= 268 and region_attribute is not None:
-            record = 0x40400 + (handle - 1) * 64
-            peer = 0x40400 + (first - 1) * 64
+            record = record_for(handle)
+            peer = record_for(first)
             before = tuple(bytes(provider.mem_read(address, 64)) for address in (record, peer))
             status = call_worker_service(provider, kernel, operation, (record, first, 0, 0))
             assert status == (39 if model_space_owner else 97)
@@ -1010,7 +1029,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                     transfer_endpoint(provider, 0x200a3284, 0x68000, 0x5a100, space, nested)
                     delivered = bytes(provider.mem_read(nested, 16))
                     assert delivered == struct.pack("<4I", 130, 279, 0, 1)
-                    assert provider.mem_read(0x40400 + 278 * 64 + 32, 4) == struct.pack("<I", trial["source_record"])
+                    assert provider.mem_read(record_for(279) + 32, 4) == struct.pack("<I", trial["source_record"])
                     guest.mem_write(nested, delivered)
                     assert guest.mem_read(first + 16, 16) == bytes(16)
                     events[-1].update(status=0, directory_status=0, received_handle=279)
@@ -1155,7 +1174,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                                              (286, 179), (286, 52), (286, 116), (286, 57), (287, 133),
                                              (286, 141), (286, 137), (286, 54), (286, 63), (286, 63),
                                              (286, 63), (1, 93)))
-                            if experimental_pages == 3:
+                            if paged or experimental_pages == 3:
                                 expected.extend(((1, 93), (1, 85), (4, 94), (4, 45), (257, 5),
                                                  (292, 7), (1, 19), (316276, 7)))
                             else:
@@ -1267,12 +1286,15 @@ def main() -> None:
         result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=127,
                       modeled_task_file="", modeled_directory="registered", modeled_space_owner=True, cpu_model=label)
         launch_results.append(result)
-    for pages, priority, label in ((1, 127, "1"), (2, 127, "2"), (2, 255, "2-high"), (3, 255, "3-high")):
+    for pages, priority, label, paged in ((1, 127, "1", False), (2, 127, "2", False), (2, 255, "2-high", False),
+                                          (3, 255, "3-high", False), (2, 255, "2-paged", True)):
         with (gzip.open(args.output / f"pjfs-pool-{label}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"kernel-pool-{label}.ndjson.gz", "wt") as kernel_stream):
             result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, 7, True, priority,
                                               sram_directory="registered", model_space_owner=True,
-                                              cpu_model=UC_CPU_ARM_926, experimental_pages=pages)
+                                              cpu_model=UC_CPU_ARM_926, experimental_pages=pages, paged=paged)
+        if paged:
+            result.update(namespace_pages=5, inline_slots=57, reserved_static_slots=267)
         result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=priority,
                       modeled_task_file="", modeled_directory="registered", modeled_space_owner=True,
                       cpu_model="arm926", experimental_pages=pages)

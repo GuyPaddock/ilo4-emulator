@@ -8,10 +8,11 @@ from pathlib import Path
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_MEM_WRITE, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R10,
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R10,
                                UC_ARM_REG_SP, UC_CPU_ARM_926, UC_CPU_ARM_1176)
 
 from health_objects import processor_class
+from paged_namespace import PagedNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "recovery"))
 from firmware_integrity import IMAGE_SHA256, decode_payload
@@ -380,49 +381,27 @@ def verify_paged_namespace(kernel: bytes) -> None:
     snapshots: list[bytes] = []
     for initial_pages in (4, 5):
         cpu = make_service_machine(kernel, None)
-        cpu.mem_map(space, 4096, 3)
-        cpu.mem_map(pages, 5 * 4096, 3)
-
-        def call(entry: int, *arguments: int) -> int:
-            """Run one original kernel routine with its input registers and caller stack."""
-            for register, argument in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3), arguments):
-                cpu.reg_write(register, argument)
-            cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
-            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-            cpu.emu_start(entry, 0x11000, count=200000)
-            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
-            return cpu.reg_read(UC_ARM_REG_R0)
-
-        # Use the space creator's zero-count branch to calculate the inline byte offset.
-        cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
-        cpu.reg_write(UC_ARM_REG_R6, 0)
-        cpu.emu_start(0x2009a428, 0x2009a46c, count=32)
-        offset = cpu.reg_read(UC_ARM_REG_R8)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009a46c and offset == 448
-        call(0x200a9ebc, space, 0x10800, 0, offset)
-        assert cpu.mem_read(space + 0x3c, 8) == struct.pack("<II", space + offset, 57)
-        # The creator sets the indexed-space flag following the common initializer.
-        cpu.mem_write(space + 8, struct.pack("<I", 1))
+        namespace = PagedNamespace(cpu, space, 0x10800, pages)
         for index in reversed(range(initial_pages)):
-            call(0x200a993c, space, pages + index * 4096)
-        status = call(0x200a9c78, space, 288)
+            namespace.supply(index)
+        status = namespace.grow(288)
         if initial_pages == 4:
             assert status == 207 and cpu.mem_read(space + 0x38, 4) == struct.pack("<I", 249)
-            assert call(0x200a9e50, space, 250) == 0
-            call(0x200a993c, space, pages + 4 * 4096)
-            status = call(0x200a9c78, space, 288)
+            assert namespace.record(250) == 0
+            namespace.supply(4)
+            status = namespace.grow(288)
         assert status == 0 and cpu.mem_read(space + 0x38, 4) == struct.pack("<I", 288)
         assert cpu.mem_read(space + 0x14, 8) == bytes(8)
         # Check all record headers and both links of the circular free list.
-        records = [call(0x200a9e50, space, slot) for slot in range(1, 289)]
-        assert len(set(records)) == 288 and records[0] == space + offset
+        records = [namespace.record(slot) for slot in range(1, 289)]
+        assert len(set(records)) == 288 and records[0] == space + 448
         assert records[57::64] == [pages, pages + 8192, pages + 12288, pages + 16384]
         assert cpu.mem_read(space + 0x34, 4) == struct.pack("<I", records[0])
         for index, record in enumerate(records):
             assert cpu.mem_read(record, 4) == struct.pack("<I", (index + 1) << 6)
             expected_links = struct.pack("<II", records[(index + 1) % len(records)], records[index - 1])
             assert cpu.mem_read(record + 16, 8) == expected_links
-        assert call(0x200a9e50, space, 289) == 0
+        assert namespace.record(289) == 0
         snapshots.append(bytes(cpu.mem_read(pages, 5 * 4096)))
     assert snapshots[0] == snapshots[1]
 
