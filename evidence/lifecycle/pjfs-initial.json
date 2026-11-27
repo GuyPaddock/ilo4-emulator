@@ -154,5 +154,815 @@
       272,
       273
     ]
+  },
+  {
+    "slot": 7,
+    "calls": [
+      {
+        "handle": 4,
+        "operation": 116,
+        "first": 0,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 57,
+        "first": 24788740,
+        "status": 0
+      },
+      {
+        "handle": 7,
+        "operation": 133,
+        "first": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 141,
+        "first": 24653628,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "first": 24799356,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 315076,
+        "allocated": 274,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 25004992,
+        "allocated": 275,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 275,
+        "allocated": 276,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 7,
+        "first": 315164,
+        "index": 0,
+        "base": 4096,
+        "end": 65535,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 8,
+        "first": 65535,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 7,
+        "first": 315164,
+        "index": 2,
+        "base": 241664,
+        "end": 245759,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 6,
+        "first": 257,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 258,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 259,
+        "operation": 7,
+        "first": 315796,
+        "index": 7,
+        "base": 397312,
+        "end": 6291455,
+        "status": 0
+      },
+      {
+        "handle": 259,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 259,
+        "operation": 6,
+        "first": 258,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 259,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 260,
+        "operation": 7,
+        "first": 315796,
+        "index": 9,
+        "base": 23068672,
+        "end": 24641535,
+        "status": 0
+      },
+      {
+        "handle": 260,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 260,
+        "operation": 6,
+        "first": 259,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 260,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 261,
+        "operation": 7,
+        "first": 315796,
+        "index": 11,
+        "base": 24662016,
+        "end": 24674303,
+        "status": 0
+      },
+      {
+        "handle": 261,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 261,
+        "operation": 6,
+        "first": 260,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 261,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 262,
+        "operation": 7,
+        "first": 315796,
+        "index": 13,
+        "base": 24678400,
+        "end": 24772607,
+        "status": 0
+      },
+      {
+        "handle": 262,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 262,
+        "operation": 6,
+        "first": 261,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 262,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 263,
+        "operation": 7,
+        "first": 315796,
+        "index": 16,
+        "base": 24989696,
+        "end": 25001983,
+        "status": 0
+      },
+      {
+        "handle": 263,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 263,
+        "operation": 6,
+        "first": 262,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 263,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 264,
+        "operation": 7,
+        "first": 315796,
+        "index": 18,
+        "base": 25010176,
+        "end": 25690111,
+        "status": 0
+      },
+      {
+        "handle": 264,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 264,
+        "operation": 6,
+        "first": 263,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 264,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 265,
+        "operation": 7,
+        "first": 315796,
+        "index": 20,
+        "base": 25718784,
+        "end": 25722879,
+        "status": 0
+      },
+      {
+        "handle": 265,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 265,
+        "operation": 6,
+        "first": 264,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 265,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 266,
+        "operation": 7,
+        "first": 315796,
+        "index": 22,
+        "base": 25726976,
+        "end": 25739263,
+        "status": 0
+      },
+      {
+        "handle": 266,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 266,
+        "operation": 6,
+        "first": 265,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 266,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 267,
+        "operation": 7,
+        "first": 315796,
+        "index": 24,
+        "base": 25743360,
+        "end": 32505855,
+        "status": 0
+      },
+      {
+        "handle": 267,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 267,
+        "operation": 6,
+        "first": 266,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 267,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 268,
+        "operation": 7,
+        "first": 315796,
+        "index": 54,
+        "base": 32636928,
+        "end": 33554431,
+        "status": 0
+      },
+      {
+        "handle": 268,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 0,
+        "status": 0
+      },
+      {
+        "handle": 268,
+        "operation": 6,
+        "first": 267,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 268,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 1,
+        "operation": 172,
+        "first": 3
+      }
+    ],
+    "pc": 24644136,
+    "initial_semaphores": [
+      269,
+      270,
+      271,
+      272,
+      273
+    ],
+    "experimental_region_attribute": 0
+  },
+  {
+    "slot": 7,
+    "calls": [
+      {
+        "handle": 4,
+        "operation": 116,
+        "first": 0,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 57,
+        "first": 24788740,
+        "status": 0
+      },
+      {
+        "handle": 7,
+        "operation": 133,
+        "first": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 141,
+        "first": 24653628,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "first": 24799356,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 315076,
+        "allocated": 274,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 25004992,
+        "allocated": 275,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 275,
+        "allocated": 276,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 7,
+        "first": 315164,
+        "index": 0,
+        "base": 4096,
+        "end": 65535,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 8,
+        "first": 65535,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 7,
+        "first": 315164,
+        "index": 2,
+        "base": 241664,
+        "end": 245759,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 6,
+        "first": 257,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 258,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 259,
+        "operation": 7,
+        "first": 315796,
+        "index": 7,
+        "base": 397312,
+        "end": 6291455,
+        "status": 0
+      },
+      {
+        "handle": 259,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 259,
+        "operation": 6,
+        "first": 258,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 259,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 260,
+        "operation": 7,
+        "first": 315796,
+        "index": 9,
+        "base": 23068672,
+        "end": 24641535,
+        "status": 0
+      },
+      {
+        "handle": 260,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 260,
+        "operation": 6,
+        "first": 259,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 260,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 261,
+        "operation": 7,
+        "first": 315796,
+        "index": 11,
+        "base": 24662016,
+        "end": 24674303,
+        "status": 0
+      },
+      {
+        "handle": 261,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 261,
+        "operation": 6,
+        "first": 260,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 261,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 262,
+        "operation": 7,
+        "first": 315796,
+        "index": 13,
+        "base": 24678400,
+        "end": 24772607,
+        "status": 0
+      },
+      {
+        "handle": 262,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 262,
+        "operation": 6,
+        "first": 261,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 262,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 263,
+        "operation": 7,
+        "first": 315796,
+        "index": 16,
+        "base": 24989696,
+        "end": 25001983,
+        "status": 0
+      },
+      {
+        "handle": 263,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 263,
+        "operation": 6,
+        "first": 262,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 263,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 264,
+        "operation": 7,
+        "first": 315796,
+        "index": 18,
+        "base": 25010176,
+        "end": 25690111,
+        "status": 0
+      },
+      {
+        "handle": 264,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 264,
+        "operation": 6,
+        "first": 263,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 264,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 265,
+        "operation": 7,
+        "first": 315796,
+        "index": 20,
+        "base": 25718784,
+        "end": 25722879,
+        "status": 0
+      },
+      {
+        "handle": 265,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 265,
+        "operation": 6,
+        "first": 264,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 265,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 266,
+        "operation": 7,
+        "first": 315796,
+        "index": 22,
+        "base": 25726976,
+        "end": 25739263,
+        "status": 0
+      },
+      {
+        "handle": 266,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 266,
+        "operation": 6,
+        "first": 265,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 266,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 267,
+        "operation": 7,
+        "first": 315796,
+        "index": 24,
+        "base": 25743360,
+        "end": 32505855,
+        "status": 0
+      },
+      {
+        "handle": 267,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 267,
+        "operation": 6,
+        "first": 266,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 267,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 268,
+        "operation": 7,
+        "first": 315796,
+        "index": 54,
+        "base": 32636928,
+        "end": 33554431,
+        "status": 0
+      },
+      {
+        "handle": 268,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 268,
+        "operation": 6,
+        "first": 267,
+        "status": 97
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 268,
+        "modeled_admission": true,
+        "status": 16
+      },
+      {
+        "handle": 1,
+        "operation": 172,
+        "first": 3
+      }
+    ],
+    "pc": 24644136,
+    "initial_semaphores": [
+      269,
+      270,
+      271,
+      272,
+      273
+    ],
+    "experimental_region_attribute": 7
   }
 ]

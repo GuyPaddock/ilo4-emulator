@@ -52,7 +52,7 @@ def call_worker_service(cpu: Uc, kernel: bytes, operation: int, arguments: tuple
     """Execute the admitted task service with four handler arguments and retain guest memory effects."""
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + operation * 8)
     assert (target, adapter, kind) == {
-        7: (0x200a8bec, 6, 4), 33: (0x200ab8f0, 17, 6), 35: (0x200ab61c, 18, 6),
+        6: (0x200a8920, 5, 4), 7: (0x200a8bec, 6, 4), 8: (0x200a8c30, 7, 4), 33: (0x200ab8f0, 17, 6), 35: (0x200ab61c, 18, 6),
         104: (0x200ac7c0, 6, 6), 105: (0x200ac778, 2, 6), 141: (0x200ad27c, 2, 6),
         57: (0x200ab450, 5, 6), 116: (0x200a5904, 4, 6), 133: (0x200a6550, 5, 5),
         92: (0x200aa484, 30, 6), 95: (0x200aa730, 30, 6),

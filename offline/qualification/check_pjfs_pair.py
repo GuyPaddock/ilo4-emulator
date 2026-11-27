@@ -444,7 +444,7 @@ def verify_broker_route(kernel: bytes, verb: str, target: int) -> None:
 
 
 def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: TextIO,
-                             kernel_stream: TextIO) -> dict[str, object]:
+                             kernel_stream: TextIO, region_attribute: int | None = None) -> dict[str, object]:
     """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     provider = initialize_service_directory(kernel)
@@ -483,7 +483,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         machine.emu_stop()
 
     guest.hook_add(UC_HOOK_INTR, observe)
-    for _ in range(16):
+    for _ in range(64):
         handle, operation, first = (guest.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3))
         events.append(dict(handle=handle, operation=operation, first=first))
         if (handle, operation) == (4, 116):
@@ -515,17 +515,42 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             events[-1]["allocated"] = value
             guest.reg_write(UC_ARM_REG_R3, value)
             status = 0
-        elif (handle, operation) == (257, 7):
+        elif operation == 7 and 257 <= handle <= 268:
             region = query_provider_region(guest, provider, image, kernel, handle)
             events[-1].update(region)
             status = 0
+        elif operation == 8 and 257 <= handle <= 268 and region_attribute is not None:
+            record = 0x40400 + (handle - 1) * 64
+            assert provider.mem_read(record, 4) == struct.pack("<I", handle << 6 | 4)
+            provider.mem_write(record + 16, struct.pack("<II", region_attribute << 12 | 11, space))
+            status = call_worker_service(provider, kernel, operation, (record, 0x10100, 0, 0))
+            value = int.from_bytes(provider.mem_read(0x10100, 4), "little")
+            assert value == region_attribute and status == 0
+            guest.reg_write(UC_ARM_REG_R3, value)
+            events[-1]["attribute"] = value
+        elif operation == 6 and 257 <= handle <= 268 and region_attribute is not None:
+            record = 0x40400 + (handle - 1) * 64
+            peer = 0x40400 + (first - 1) * 64
+            before = tuple(bytes(provider.mem_read(address, 64)) for address in (record, peer))
+            status = call_worker_service(provider, kernel, operation, (record, first, 0, 0))
+            assert status == 97
+            assert before == tuple(bytes(provider.mem_read(address, 64)) for address in (record, peer))
+        elif (handle, operation) == (0, 6) and region_attribute is not None:
+            # The HEALTH supervisor controls reject this null-handle call before handler entry.
+            status = 16
+            events[-1]["modeled_admission"] = True
         else:
             break
-        assert status == 0
+        assert status == 0 or operation == 6, (handle, operation, first, status)
         events[-1]["status"] = status
         guest.reg_write(UC_ARM_REG_R0, status)
         guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
     expected = [(4, 116), (4, 57), (slot, 133), (4, 141), (4, 104), (1, 93), (1, 93), (1, 93), (257, 7), (257, 8)]
+    if region_attribute is not None:
+        for handle in range(258, 269):
+            expected.extend(((handle, 7), (handle, 8), (handle, 6), (0, 6)))
+        expected.append((1, 172))
+        assert events[-1]["first"] == 3
     assert [(event["handle"], event["operation"]) for event in events] == expected
     assert [event["allocated"] for event in events if "allocated" in event] == [274, 275, 276]
     return dict(slot=slot, calls=events, pc=guest.reg_read(UC_ARM_REG_PC),
@@ -594,6 +619,13 @@ def main() -> None:
         with (gzip.open(args.output / f"pjfs-initial-{slot}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"kernel-initial-{slot}.ndjson.gz", "wt") as kernel_stream):
             launch_results.append(replay_initial_companion(image, kernel, slot, stream, kernel_stream))
+    for attribute in (0, 7):
+        label = f"initial-attribute-{attribute}"
+        with (gzip.open(args.output / f"pjfs-{label}.ndjson.gz", "wt") as stream,
+              gzip.open(args.output / f"kernel-{label}.ndjson.gz", "wt") as kernel_stream):
+            result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, attribute)
+        result["experimental_region_attribute"] = attribute
+        launch_results.append(result)
     (args.output / "pjfs-initial.json").write_text(json.dumps(launch_results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
 
