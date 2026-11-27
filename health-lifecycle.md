@@ -641,3 +641,23 @@ Software-interrupt entry into the supervisor vector and backing for its stack pa
 HEALTH's first operation 30 on object 4 returns status zero and processor class 0x180f. Its startup also creates and activates the priority-190 child at 0xb2ee4. At its first wait, the parent issues operation 152 on handle 46. The request moves from the parent to the reciprocal endpoint queue. HEALTH enters state 21 and the scheduler dispatches partition 9. This child is the libc error handler. The continuous path has yet to dispatch it, resume the parent, or create the thermal fan worker. Device and clock inputs remain those of the offline boot fixture. [Boot, syscall and dispatch trace](evidence/lifecycle/partition-image-buffer.ndjson)
 
 An exploratory continuation followed the remaining initial tasks through partition 49. During its operation 152 the scheduler ran ResourceManager, which reached a read at 0x200a38a8 from modified virtual address 0x1205cdb0. The active page descriptor was 0x221d9ffe. Its physical page, 0x221d9000, is the same page observed for DVI's upper stack at its first dispatch. The checked page adapter permits the outgoing application's own translated accesses. Qualifying this transfer requires tying ResourceManager's operand to the pending sender's descriptor and checking the mapping through completion. This continuation is outside the archived trace.
+
+### First ResourceManager reply to a blocked partition
+
+The image-buffer replay now follows all 49 initial task entries. DVI's first blocking send leaves its persistent request paired with the manager's request. The replay saves the DVI task, namespace, saved return PC, local descriptor address and the physical stack page on which the sender accessed it. At the stock descriptor transfer, the kernel's current task is named ResourceManager. Both request records point to each other. The manager's translated destination resolves to the sender's saved page, whose complete contents still match the sender-side snapshot. DVI is already runnable at the transfer instruction. Its return to user mode occurs later.
+
+The emulator exposes that one translated page until the supervisor run stops at dispatch. Stock instructions consume the manager's four-word descriptor (128, 138, 1024, 0). The reply changes DVI's descriptor from four zero words to (0, 138, 1024, 1). Every other byte on that 4 KiB page retains its original value. The native request cursor advances by 16, its peer link clears and the request returns to DVI. The kernel restores DVI in user mode at its saved operation-152 return address, 0x1780a28, with R0 equal to zero. The meaning of the reply's second word remains open.
+
+This run verifies the complete first DVI reply under the existing bank and board fixtures. HEALTH's own request on handle 46 remains a separate transaction. Continuous boot has reached its error-handler constructor, while the fan constructor and first acquisition still have the staged coverage described above. [Cold-boot trace](evidence/lifecycle/partition-image-buffer.ndjson) · [Dispatch verifier](offline/qualification/dispatched_startup.py)
+
+After the reply, DVI executes its own user code. The native clock query and timer creation succeed, returning timer handle 47. DVI arms that timer and requests operation 153 on it. The checked trace ends before the supervisor processes the wait. A separate exploratory continuation encountered a cross-partition read at kernel PC 0x200a38a0, address 0x1403fda0, during that wait. The live request pair links ResourceManager to the task object for partition 2 (STACKVAS). The active page descriptor is 0x224ceffe. This run has no sender-side snapshot of the STACKVAS descriptor or its backing to compare against that transfer. The DVI reply page is unmapped at dispatch and supplies no backing for this second transfer.
+
+To reproduce this dispatch trace in the qualification Python environment, run the following from the unpacked archive with the pinned stock inputs.
+
+```sh
+python -B offline/qualification/check_root_boot.py /path/to/firmware.bin /path/to/app.elf \
+  --prepare-regions --iterate --elf-source --board-mib 128 --translation-tables \
+  --copy-stacks --boot-clocks --publish-request --startup-stage image-buffer \
+  --trace /tmp/health-image-buffer.ndjson
+cmp /tmp/health-image-buffer.ndjson evidence/lifecycle/partition-image-buffer.ndjson
+```
