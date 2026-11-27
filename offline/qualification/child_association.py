@@ -7,6 +7,27 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_SPSR, UC_ARM_REG_R4, 
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
 
+def enter_task_supervisor(cpu: Uc, guest: Uc) -> tuple[int, int, int, int, int]:
+    """Model ARM exception entry for the current partition task at its stopped syscall."""
+    task = struct.unpack("<I", cpu.mem_read(0x203b5b4c, 4))[0]
+    user_pc = guest.reg_read(UC_ARM_REG_PC)
+    user_sp = guest.reg_read(UC_ARM_REG_SP)
+    user_lr = guest.reg_read(UC_ARM_REG_LR)
+    # The application fixture runs ARM code with supervisor defaults. Model user entry.
+    status = guest.reg_read(UC_ARM_REG_CPSR)
+    if status & 31 != 16:
+        status = (status & 0xf0000000) | 0x10
+    cpu.reg_write(UC_ARM_REG_CPSR, 0x1f)
+    for reg in (*range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1), UC_ARM_REG_SP, UC_ARM_REG_LR):
+        cpu.reg_write(reg, guest.reg_read(reg))
+    cpu.reg_write(UC_ARM_REG_CPSR, 0x93)
+    cpu.reg_write(UC_ARM_REG_SPSR, status)
+    cpu.reg_write(UC_ARM_REG_LR, user_pc)
+    cpu.mem_write(0x200c2eb4, struct.pack("<I", task))
+    cpu.mem_protect(0x200c2000, 4096, 3)
+    return task, user_pc, user_sp, user_lr, status
+
+
 class ChildAssociation:
     """Retain the modeled allocation and stock list state for one libc child."""
 
@@ -447,23 +468,7 @@ class ChildAssociation:
         cpu = self.cpu
         if not self.suspensions:
             cpu.mem_map(0xa0003000, 4096, 3)
-        task = struct.unpack("<I", cpu.mem_read(0x203b5b4c, 4))[0]
-        user_pc = guest.reg_read(UC_ARM_REG_PC)
-        user_sp = guest.reg_read(UC_ARM_REG_SP)
-        user_lr = guest.reg_read(UC_ARM_REG_LR)
-        # The application fixture runs ARM code with supervisor defaults. Model user entry.
-        status = guest.reg_read(UC_ARM_REG_CPSR)
-        if status & 31 != 16:
-            status = (status & 0xf0000000) | 0x10
-        cpu.reg_write(UC_ARM_REG_CPSR, 0x1f)
-        for reg in (*range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1), UC_ARM_REG_SP, UC_ARM_REG_LR):
-            cpu.reg_write(reg, guest.reg_read(reg))
-        cpu.reg_write(UC_ARM_REG_CPSR, 0x93)
-        cpu.reg_write(UC_ARM_REG_SPSR, status)
-        cpu.reg_write(UC_ARM_REG_LR, user_pc)
-        cpu.mem_write(0x200c2eb4, struct.pack("<I", task))
-        cpu.mem_protect(0x200c2000, 4096, 3)
-        return task, user_pc, user_sp, user_lr, status
+        return enter_task_supervisor(cpu, guest)
 
     def suspend_call(self, guest: Uc, handler: int) -> int:
         """Enter the normal SVC vector and preserve the stock reschedule frame."""

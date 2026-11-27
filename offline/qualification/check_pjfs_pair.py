@@ -12,9 +12,10 @@ from typing import TextIO
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R9, UC_ARM_REG_SP)
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R9, UC_ARM_REG_R12, UC_ARM_REG_CPSR, UC_ARM_REG_SP)
 
 from check_child_frame import run_frame
+from child_association import enter_task_supervisor
 from filesystem_reply import FilesystemReply, transfer_endpoint
 from health_lifecycle import Trace, map_partition, startup
 from pjfs_worker_creation import call_worker_service, probe_worker_creation, query_provider_region
@@ -443,8 +444,34 @@ def verify_broker_route(kernel: bytes, verb: str, target: int) -> None:
         assert cpu.reg_read(UC_ARM_REG_R2) == 1
 
 
+def dispatch_initial_service(provider: Uc, guest: Uc, handler: int, admitted: bool = False) -> int:
+    """Check PJFS syscall dispatch through the normal vector and user return."""
+    entered = []
+
+    def observe(machine: Uc, address: int, size: int, data: object) -> None:
+        """Record dispatch to the expected service body."""
+        entered.append(address)
+
+    saved = provider.context_save()
+    hook = provider.hook_add(UC_HOOK_CODE, observe, begin=handler, end=handler)
+    try:
+        _, pc, sp, lr, user_status = enter_task_supervisor(provider, guest)
+        provider.emu_start(0x20001008, pc, count=4096)
+        assert entered == ([handler] if admitted else [])
+        assert provider.reg_read(UC_ARM_REG_PC) == pc and provider.reg_read(UC_ARM_REG_CPSR) == user_status
+        assert provider.reg_read(UC_ARM_REG_SP) == sp and provider.reg_read(UC_ARM_REG_LR) == lr
+        for reg in range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1):
+            guest.reg_write(reg, provider.reg_read(reg))
+        status = guest.reg_read(UC_ARM_REG_R0)
+    finally:
+        provider.hook_del(hook)
+        provider.mem_protect(0x200c2000, 4096, 5)
+        provider.context_restore(saved)
+    return status
+
+
 def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: TextIO,
-                             kernel_stream: TextIO, region_attribute: int | None = None) -> dict[str, object]:
+                             kernel_stream: TextIO, region_attribute: int | None = None, bind_self: bool = False) -> dict[str, object]:
     """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     provider = initialize_service_directory(kernel)
@@ -468,11 +495,24 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
     assert provider.reg_read(UC_ARM_REG_PC) == 0x200ab3a4
     assert provider.mem_read(0x10100, 4) == struct.pack("<I", slot)
     assert provider.mem_read(task + 0x124, 4) == struct.pack("<I", companion)
+    if bind_self:
+        provider.mem_write(0x40400, struct.pack("<I", 1 << 6 | 3))
+        provider.mem_write(0x40410, struct.pack("<I", space))
     prefix = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
                      boot_stack_reserve=0, partition=12, application_cpu=guest,
                      allocate_initial_semaphore=lambda: allocate_provider_semaphore(provider, kernel, 93, 0))
     boundary = prefix["boundary"]
     assert (boundary["r0"], boundary["r1"]) == (4, 116)
+    if region_attribute is not None:
+        # Model the initial companion as already dispatched, as in the HEALTH launch.
+        provider.mem_write(0x203b5b40, struct.pack("<I", companion))
+        provider.mem_write(task + 0x158, bytes(4))
+        provider.mem_write(0x203b5b34, bytes(4))
+        provider.mem_map(0xa0003000, 4096, 3)
+        # The kernel machine fetches the stock user continuation when the vector returns.
+        page = guest.reg_read(UC_ARM_REG_PC) & ~4095
+        provider.mem_map(page, 4096, 5)
+        provider.mem_write(page, bytes(guest.mem_read(page, 4096)))
     events = []
 
     def observe(machine: Uc, interrupt: int, data: object) -> None:
@@ -483,7 +523,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         machine.emu_stop()
 
     guest.hook_add(UC_HOOK_INTR, observe)
-    for _ in range(64):
+    for _ in range(100):
         handle, operation, first = (guest.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3))
         events.append(dict(handle=handle, operation=operation, first=first))
         if (handle, operation) == (4, 116):
@@ -511,10 +551,18 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             guest.reg_write(UC_ARM_REG_R3, limits[0])
             guest.reg_write(UC_ARM_REG_R5, limits[1])
         elif (handle, operation) == (1, 93):
-            value = allocate_provider_semaphore(provider, kernel, 93, 0)
+            if events[-2].get("status") == 5 and not bind_self:
+                break
+            if bind_self:
+                status = dispatch_initial_service(provider, guest, 0x200ae594, admitted=True)
+                value = guest.reg_read(UC_ARM_REG_R3)
+                record = 0x40400 + (value - 1) * 64
+                assert provider.mem_read(record, 4) == struct.pack("<I", value << 6 | 9)
+            else:
+                value = allocate_provider_semaphore(provider, kernel, 93, 0)
+                guest.reg_write(UC_ARM_REG_R3, value)
+                status = 0
             events[-1]["allocated"] = value
-            guest.reg_write(UC_ARM_REG_R3, value)
-            status = 0
         elif operation == 7 and 257 <= handle <= 268:
             region = query_provider_region(guest, provider, image, kernel, handle)
             events[-1].update(region)
@@ -536,12 +584,19 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert status == 97
             assert before == tuple(bytes(provider.mem_read(address, 64)) for address in (record, peer))
         elif (handle, operation) == (0, 6) and region_attribute is not None:
-            # The HEALTH supervisor controls reject this null-handle call before handler entry.
-            status = 16
-            events[-1]["modeled_admission"] = True
+            status = dispatch_initial_service(provider, guest, 0x200a8920)
+            assert status == 16
+            events[-1]["handler_entered"] = False
+        elif (handle, operation) == (1, 172) and region_attribute is not None:
+            index, value = guest.reg_read(UC_ARM_REG_R5), guest.reg_read(UC_ARM_REG_R6)
+            status = dispatch_initial_service(provider, guest, 0x200b0484, admitted=bind_self)
+            assert status == (0 if bind_self else 5)
+            events[-1].update(handler_entered=bind_self, index=index, value=value)
+            if bind_self:
+                assert provider.mem_read(space + 0x194 + index * 4, 4) == struct.pack("<I", value)
         else:
             break
-        assert status == 0 or operation == 6, (handle, operation, first, status)
+        assert status == 0 or operation in (6, 172), (handle, operation, first, status)
         events[-1]["status"] = status
         guest.reg_write(UC_ARM_REG_R0, status)
         guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
@@ -549,10 +604,12 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
     if region_attribute is not None:
         for handle in range(258, 269):
             expected.extend(((handle, 7), (handle, 8), (handle, 6), (0, 6)))
-        expected.append((1, 172))
-        assert events[-1]["first"] == 3
+        expected.extend([(1, 172)] * (4 if bind_self else 1))
+        expected.append((1, 93))
+        if bind_self:
+            expected.extend(((1, 93), (4, 32)))
     assert [(event["handle"], event["operation"]) for event in events] == expected
-    assert [event["allocated"] for event in events if "allocated" in event] == [274, 275, 276]
+    assert [event["allocated"] for event in events if "allocated" in event] == list(range(274, 279 if bind_self else 277))
     return dict(slot=slot, calls=events, pc=guest.reg_read(UC_ARM_REG_PC),
                 initial_semaphores=sorted(boundary["allocated_semaphores"]))
 
@@ -619,12 +676,13 @@ def main() -> None:
         with (gzip.open(args.output / f"pjfs-initial-{slot}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"kernel-initial-{slot}.ndjson.gz", "wt") as kernel_stream):
             launch_results.append(replay_initial_companion(image, kernel, slot, stream, kernel_stream))
-    for attribute in (0, 7):
-        label = f"initial-attribute-{attribute}"
+    for attribute, bind_self in ((0, False), (7, False), (7, True)):
+        label = "initial-self-bound" if bind_self else f"initial-attribute-{attribute}"
         with (gzip.open(args.output / f"pjfs-{label}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"kernel-{label}.ndjson.gz", "wt") as kernel_stream):
-            result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, attribute)
+            result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, attribute, bind_self)
         result["experimental_region_attribute"] = attribute
+        result["modeled_self_binding"] = bind_self
         launch_results.append(result)
     (args.output / "pjfs-initial.json").write_text(json.dumps(launch_results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
