@@ -3,12 +3,13 @@
 import struct
 
 from unicorn import UC_HOOK_CODE, Uc
-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R6
+from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3,
+                               UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_SP)
 
 from root_timer import deliver_clock_interrupt
 
 
-def check_image_resource(cpu: Uc, events: list[dict[str, int | str]]) -> None:
+def check_image_resource(cpu: Uc, events: list[dict[str, int | str]], stage: str) -> None:
     """Back the declared FYI region privately and follow root's first resource retry."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -71,3 +72,52 @@ def check_image_resource(cpu: Uc, events: list[dict[str, int | str]]) -> None:
     run_to(0x20020ef4)
     assert word(0x203b5b4c) == child and cpu.reg_read(UC_ARM_REG_R6) == 0xf8000000
     events.append(dict(phase="gkimg first bank read pending", task=child, address=cpu.reg_read(UC_ARM_REG_R6)))
+    if stage == "board-resource":
+        return
+
+    descriptor = cpu.reg_read(UC_ARM_REG_R7)
+    catalog = word(descriptor + 4)
+    base, length = struct.unpack("<II", cpu.mem_read(descriptor + 16, 8))
+    assert (base, length) == (0xf8000000, 0x1000000)
+    # Both bank contents are experimental inputs. Guest access is read-only.
+    copied = stage == "bank-copy"
+    contents = bytes(cpu.mem_read(0xf9000000, length)) if copied else b"\xff" * length
+    cpu.mem_map(base, length, 1)
+    cpu.mem_write(base, contents)
+    run_to(0x200213e0)
+    count = cpu.reg_read(UC_ARM_REG_R0)
+    assert count == (5 if copied else 0)
+    entries = bytearray(cpu.mem_read(catalog, count * 64)) if count else bytearray()
+    events.append(dict(phase="gkimg catalog", task=child, base=base, size=length, entries=count,
+                       backing="copy of archived bank" if copied else "synthetic all ff"))
+    offsets = (0, 0x440, 0xef0000, 0xf70000, 0xff0000)
+    for index in range(count):
+        row = entries[index * 64:(index + 1) * 64]
+        status, _, kind, _, offset, _, size = struct.unpack_from("<7I", row)
+        assert offset == offsets[index] and size <= length - offset
+        events.append(dict(phase="catalog record", index=index, status=status, kind=kind,
+                           offset=offset, size=size))
+        # The caller requests 64 KiB alignment. The stock formatter fills two fields before IPC.
+        lower = offset & ~0xffff
+        extent = ((offset - lower + size + 0xffff) // 65536) * 65536
+        struct.pack_into("<I", entries, index * 64 + 20, lower)
+        struct.pack_into("<I", entries, index * 64 + 28, extent)
+    run_to(0x200359d8)
+    sp = cpu.reg_read(UC_ARM_REG_SP)
+    assert word(0x203b5b4c) == root and cpu.reg_read(UC_ARM_REG_R0) == 0
+    assert struct.unpack("<3I", cpu.mem_read(sp + 48, 12)) == (0, len(entries), len(entries))
+    destination = word(0x20035bac)
+    if entries:
+        assert bytes(cpu.mem_read(destination, len(entries))) == entries
+    events.append(dict(phase="ILOMAIN catalog reply", task=root, status=0, returned_bytes=len(entries)))
+    run_to(0x20035a84)
+    selected = cpu.reg_read(UC_ARM_REG_R6)
+    assert selected == (destination + 64 if copied else 0)
+    events.append(dict(phase="ILOMAIN catalog selection", record=selected))
+    if copied:
+        run_to(0x20035acc)
+        assert cpu.reg_read(UC_ARM_REG_R1) == 3 and cpu.reg_read(UC_ARM_REG_R3) == 0x448
+        events.append(dict(phase="ILOMAIN selected image request", service=3, argument=0x448))
+    else:
+        run_to(0x20035cd0)
+        events.append(dict(phase="ILOMAIN empty catalog branch", pc=0x20035cd0))

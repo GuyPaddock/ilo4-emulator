@@ -1,0 +1,37 @@
+{"phase": "stream initialization", "stream3": 537896924, "stream4": 537896940}
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "return", "pc": 536910732, "r0": 0}
+{"phase": "ResourceManager entry", "task": 671039488, "root_state": 21, "root_resume": 537463712}
+{"phase": "root resumed", "task": 572264448, "pc": 537463712, "sp": 543926556}
+{"phase": "root wait requested", "pc": 537408452, "high": 0, "low": 536870912}
+{"phase": "waiting at Idle dispatch", "task": "Initial", "state": 21, "resume": 537463544}
+{"phase": "waiting at Idle dispatch", "task": "ResourceManager", "state": 21, "resume": 537471816}
+{"phase": "Idle entry", "task": 572268544, "pc": 537621244}
+{"phase": "counter schedule", "callbacks": 2, "first": 124999}
+{"phase": "callback returned", "counter": 124999, "seconds": 60, "fraction": 536866617, "queued": 0, "root_state": 21}
+{"phase": "callback returned", "counter": 125000, "seconds": 60, "fraction": 536870912, "queued": 537850720, "root_state": 21}
+{"phase": "root timer resumed", "task": 572264448, "pc": 537463544, "sp": 543926768}
+{"phase": "wait returned and requested again", "status": 0, "high": 0, "low": 536870912}
+{"phase": "wait completed", "cycle": 2, "counter": 250000, "status": 0}
+{"phase": "wait completed", "cycle": 40, "counter": 5000000, "status": 0}
+{"phase": "wait completed", "cycle": 80, "counter": 10000000, "status": 0}
+{"phase": "board data copy requested", "pc": 537088564, "source": 536870912, "destination": 537995712, "length": 28}
+{"phase": "stock board record writers", "pattern": "bank-copy", "first_copy": 28, "second_copy": 36, "published_bytes": 60, "blocks": 134, "block_addresses_sha256": "4b18bb9d7114a6ba17d04ac8d5b7a7a95b293edb8f2bf6f97d8c012f75f9b22d", "stop": 537088804}
+{"phase": "formatted board fields", "first_hex": "302e30312e37392b", "second_hex": "322e37372e32", "stop": 537088840}
+{"phase": "stock flash readback", "source": 4194302908, "size": 1028, "header_offset": 6940}
+{"phase": "kernel task create returned", "priority": 127, "entry": 537009116, "stack": 12288, "status": 0}
+{"phase": "unbacked RAM clear requested", "destination": 1744764928, "value": 0, "length": 128}
+{"phase": "MRFYIRAM clear completed", "row": 19, "start": 1744764928, "size": 16384, "backing": "private modeled RAM"}
+{"phase": "CONGKIMG lookup", "status": 138, "handle": 0}
+{"phase": "gkimg entry", "task": 671064064, "entry": 537009116, "priority": 127}
+{"phase": "CONGKIMG lookup", "status": 0, "handle": 671059456, "counter": 10005000}
+{"phase": "gkimg first bank read pending", "task": 671064064, "address": 4160749568}
+{"phase": "gkimg catalog", "task": 671064064, "base": 4160749568, "size": 16777216, "entries": 5, "backing": "copy of archived bank"}
+{"phase": "catalog record", "index": 0, "status": 4, "kind": 65535, "offset": 0, "size": 16777216}
+{"phase": "catalog record", "index": 1, "status": 4, "kind": 268435464, "offset": 1088, "size": 13774188}
+{"phase": "catalog record", "index": 2, "status": 4, "kind": 268435458, "offset": 15663104, "size": 487427}
+{"phase": "catalog record", "index": 3, "status": 4, "kind": 268435458, "offset": 16187392, "size": 487427}
+{"phase": "catalog record", "index": 4, "status": 2, "kind": 0, "offset": 16711680, "size": 65536}
+{"phase": "ILOMAIN catalog reply", "task": 572264448, "status": 0, "returned_bytes": 320}
+{"phase": "ILOMAIN catalog selection", "record": 537992628}
+{"phase": "ILOMAIN selected image request", "service": 3, "argument": 1096}

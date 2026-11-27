@@ -21,7 +21,7 @@ from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel, make_service_machine
 
 
-HEADER_STAGES = {"board-outer": 0x1b1c, "board-kernel": 0xef1b1c, "board-resource": 0x1b1c}
+HEADER_STAGES = {"board-outer": 0x1b1c, "board-kernel": 0xef1b1c, "board-resource": 0x1b1c, "bank-empty": 0x1b1c, "bank-copy": 0x1b1c}
 BOARD_PROBES = ("board-zero", "board-pattern", *HEADER_STAGES)
 TIMER_STAGES = ("timer-stepped", "timer-delayed", "timer-repeated", *BOARD_PROBES)
 WAIT_STAGES = ("root-timer-wait", *TIMER_STAGES)

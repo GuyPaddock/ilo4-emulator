@@ -59,8 +59,8 @@ def compare_board_copy(cpu: Uc, stage: str, events: list[dict[str, int | str]], 
 
     if board_page is not None:
         check_board_startup(cpu, board_page, events)
-        if stage == "board-resource":
-            check_image_resource(cpu, events)
+        if stage in ("board-resource", "bank-empty", "bank-copy"):
+            check_image_resource(cpu, events, stage)
 
 
 def check_board_startup(cpu: Uc, handoff: BoardHandoff, events: list[dict[str, int | str]]) -> None:
