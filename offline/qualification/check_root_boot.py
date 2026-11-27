@@ -9,7 +9,7 @@ from pathlib import Path
 
 from unicorn import UC_HOOK_CODE, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
-                               UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R10, UC_ARM_REG_SP,
+                               UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R10, UC_ARM_REG_SP,
                                UC_CPU_ARM_926)
 
 from partition_iterator import check_partition_iteration
@@ -78,6 +78,50 @@ def prepare_elf_source(cpu: Uc, image: bytes, base: int) -> int:
     assert struct.unpack("<5I", cpu.mem_read(context, 20)) == (base, 0, 32, section_count, base + section_offset)
     cpu.context_restore(saved)
     return context
+
+
+def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None) -> None:
+    """Follow the dispatched Initial task through its first suspension on this fixture."""
+    for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, 0x2000),
+                       (0x20121000, 4096), (0x20124000, 4096), (0x20126000, 4096), (0x203b2000, 4096)):
+        cpu.mem_map(base, size, 3)
+    events: list[dict[str, int | str]] = []
+
+    def observe(machine: Uc, address: int, size: int, phase: str) -> None:
+        """Record the task creation arguments and the status returned by stock execution."""
+        event: dict[str, int | str] = dict(phase=phase, pc=address, r0=machine.reg_read(UC_ARM_REG_R0))
+        if phase == "create":
+            name = bytes(machine.mem_read(machine.reg_read(UC_ARM_REG_R3), 16)).split(b"\0")[0].decode()
+            event.update(name=name, entry=machine.reg_read(UC_ARM_REG_R1), stack_size=machine.reg_read(UC_ARM_REG_R2))
+        events.append(event)
+
+    heap_requests: list[tuple[int, int, int, int]] = []
+
+    def observe_heap(machine: Uc, address: int, size: int, data: object) -> None:
+        """Record growth requests while the observed task creation is active."""
+        if events and events[-1]["phase"] == "create":
+            lower, upper = struct.unpack("<II", machine.mem_read(machine.reg_read(UC_ARM_REG_R5), 8))
+            heap_requests.append((lower, upper, machine.reg_read(UC_ARM_REG_R1), machine.reg_read(UC_ARM_REG_R6)))
+
+    cpu.hook_add(UC_HOOK_CODE, observe_heap, begin=0x20098c4c, end=0x20098c4c)
+    for address, phase in ((0x20009b88, "create"), (0x20009b8c, "return")):
+        cpu.hook_add(UC_HOOK_CODE, observe, user_data=phase, begin=address, end=address)
+    cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x200b0a00, count=40000000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0a00
+    assert events == [dict(phase="create", pc=0x20009b88, r0=254, name="ResourceManager",
+                           entry=0x200098b0, stack_size=1536), dict(phase="return", pc=0x20009b8c, r0=161)]
+    assert heap_requests == [(4096, 4096, 8192, 4096)] * 2 + [(4096, 4096, 5956, 1860)]
+    for index, (lower, upper, proposed, amount) in enumerate(heap_requests, start=1):
+        events.insert(index, dict(phase="heap growth", lower=lower, upper=upper, proposed_end=proposed, bytes=amount))
+    saved_sp, saved_pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
+    assert (saved_sp, saved_pc) == (0x206baa28, 0x20092c28)
+    events.append(dict(phase="suspended", task=initial, saved_sp=saved_sp, saved_pc=saved_pc))
+    cpu.emu_start(0x200b0a00, 0x200b72fc, count=50000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc and cpu.reg_read(UC_ARM_REG_SP) == 0x203b5aa8
+    assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", idle)
+    events.append(dict(phase="Idle entry", task=idle, pc=0x200b72fc, sp=0x203b5aa8))
+    if trace is not None:
+        trace.write_text("".join(json.dumps(event) + "\n" for event in events))
 
 
 def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | None = None,
@@ -209,7 +253,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     # The baseline selects Initial directly. The scheduler variant enters through the boot dispatcher.
     initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
-    if startup_stage == "schedule-root":
+    if startup_stage in ("schedule-root", "root-handoff"):
         # Reserve a scheduler stack distinct from the fixture's later supervisor stacks.
         cpu.mem_map(0x1800000, 0x4000, 3)
         cpu.reg_write(UC_ARM_REG_SP, 0x1804000)
@@ -219,6 +263,10 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_SP) == sp
         assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
         assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", 0x1803fa4, 0x2009f428)
+        if startup_stage == "root-handoff":
+            idle = int.from_bytes(cpu.mem_read(record(128 + clocks) + 16, 4), "little")
+            check_root_handoff(cpu, initial, idle, trace)
+            return
     else:
         cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
         cpu.mem_write(0x203b5b34, bytes(4))  # Model completion of the dispatch into Initial.
@@ -331,7 +379,7 @@ if __name__ == "__main__":
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
     parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
-    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root"),
+    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root", "root-handoff"),
                         help="last startup integration stage to execute")
     args = parser.parse_args()
     if args.startup_stage and not args.publish_request:
@@ -353,6 +401,9 @@ if __name__ == "__main__":
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
     check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage)
+    if args.startup_stage == "root-handoff":
+        print("Matched root ResourceManager creation failure and native Idle dispatch")
+        raise SystemExit(0)
     if args.iterate:
         print(f"Matched native partition iteration on the {args.board_mib} MiB board fixture")
         raise SystemExit(0)

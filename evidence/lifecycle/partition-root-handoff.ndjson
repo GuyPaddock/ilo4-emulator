@@ -1,0 +1,7 @@
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "heap growth", "lower": 4096, "upper": 4096, "proposed_end": 8192, "bytes": 4096}
+{"phase": "heap growth", "lower": 4096, "upper": 4096, "proposed_end": 8192, "bytes": 4096}
+{"phase": "heap growth", "lower": 4096, "upper": 4096, "proposed_end": 5956, "bytes": 1860}
+{"phase": "return", "pc": 536910732, "r0": 161}
+{"phase": "suspended", "task": 572264448, "saved_sp": 543926824, "saved_pc": 537472040}
+{"phase": "Idle entry", "task": 572268544, "pc": 537621244, "sp": 540760744}
