@@ -8,7 +8,8 @@ from pathlib import Path
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_MEM_WRITE, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP, UC_CPU_ARM_926, UC_CPU_ARM_1176)
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R10,
+                               UC_ARM_REG_SP, UC_CPU_ARM_926, UC_CPU_ARM_1176)
 
 from health_objects import processor_class
 
@@ -117,6 +118,70 @@ def verify_scheduling_transfer(kernel: bytes) -> None:
         assert cpu.mem_read(0x10800, 0x800) == expected
 
 
+def verify_creation_storage(kernel: bytes) -> None:
+    """Execute the constructor's storage layout block with varied requested extents."""
+    for name_size, file_size in ((18, 0), (0, 32), (18, 32), (0, 0)):
+        cpu = make_service_machine(kernel, None)
+        record = 0x10800
+        backing = record + 612
+        cpu.reg_write(UC_ARM_REG_SP, 0x11F00)
+        cpu.reg_write(UC_ARM_REG_R5, record)
+        cpu.reg_write(UC_ARM_REG_R6, backing)
+        cpu.mem_write(0x11F4C, struct.pack("<II", name_size, file_size))
+        cpu.emu_start(0x200AB1F4, 0x200AB21C, count=32)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200AB21C
+        name, _, capacity, file, _, extent = struct.unpack("<6I", cpu.mem_read(record + 0xC4, 24))
+        assert (name, capacity) == (backing if name_size else 0, name_size)
+        next_byte = backing + (name_size + 1 if name_size else 0)
+        assert (file, extent) == (next_byte if file_size else 0, file_size)
+
+
+def verify_name_copy_completion(kernel: bytes) -> None:
+    """Resume after a modeled copy and check stock cursor and terminator updates."""
+    for outstanding, initial_offset in ((0, 0), (8, 3)):
+        cpu = make_service_machine(kernel, None)
+        cpu.reg_write(UC_ARM_REG_SP, 0x11F00)
+        cpu.reg_write(UC_ARM_REG_R0, 0)
+        cpu.reg_write(UC_ARM_REG_R5, 0x10900)
+        cpu.reg_write(UC_ARM_REG_R6, 18)
+        cpu.reg_write(UC_ARM_REG_R7, 0x10008)
+        cpu.reg_write(UC_ARM_REG_R10, 0x10004)
+        cpu.mem_write(0x11F20, struct.pack("<I", 0x10000))
+        cpu.mem_write(0x10000, struct.pack("<III", 0x10400, outstanding, initial_offset))
+        cpu.mem_write(0x109C4, struct.pack("<I", 0x10C00))
+        cpu.mem_write(0x10C00, b"X" * 32)
+        cpu.emu_start(0x200AA574, 0x200AA5E4, count=128)
+        copied = 18 - outstanding
+        end = initial_offset + copied
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200AA5E4
+        assert cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(0x10000, 12) == struct.pack("<III", 0x10400 + copied, outstanding, end)
+        assert cpu.mem_read(0x109C8, 4) == struct.pack("<I", end)
+        assert cpu.mem_read(0x10C00, 32) == b"X" * end + b"\x00" + b"X" * (31 - end)
+
+
+def verify_first_child_priority(kernel: bytes) -> None:
+    """Compare both observed priority ceilings against the stock unqueued task setter."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 33)
+    assert (target, adapter, kind) == (0x200AB8F0, 17, 6)
+    for ceiling, status in ((127, 26), (255, 0)):
+        cpu = make_service_machine(kernel, None)
+        cpu.mem_write(0x10810, struct.pack("<I", 0x10900))
+        cpu.mem_write(0x10494, struct.pack("<I", ceiling))
+        cpu.mem_write(0x10994, struct.pack("<III", ceiling, 0, 1))
+        expected = bytearray(cpu.mem_read(0x10900, 0x264))
+        if status == 0:
+            for offset, value in ((0x90, 190), (0x98, 1), (0xAC, 190), (0xBC, 1)):
+                struct.pack_into("<I", expected, offset, value)
+        cpu.reg_write(UC_ARM_REG_R1, 190)
+        cpu.reg_write(UC_ARM_REG_R2, 1)
+        cpu.reg_write(UC_ARM_REG_R3, 0)
+        cpu.emu_start(target, 0x11000, count=1024)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        assert cpu.reg_read(UC_ARM_REG_R0) == status
+        assert cpu.mem_read(0x10900, len(expected)) == expected
+
+
 def verify_child_backing_errors(kernel: bytes) -> None:
     """Observe the two early operation-92 errors before any caller-data transfer."""
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 92)
@@ -166,6 +231,11 @@ def main() -> None:
     size, stored = struct.unpack_from("<II", image, 0xEF1B1C + 44)
     kernel = decode_payload(image[0xEF1F60:0xEF1B1C + stored], size)
     assert hashlib.sha256(kernel).hexdigest() == "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+    verify_name_copy_completion(kernel)
+    print("Matched two name-copy completion paths")
+    verify_creation_storage(kernel)
+    verify_first_child_priority(kernel)
+    print("Matched four constructor storage layouts and two child priority outcomes")
     verify_child_backing_errors(kernel)
     print("Matched two child backing errors")
     verify_scheduling_transfer(kernel)

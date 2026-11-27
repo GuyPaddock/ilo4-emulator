@@ -80,7 +80,9 @@ def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
 def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
             explore: bool = False, reject_region: bool = False, probe_clocks: bool = False,
             accept_region: bool = False, missing_file: bool = False,
-            parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False) -> dict:
+            parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False,
+            write_child_name: bool = False, omit_name_storage: bool = False,
+            apply_child_priority: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -212,6 +214,13 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif parent_scheduling and namespace and (number, boundary["r0"], boundary["r1"]) == (2, 1, 24):
             child, companion = namespace.create_child()
+            if write_child_name:
+                capacity = machine.reg_read(UC_ARM_REG_R3)
+                boundary["creation_sizes"] = [capacity, machine.reg_read(UC_ARM_REG_R5)]
+                if omit_name_storage:
+                    assumptions.append("counterfactual missing child name storage")
+                elif 0 < capacity <= 4096:
+                    namespace.tasks[child].name_storage = bytearray(capacity + 1)
             machine.reg_write(UC_ARM_REG_R3, child)
             machine.reg_write(UC_ARM_REG_R5, companion)
             machine.reg_write(UC_ARM_REG_R0, 0)
@@ -241,7 +250,46 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             if machine.reg_read(UC_ARM_REG_R5) == 18:
                 address = machine.reg_read(UC_ARM_REG_R3)
                 boundary["child_backing_request"]["bytes_hex"] = bytes(machine.mem_read(address, 18)).hex()
-            machine.emu_stop()
+            if write_child_name and namespace and boundary["r0"] in namespace.tasks:
+                task = namespace.tasks[boundary["r0"]]
+                length = machine.reg_read(UC_ARM_REG_R5)
+                offset = machine.reg_read(UC_ARM_REG_R6)
+                if task.name_storage is None:
+                    status = 131
+                elif offset == 0 and length == len(task.name_storage) - 1:
+                    address = machine.reg_read(UC_ARM_REG_R3)
+                    task.name_storage[:length] = bytes(machine.mem_read(address, length))
+                    task.name_storage[length] = 0
+                    machine.reg_write(UC_ARM_REG_R3, address + length)
+                    machine.reg_write(UC_ARM_REG_R5, 0)
+                    machine.reg_write(UC_ARM_REG_R6, length)
+                    assumptions.append("caller-to-task copy completes in full")
+                    status = 0
+                else:
+                    machine.emu_stop()
+                    return
+                machine.reg_write(UC_ARM_REG_R0, status)
+                boundary["name_result"] = dict(status=status, storage=task.name_storage.hex() if task.name_storage else None)
+            else:
+                machine.emu_stop()
+        elif write_child_name and namespace and number == 2 and boundary["r1"] == 33:
+            task = namespace.tasks.get(boundary["r0"])
+            requested = machine.reg_read(UC_ARM_REG_R3)
+            weight = machine.reg_read(UC_ARM_REG_R5)
+            flag = machine.reg_read(UC_ARM_REG_R6)
+            boundary["priority_request"] = [requested, weight, flag]
+            if (apply_child_priority and task and task.scheduling and parent_scheduling
+                    and task.parent == namespace.current and (requested, weight, flag) == (190, 1, 0)
+                    and requested != task.scheduling[0] and "priority_status" not in boundary):
+                status = 26 if requested > task.scheduling[0] else 0
+                if status == 0:
+                    task.priority = requested
+                    task.active_weight = weight
+                boundary["applied_priority_request"] = [requested, weight, flag]
+                boundary["priority_status"] = status
+                machine.reg_write(UC_ARM_REG_R0, status)
+            else:
+                machine.emu_stop()
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.
@@ -433,7 +481,7 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "startup-transfer", "constructor", "sync-child", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "startup-transfer", "startup-name", "startup-name-absent", "startup-priority-127", "startup-priority-255", "constructor", "sync-child", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
@@ -451,13 +499,18 @@ def main() -> None:
         elif args.mode in ("constructor", "sync-child"):
             result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:
-            child_creation = args.mode in ("startup-child", "startup-transfer")
+            apply_priority = args.mode in ("startup-priority-127", "startup-priority-255")
+            write_name = apply_priority or args.mode in ("startup-name", "startup-name-absent")
+            child_creation = write_name or args.mode in ("startup-child", "startup-transfer")
             absent_file = child_creation or args.mode == "startup-file-absent"
             clocks = absent_file or args.mode == "startup-clocks"
             result = startup(image, trace, error_probe=args.mode == "startup-error",
                              tagged_launch=args.mode == "startup-tags", explore=clocks or args.mode in ("startup-cpu", "startup-region-accepted", "startup-region-error"),
                              reject_region=clocks or args.mode == "startup-region-error",
-                             probe_clocks=clocks, missing_file=absent_file, transfer_first_child=args.mode == "startup-transfer", parent_scheduling=(127, 1) if child_creation else None, accept_region=args.mode == "startup-region-accepted")
+                             probe_clocks=clocks, missing_file=absent_file, transfer_first_child=write_name or args.mode == "startup-transfer",
+                             write_child_name=write_name, omit_name_storage=args.mode == "startup-name-absent",
+                             apply_child_priority=apply_priority,
+                             parent_scheduling=((255 if args.mode == "startup-priority-255" else 127), 1) if child_creation else None, accept_region=args.mode == "startup-region-accepted")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 

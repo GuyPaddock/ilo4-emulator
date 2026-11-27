@@ -10,6 +10,8 @@ class Task:
     parent: int | None
     priority: int | None = None
     scheduling: tuple[int, int] | None = None
+    active_weight: int | None = None
+    name_storage: bytearray | None = None
     context: tuple[int, int] | None = None
 
 
