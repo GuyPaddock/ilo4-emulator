@@ -1,7 +1,7 @@
 [
   {
     "broker": {
-      "instruction_events": 8323,
+      "instruction_events": 13876,
       "before_registration": 138,
       "registration": 0,
       "replies": [
@@ -20,18 +20,27 @@
       ],
       "missing_name": 138,
       "received_handle": 380,
+      "provider_reference": 280,
+      "provider_receive_row": [
+        130,
+        280,
+        0,
+        1
+      ],
+      "provider_lookup_status": 0,
       "consumer_references": [
         298,
         299
       ],
       "modeled_heap_allocations": [
+        20,
         20
       ]
     },
     "packet": [
       [
         1,
-        67112748,
+        67112708,
         57,
         0
       ],
@@ -48,7 +57,7 @@
         0
       ]
     ],
-    "instructions": 842,
+    "instructions": 3341,
     "handles": [
       280,
       281
@@ -61,13 +70,15 @@
     ],
     "service": "PJFSClientConnection",
     "verb": "reglink",
-    "entry": 78100,
-    "stop": 24644136,
+    "entry": 68264,
+    "missing": 138,
+    "published_slot": 245916,
+    "stop": 68276,
     "consumer": {
       "delivery": {
         "handle": 298,
         "broker_handle": 380,
-        "peer": 281088,
+        "peer": 320256,
         "endpoint": 320192,
         "nested": 1404568,
         "transport_status_modeled": true
@@ -142,7 +153,7 @@
           0,
           64
         ],
-        "peer": 281088,
+        "peer": 320256,
         "parent_state": 21,
         "saved_r0": 58,
         "selected": 68096,
@@ -152,7 +163,7 @@
   },
   {
     "broker": {
-      "instruction_events": 8323,
+      "instruction_events": 13876,
       "before_registration": 138,
       "registration": 0,
       "replies": [
@@ -171,18 +182,27 @@
       ],
       "missing_name": 138,
       "received_handle": 401,
+      "provider_reference": 301,
+      "provider_receive_row": [
+        130,
+        301,
+        0,
+        1
+      ],
+      "provider_lookup_status": 0,
       "consumer_references": [
         298,
         299
       ],
       "modeled_heap_allocations": [
+        20,
         20
       ]
     },
     "packet": [
       [
         1,
-        67112748,
+        67112708,
         57,
         0
       ],
@@ -199,7 +219,7 @@
         0
       ]
     ],
-    "instructions": 842,
+    "instructions": 3341,
     "handles": [
       301,
       302
@@ -212,13 +232,15 @@
     ],
     "service": "PJFSClientConnection",
     "verb": "reglink",
-    "entry": 78100,
-    "stop": 24644136,
+    "entry": 68264,
+    "missing": 138,
+    "published_slot": 245916,
+    "stop": 68276,
     "consumer": {
       "delivery": {
         "handle": 298,
         "broker_handle": 401,
-        "peer": 282432,
+        "peer": 321600,
         "endpoint": 321536,
         "nested": 1404568,
         "transport_status_modeled": true
@@ -293,7 +315,7 @@
           0,
           64
         ],
-        "peer": 282432,
+        "peer": 321600,
         "parent_state": 21,
         "saved_r0": 58,
         "selected": 68096,

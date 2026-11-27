@@ -54,7 +54,11 @@ def initialize_service_directory(kernel: bytes) -> Uc:
 
 def query_empty_service_directory(kernel: bytes, command: bytes) -> int:
     """Return the stock broker's result for a missing name in a modeled empty directory."""
-    cpu = initialize_service_directory(kernel)
+    return lookup_service(initialize_service_directory(kernel), command)
+
+
+def lookup_service(cpu: Uc, command: bytes) -> int:
+    """Dispatch a procurement command against the supplied kernel directory."""
     envelope, buffer = 0x10800, 0x10100
     assert command.startswith(b"procure name=") and command.endswith(bytes(1)) and len(command) < 128
     cpu.mem_write(buffer, command)
