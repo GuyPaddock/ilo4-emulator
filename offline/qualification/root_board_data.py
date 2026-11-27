@@ -7,6 +7,7 @@ from unicorn import UC_HOOK_BLOCK, Uc
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP
 
 from board_record_producer import BoardHandoff
+from root_image_resource import check_image_resource
 
 
 def compare_board_copy(cpu: Uc, stage: str, events: list[dict[str, int | str]], board_page: BoardHandoff | None) -> None:
@@ -51,13 +52,15 @@ def compare_board_copy(cpu: Uc, stage: str, events: list[dict[str, int | str]], 
     fields = tuple(bytes(cpu.mem_read(sp + offset, 16)).split(b"\0", 1)[0] for offset in (256, 240))
     expected = (b"39.45.0\x07", b"40.27.24'") if patterned else (b"0.00.0", b"0.00.0")
     if board_page is not None:
-        expected = (b"0.01.79+", b"2.77.2" if stage == "board-outer" else b"0.08.42")
+        expected = (b"0.01.79+", b"2.77.2" if stage != "board-kernel" else b"0.08.42")
     assert fields == expected, fields
     events.append(dict(phase="formatted board fields", first_hex=fields[0].hex(), second_hex=fields[1].hex(),
                        stop=cpu.reg_read(UC_ARM_REG_PC)))
 
     if board_page is not None:
         check_board_startup(cpu, board_page, events)
+        if stage == "board-resource":
+            check_image_resource(cpu, events)
 
 
 def check_board_startup(cpu: Uc, handoff: BoardHandoff, events: list[dict[str, int | str]]) -> None:
