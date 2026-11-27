@@ -104,22 +104,29 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
     packet = list(struct.iter_unpack("<4I", cpu.mem_read(scratch, 48)))
     assert packet[0][:2] == (1, command)
     assert packet[1] == (66, first_handle, 0, 0) and packet[2] == (128, 0, 0, 0)
-    broker = check_registered_service(kernel, bytes(cpu.mem_read(command, packet[0][2])), query, first_handle + 100, broker_stream)
+    broker = check_registered_service(kernel, bytes(cpu.mem_read(command, packet[0][2])), query, packet[1],
+                                      first_handle + 100, broker_stream)
     return dict(broker=broker, packet=packet, instructions=trace.count, handles=pairs[0], descriptor=words, service="PJFSClientConnection",
                 verb="reglink", entry=0x13114, stop=cpu.reg_read(UC_ARM_REG_PC))
 
 
-def check_registered_service(kernel: bytes, advertisement: bytes, query: bytes, received_handle: int,
-                             stream: TextIO) -> dict[str, object]:
+def check_registered_service(kernel: bytes, advertisement: bytes, query: bytes,
+                             offered: tuple[int, int, int, int], received_handle: int, stream: TextIO) -> dict[str, object]:
     """Register an endpoint and procure it twice using one persistent stock broker."""
     cpu = initialize_service_directory(kernel)
     cpu.mem_map(0x20124000, 4096, 3)
-    frame, buffer, heap = 0x10c00, 0x10100, 0x18000
-    envelope = frame + 44
+    heap = 0x18000
     cpu.mem_map(heap, 4096, 3)
     trace = Trace(stream, {"instruction", "task"}, 50000)
     trace.task = "filesystem-broker"
     trace.attach(cpu)
+    cpu.reg_write(UC_ARM_REG_SP, 0x11000)
+    cpu.emu_start(0x200098b0, 0x200098e0, count=1024)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200098e0
+    frame = cpu.reg_read(UC_ARM_REG_SP)
+    envelope = frame + 44
+    command_row = struct.unpack("<4I", cpu.mem_read(envelope, 16))
+    assert command_row == (1, 0x20124870, 1024, 0)
     allocations: list[int] = []
 
     def allocate(machine: Uc, address: int, size: int, data: object) -> None:
@@ -132,35 +139,58 @@ def check_registered_service(kernel: bytes, advertisement: bytes, query: bytes, 
 
     cpu.hook_add(UC_HOOK_CODE, allocate, begin=0x20089530, end=0x20089530)
 
-    def dispatch(command: bytes, descriptor: tuple[int, int, int, int]) -> int:
+    def dispatch(command: bytes, *, has_endpoint: bool = False) -> int:
         """Model a received envelope and execute its broker dispatch and return."""
-        cpu.mem_write(buffer, command)
-        cpu.mem_write(envelope, struct.pack("<4I", 1, buffer, len(command), len(command))
-                      + struct.pack("<4I", *descriptor) + struct.pack("<4I", 128, 0, 0, 0) + bytes(16))
         cpu.reg_write(UC_ARM_REG_SP, frame)
+        assert cpu.reg_read(UC_ARM_REG_R5) == 0x2012446c
+        cpu.emu_start(0x20009990, 0x200099c8, count=2048)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200099c8
+        assert struct.unpack("<4I", cpu.mem_read(envelope, 16)) == command_row
+        assert struct.unpack("<4I", cpu.mem_read(envelope + 16, 16)) == (4, 0x20124470, 1024, 0)
+        assert struct.unpack("<4I", cpu.mem_read(envelope + 11 * 16, 16)) == (128, 0, 0, 0)
+        cpu.mem_write(command_row[1], command)
+        cpu.mem_write(envelope + 12, struct.pack("<I", len(command)))
+        if has_endpoint:
+            # Execute the transfer routine's type-4 receive conversion on the actual offered row.
+            source = 0x10600
+            cpu.mem_write(source, struct.pack("<4I", *offered))
+            saved = cpu.context_save()
+            try:
+                cpu.reg_write(UC_ARM_REG_R0, source)
+                cpu.reg_write(UC_ARM_REG_R1, envelope + 16)
+                cpu.reg_write(UC_ARM_REG_R2, envelope + 32)
+                cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+                cpu.emu_start(0x200a3174, 0x11000, count=128)
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+            finally:
+                cpu.context_restore(saved)
+            assert struct.unpack("<4I", cpu.mem_read(envelope + 16, 16)) == (2, 0, 0, 0)
+            assert struct.unpack("<4I", cpu.mem_read(envelope + 32, 16)) == (4, 0x20124470, 1024, 0)
+            # Object translation and publication of its completed count remain modeled.
+            cpu.mem_write(envelope + 20, struct.pack("<I", received_handle))
+            cpu.mem_write(envelope + 28, struct.pack("<I", 1))
         cpu.emu_start(0x200099fc, 0x20009a58, count=8192)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009a58
         slot = cpu.reg_read(UC_ARM_REG_R6)
-        assert slot == envelope + (32 if descriptor[3] else 16)
+        assert slot == envelope + (32 if has_endpoint else 16)
         status = struct.unpack("<I", cpu.mem_read(slot + 4, 4))[0]
         assert status == cpu.reg_read(UC_ARM_REG_R0)
         return status
 
     assert query.startswith(b"procure name=PJFSClientConnection ")
-    receive = (128, 0, 0, 0)
-    assert dispatch(query, receive) == 138
+    assert dispatch(query) == 138
     # The broker counts populated receive descriptors by their fourth word.
-    status = dispatch(advertisement, (2, received_handle, 0, 1))
+    status = dispatch(advertisement, has_endpoint=True)
     assert status == 0 and allocations == [20]
     expected = (131, received_handle, 0, 0)
     assert struct.unpack("<4I", cpu.mem_read(heap + 4, 16)) == expected
     results = []
     for _ in range(2):
-        assert dispatch(query, receive) == 0
+        assert dispatch(query) == 0
         reply = struct.unpack("<4I", cpu.mem_read(envelope + 32, 16))
         assert reply == expected
         results.append(reply)
-    assert dispatch(query.replace(b"PJFSClientConnection", b"MissingConnection"), receive) == 138
+    assert dispatch(query.replace(b"PJFSClientConnection", b"MissingConnection")) == 138
     return dict(instruction_events=trace.count, before_registration=138, registration=status, replies=results, missing_name=138,
                 received_handle=received_handle, modeled_heap_allocations=allocations)
 
