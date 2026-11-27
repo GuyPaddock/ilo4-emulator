@@ -2,11 +2,11 @@
 
 import struct
 
-from unicorn import Uc
+from unicorn import UC_ERR_INSN_INVALID, Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
-from verify_processor_query import make_service_machine
+from verify_processor_query import lookup_service, make_service_machine
 
 
 def allocate_worker_objects(cpu: Uc, name_size: int, file_size: int) -> tuple[int, int]:
@@ -52,7 +52,7 @@ def call_worker_service(cpu: Uc, kernel: bytes, operation: int, arguments: tuple
     """Execute the admitted task service with four handler arguments and retain guest memory effects."""
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + operation * 8)
     assert (target, adapter, kind) == {
-        33: (0x200ab8f0, 17, 6), 35: (0x200ab61c, 18, 6),
+        7: (0x200a8bec, 6, 4), 33: (0x200ab8f0, 17, 6), 35: (0x200ab61c, 18, 6),
         92: (0x200aa484, 30, 6), 95: (0x200aa730, 30, 6),
     }[operation]
     saved = cpu.context_save()
@@ -103,7 +103,40 @@ def submit_worker_metadata(cpu: Uc, kernel: bytes, child: int, operation: int,
     return status
 
 
-def probe_worker_creation(cpu: Uc, provider_kernel: Uc, kernel: bytes, backing: bytes, stack: dict[str, int],
+def follow_provider_region(cpu: Uc, provider: Uc, image: bytes, kernel: bytes,
+                           calls: list[tuple[int, int]]) -> dict[str, object]:
+    """Supply the bounds of the region selected by PJFS and observe its first use."""
+    handle, operation = calls[-1]
+    metadata = 0x16596fc
+    translate = metadata - 0x3d85000
+    partitions = struct.unpack_from("<I", image, metadata + 4)[0]
+    partition = translate + partitions + 12 * 64
+    count, regions = struct.unpack_from("<II", image, partition + 4)
+    objects = struct.unpack_from("<I", image, partition + 20)[0]
+    kind, owner, index = struct.unpack_from("<3I", image, translate + objects + (handle - 1) * 32)
+    assert (operation, kind, owner) == (7, 3, 12) and index < count
+    source_kind, _, base, length, segment = struct.unpack_from("<5I", image, translate + regions + index * 32)
+    assert (source_kind, segment) == (0, 0xffffffff) and length > 0
+    record = 0x40400 + (handle - 1) * 64
+    header = struct.pack("<I", handle << 6 | 4)
+    bounds = struct.pack("<II", base, base + length - 1)
+    if provider.mem_read(record, 64) == bytes(64):
+        provider.mem_write(record, header)
+        provider.mem_write(record + 24, bounds)
+    assert provider.mem_read(record, 4) == header and provider.mem_read(record + 24, 8) == bounds
+    status = call_worker_service(provider, kernel, operation, (record, 0x10100, 0x10104, 0))
+    lower, upper = struct.unpack("<II", provider.mem_read(0x10100, 8))
+    assert status == 0 and (lower, upper) == (base, base + length - 1)
+    cpu.reg_write(UC_ARM_REG_R0, status)
+    cpu.reg_write(UC_ARM_REG_R3, lower)
+    cpu.reg_write(UC_ARM_REG_R5, upper)
+    previous = len(calls)
+    cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
+    assert len(calls) == previous + 1
+    return dict(handle=handle, index=index, base=lower, end=upper)
+
+
+def probe_worker_creation(cpu: Uc, provider_kernel: Uc, image: bytes, kernel: bytes, backing: bytes, stack: dict[str, int],
                           calls: list[tuple[int, int]], use_provider_query: bool, heap_block: int) -> dict[str, object]:
     """Follow the constructor under a specified task-file binding through scheduling cleanup after a rejected metadata write.
 
@@ -144,7 +177,39 @@ def probe_worker_creation(cpu: Uc, provider_kernel: Uc, kernel: bytes, backing: 
         constructor_result = cpu.reg_read(UC_ARM_REG_R0)
         cpu.emu_start(0x1347c, 0xffffffff, count=20000)
         assert calls == [(4, 94), (10, 7)]
-        return dict(backing=backing.decode("ascii"), provider_query_status=provider_query_status,
+        queried = []
+        while calls[-1][1] == 7:
+            assert len(queried) < 128
+            region = follow_provider_region(cpu, provider_kernel, image, kernel, calls)
+            queried.append(region)
+        assert calls == [(4, 94)] + [(handle, 7) for handle in (*range(10, 40), 26)] + [(5, 152)]
+        packet = cpu.reg_read(UC_ARM_REG_R3)
+        kind, source, size, progress = struct.unpack("<4I", cpu.mem_read(packet, 16))
+        assert kind == 65 and progress == 0 and 0 < size < 128
+        command = bytes(cpu.mem_read(source, size))
+        assert command.startswith(b"procure name=MRC0000 ")
+        saved = provider_kernel.context_save()
+        try:
+            provider_kernel.reg_write(UC_ARM_REG_SP, 0x11f00)
+            provider_kernel.reg_write(UC_ARM_REG_LR, 0x11000)
+            directory_status = lookup_service(provider_kernel, command)
+        finally:
+            provider_kernel.context_restore(saved)
+        assert directory_status == 138
+        assert struct.unpack("<4I", cpu.mem_read(packet + 16, 16)) == (0, 0, 0, 0)
+        cpu.mem_write(packet + 20, struct.pack("<I", directory_status))
+        cpu.reg_write(UC_ARM_REG_R0, 0)
+        try:
+            cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
+        except UcError as error:
+            if error.errno != UC_ERR_INSN_INVALID:
+                raise
+        else:
+            raise AssertionError("expected the PJFS missing-service instruction trap")
+        assert constructor_result == 97 and len(calls) == 33
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x17a3ee0
+        assert cpu.mem_read(0x17a3ee0, 4) == struct.pack("<I", 0xe7ffffff)
+        return dict(regions=queried, service="MRC0000", directory_status=directory_status, backing=backing.decode("ascii"), provider_query_status=provider_query_status,
                     released_block=heap_block, constructor_result=constructor_result,
                     calls=calls, pc=cpu.reg_read(UC_ARM_REG_PC))
     query_cpu.mem_write(0x10600, bytes(12))

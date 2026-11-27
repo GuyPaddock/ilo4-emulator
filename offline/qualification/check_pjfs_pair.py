@@ -143,12 +143,13 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
         handle = machine.reg_read(UC_ARM_REG_R0)
         operation = machine.reg_read(UC_ARM_REG_R1)
         trace.record("kernel", machine.reg_read(UC_ARM_REG_PC), handle, operation)
-        if (interrupt, handle, operation) == (2, 5, 152):
-            sends.append(machine.reg_read(UC_ARM_REG_R3))
+        if "heap_block" in boot_evidence:
+            assert interrupt == 2
+            constructor_calls.append((handle, operation))
             machine.emu_stop()
             return
-        if "heap_block" in boot_evidence:
-            constructor_calls.append((handle, operation))
+        if (interrupt, handle, operation) == (2, 5, 152):
+            sends.append(machine.reg_read(UC_ARM_REG_R3))
             machine.emu_stop()
             return
         if setup_limit is not None and len(sends) == 4 and pairs:
@@ -278,7 +279,7 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
                 boot_evidence.update(next_service=constructor_calls[0], next_pc=cpu.reg_read(UC_ARM_REG_PC))
                 if worker_backing is not None:
                     boot_evidence["creation_probe"] = probe_worker_creation(
-                        cpu, broker_cpu, kernel, worker_backing, boundary["initial_stack"], constructor_calls, use_provider_query, block)
+                        cpu, broker_cpu, image, kernel, worker_backing, boundary["initial_stack"], constructor_calls, use_provider_query, block)
             return dict(semaphores=semaphores, priority=priority, entry=entry, name=worker_name,
                                             stack_bytes=stack_size, allocation_bytes=stack_size + 316,
                                             endpoint_slot=record + 64, boundary_pc=cpu.reg_read(UC_ARM_REG_PC))
