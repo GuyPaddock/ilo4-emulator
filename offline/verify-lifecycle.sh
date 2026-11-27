@@ -18,7 +18,8 @@ if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/check_pjfs_pair.py "$elf" "$firmware" "$scratch/provider" > "$scratch/provider.json"
     diff -u evidence/lifecycle/pjfs-provider.json "$scratch/provider.json"
     diff -u evidence/lifecycle/worker-creation.json "$scratch/provider/worker-creation.json"
-    for trace_name in {pjfs,broker,consumer}-{269,274,280,301} {pjfs,kernel}-worker-{absent,path,provider-path}; do
+    diff -u evidence/lifecycle/pjfs-initial.json "$scratch/provider/pjfs-initial.json"
+    for trace_name in {pjfs,kernel}-initial-{7,8} {pjfs,broker,consumer}-{269,274,280,301} {pjfs,kernel}-worker-{absent,path,provider-path}; do
         gzip -dc "evidence/lifecycle/$trace_name.ndjson.gz" > "$scratch/expected.ndjson"
         gzip -dc "$scratch/provider/$trace_name.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     done

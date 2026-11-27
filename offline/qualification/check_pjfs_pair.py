@@ -12,12 +12,12 @@ from typing import TextIO
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_SP)
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
 from check_child_frame import run_frame
 from filesystem_reply import FilesystemReply, transfer_endpoint
 from health_lifecycle import Trace, map_partition, startup
-from pjfs_worker_creation import probe_worker_creation
+from pjfs_worker_creation import call_worker_service, probe_worker_creation, query_provider_region
 from stock_tail import IMAGE_HASH
 from verify_processor_query import initialize_service_directory, load_kernel, lookup_service, make_service_machine
 
@@ -443,6 +443,95 @@ def verify_broker_route(kernel: bytes, verb: str, target: int) -> None:
         assert cpu.reg_read(UC_ARM_REG_R2) == 1
 
 
+def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: TextIO,
+                             kernel_stream: TextIO) -> dict[str, object]:
+    """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
+    guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    provider = initialize_service_directory(kernel)
+    trace = Trace(stream, {"instruction", "kernel", "task"}, 180000)
+    trace.task = "PJFS-initial"
+    kernel_trace = Trace(kernel_stream, {"instruction"}, 20000)
+    kernel_trace.task = "PJFS-initial-kernel"
+    kernel_trace.attach(provider)
+    provider.ctl_flush_tb()
+    space, parent, task, stack = 0x40000, 0x404c0, 0x10400, 0x11f00
+    initialize_indexed_space(provider, space, (slot, *range(269, 289)))
+    for address, word in ((parent, 4 << 6 | 6), (parent + 16, task), (task + 0x88, parent),
+                          (task + 0x78, space), (0x10810, space), (0x203b5b50, space)):
+        provider.mem_write(address, struct.pack("<I", word))
+    provider.reg_write(UC_ARM_REG_SP, stack)
+    provider.reg_write(UC_ARM_REG_R5, task)
+    provider.reg_write(UC_ARM_REG_R9, space)
+    provider.mem_write(stack + 16, struct.pack("<I", 0x10100))
+    provider.emu_start(0x200ab368, 0x200ab3a4, count=3000)
+    companion = 0x40400 + (slot - 1) * 64
+    assert provider.reg_read(UC_ARM_REG_PC) == 0x200ab3a4
+    assert provider.mem_read(0x10100, 4) == struct.pack("<I", slot)
+    assert provider.mem_read(task + 0x124, 4) == struct.pack("<I", companion)
+    prefix = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
+                     boot_stack_reserve=0, partition=12, application_cpu=guest,
+                     allocate_initial_semaphore=lambda: allocate_provider_semaphore(provider, kernel, 93, 0))
+    boundary = prefix["boundary"]
+    assert (boundary["r0"], boundary["r1"]) == (4, 116)
+    events = []
+
+    def observe(machine: Uc, interrupt: int, data: object) -> None:
+        """Stop at each real supervisor call, before the guest receives its reply."""
+        assert interrupt == 2
+        trace.record("kernel", machine.reg_read(UC_ARM_REG_PC), machine.reg_read(UC_ARM_REG_R0),
+                     machine.reg_read(UC_ARM_REG_R1))
+        machine.emu_stop()
+
+    guest.hook_add(UC_HOOK_INTR, observe)
+    for _ in range(16):
+        handle, operation, first = (guest.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3))
+        events.append(dict(handle=handle, operation=operation, first=first))
+        if (handle, operation) == (4, 116):
+            assert first == 0
+            status = call_worker_service(provider, kernel, 116, (parent, 0, 0x10104, 0))
+            value = int.from_bytes(provider.mem_read(0x10104, 4), "little")
+            assert value == slot
+            guest.reg_write(UC_ARM_REG_R3, value)
+        elif (handle, operation) in ((4, 57), (slot, 133)):
+            status = call_worker_service(provider, kernel, operation,
+                                         (parent if handle == 4 else companion, first, 0, 0))
+        elif (handle, operation) == (4, 141):
+            second = guest.reg_read(UC_ARM_REG_R5)
+            status = call_worker_service(provider, kernel, 141, (parent, first, second, 0))
+            assert provider.mem_read(task + 0x60, 8) == struct.pack("<II", first, second)
+        elif (handle, operation) == (4, 104):
+            bounds = boundary["initial_stack"]
+            lower, upper = bounds["lower"], bounds["upper"]
+            # Supply boot-declared bounds as the loader input to the stock setter.
+            seeded = call_worker_service(provider, kernel, 105, (parent, lower, upper, 0))
+            assert seeded == 0
+            status = call_worker_service(provider, kernel, 104, (parent, 0x10100, 0x10104, 0))
+            limits = struct.unpack("<II", provider.mem_read(0x10100, 8))
+            assert limits == (lower, upper)
+            guest.reg_write(UC_ARM_REG_R3, limits[0])
+            guest.reg_write(UC_ARM_REG_R5, limits[1])
+        elif (handle, operation) == (1, 93):
+            value = allocate_provider_semaphore(provider, kernel, 93, 0)
+            events[-1]["allocated"] = value
+            guest.reg_write(UC_ARM_REG_R3, value)
+            status = 0
+        elif (handle, operation) == (257, 7):
+            region = query_provider_region(guest, provider, image, kernel, handle)
+            events[-1].update(region)
+            status = 0
+        else:
+            break
+        assert status == 0
+        events[-1]["status"] = status
+        guest.reg_write(UC_ARM_REG_R0, status)
+        guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
+    expected = [(4, 116), (4, 57), (slot, 133), (4, 141), (4, 104), (1, 93), (1, 93), (1, 93), (257, 7), (257, 8)]
+    assert [(event["handle"], event["operation"]) for event in events] == expected
+    assert [event["allocated"] for event in events if "allocated" in event] == [274, 275, 276]
+    return dict(slot=slot, calls=events, pc=guest.reg_read(UC_ARM_REG_PC),
+                initial_semaphores=sorted(boundary["allocated_semaphores"]))
+
+
 def main() -> None:
     """Check both slot-number fixtures and emit reproducible instruction traces."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -500,6 +589,12 @@ def main() -> None:
                            use_provider_query=label == "provider-path")
         probes.append(trial["broker"]["boot_prefix"]["creation_probe"])
     (args.output / "worker-creation.json").write_text(json.dumps(probes, indent=2) + "\n")
+    launch_results = []
+    for slot in (7, 8):
+        with (gzip.open(args.output / f"pjfs-initial-{slot}.ndjson.gz", "wt") as stream,
+              gzip.open(args.output / f"kernel-initial-{slot}.ndjson.gz", "wt") as kernel_stream):
+            launch_results.append(replay_initial_companion(image, kernel, slot, stream, kernel_stream))
+    (args.output / "pjfs-initial.json").write_text(json.dumps(launch_results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
 
 

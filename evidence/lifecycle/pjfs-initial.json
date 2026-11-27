@@ -1,0 +1,158 @@
+[
+  {
+    "slot": 7,
+    "calls": [
+      {
+        "handle": 4,
+        "operation": 116,
+        "first": 0,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 57,
+        "first": 24788740,
+        "status": 0
+      },
+      {
+        "handle": 7,
+        "operation": 133,
+        "first": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 141,
+        "first": 24653628,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "first": 24799356,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 315076,
+        "allocated": 274,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 25004992,
+        "allocated": 275,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 275,
+        "allocated": 276,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 7,
+        "first": 315164,
+        "index": 0,
+        "base": 4096,
+        "end": 65535,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 8,
+        "first": 65535
+      }
+    ],
+    "pc": 24644208,
+    "initial_semaphores": [
+      269,
+      270,
+      271,
+      272,
+      273
+    ]
+  },
+  {
+    "slot": 8,
+    "calls": [
+      {
+        "handle": 4,
+        "operation": 116,
+        "first": 0,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 57,
+        "first": 24788740,
+        "status": 0
+      },
+      {
+        "handle": 8,
+        "operation": 133,
+        "first": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 141,
+        "first": 24653628,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "first": 24799356,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 315076,
+        "allocated": 274,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 25004992,
+        "allocated": 275,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 275,
+        "allocated": 276,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 7,
+        "first": 315164,
+        "index": 0,
+        "base": 4096,
+        "end": 65535,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 8,
+        "first": 65535
+      }
+    ],
+    "pc": 24644208,
+    "initial_semaphores": [
+      269,
+      270,
+      271,
+      272,
+      273
+    ]
+  }
+]

@@ -53,6 +53,8 @@ def call_worker_service(cpu: Uc, kernel: bytes, operation: int, arguments: tuple
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xbcfb4 + operation * 8)
     assert (target, adapter, kind) == {
         7: (0x200a8bec, 6, 4), 33: (0x200ab8f0, 17, 6), 35: (0x200ab61c, 18, 6),
+        104: (0x200ac7c0, 6, 6), 105: (0x200ac778, 2, 6), 141: (0x200ad27c, 2, 6),
+        57: (0x200ab450, 5, 6), 116: (0x200a5904, 4, 6), 133: (0x200a6550, 5, 5),
         92: (0x200aa484, 30, 6), 95: (0x200aa730, 30, 6),
     }[operation]
     saved = cpu.context_save()
@@ -103,10 +105,8 @@ def submit_worker_metadata(cpu: Uc, kernel: bytes, child: int, operation: int,
     return status
 
 
-def follow_provider_region(cpu: Uc, provider: Uc, image: bytes, kernel: bytes,
-                           calls: list[tuple[int, int]]) -> dict[str, object]:
-    """Supply the bounds of the region selected by PJFS and observe its first use."""
-    handle, operation = calls[-1]
+def query_provider_region(cpu: Uc, provider: Uc, image: bytes, kernel: bytes, handle: int) -> dict[str, int]:
+    """Resolve a provider boot binding and return the native region bounds to libc."""
     metadata = 0x16596fc
     translate = metadata - 0x3d85000
     partitions = struct.unpack_from("<I", image, metadata + 4)[0]
@@ -114,9 +114,9 @@ def follow_provider_region(cpu: Uc, provider: Uc, image: bytes, kernel: bytes,
     count, regions = struct.unpack_from("<II", image, partition + 4)
     objects = struct.unpack_from("<I", image, partition + 20)[0]
     kind, owner, index = struct.unpack_from("<3I", image, translate + objects + (handle - 1) * 32)
-    assert (operation, kind, owner) == (7, 3, 12) and index < count
+    assert (kind, owner) == (3, 12) and index < count
     source_kind, _, base, length, segment = struct.unpack_from("<5I", image, translate + regions + index * 32)
-    assert (source_kind, segment) == (0, 0xffffffff) and length > 0
+    assert source_kind in (0, 1) and (source_kind == 0) == (segment == 0xffffffff) and length > 0
     record = 0x40400 + (handle - 1) * 64
     header = struct.pack("<I", handle << 6 | 4)
     bounds = struct.pack("<II", base, base + length - 1)
@@ -124,15 +124,12 @@ def follow_provider_region(cpu: Uc, provider: Uc, image: bytes, kernel: bytes,
         provider.mem_write(record, header)
         provider.mem_write(record + 24, bounds)
     assert provider.mem_read(record, 4) == header and provider.mem_read(record + 24, 8) == bounds
-    status = call_worker_service(provider, kernel, operation, (record, 0x10100, 0x10104, 0))
+    status = call_worker_service(provider, kernel, 7, (record, 0x10100, 0x10104, 0))
     lower, upper = struct.unpack("<II", provider.mem_read(0x10100, 8))
     assert status == 0 and (lower, upper) == (base, base + length - 1)
     cpu.reg_write(UC_ARM_REG_R0, status)
     cpu.reg_write(UC_ARM_REG_R3, lower)
     cpu.reg_write(UC_ARM_REG_R5, upper)
-    previous = len(calls)
-    cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
-    assert len(calls) == previous + 1
     return dict(handle=handle, index=index, base=lower, end=upper)
 
 
@@ -180,8 +177,10 @@ def probe_worker_creation(cpu: Uc, provider_kernel: Uc, image: bytes, kernel: by
         queried = []
         while calls[-1][1] == 7:
             assert len(queried) < 128
-            region = follow_provider_region(cpu, provider_kernel, image, kernel, calls)
-            queried.append(region)
+            queried.append(query_provider_region(cpu, provider_kernel, image, kernel, calls[-1][0]))
+            previous = len(calls)
+            cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
+            assert len(calls) == previous + 1
         assert calls == [(4, 94)] + [(handle, 7) for handle in (*range(10, 40), 26)] + [(5, 152)]
         packet = cpu.reg_read(UC_ARM_REG_R3)
         kind, source, size, progress = struct.unpack("<4I", cpu.mem_read(packet, 16))
