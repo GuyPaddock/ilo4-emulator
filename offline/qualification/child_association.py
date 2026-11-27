@@ -2,7 +2,7 @@
 
 import struct
 
-from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE, Uc
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
@@ -451,11 +451,11 @@ class ChildAssociation:
         return dict(branch=branch, queued_record=queued, handler_status=status, selected_task=self.child)
 
     def dispatch_matched_request(self, receiver: int) -> dict[str, int]:
-        """Follow the selected child's dispatch to the message-copy boundary."""
+        """Dispatch the selected task's side of the matched message."""
         cpu = self.cpu
         queue = struct.unpack("<I", cpu.mem_read(0x203B5B48, 4))[0]
         selected = struct.unpack("<I", cpu.mem_read(queue, 4))[0]
-        assert selected == self.child
+        assert selected in (0x10400, self.child) and cpu.mem_read(0x203B5B34, 4) == struct.pack("<I", 1)
         sender = struct.unpack("<I", cpu.mem_read(receiver + 0x28, 4))[0]
         assert sender and cpu.mem_read(sender + 0x28, 4) == struct.pack("<I", receiver)
         # Model the outer scheduler's selected-task publication and inactive trace option.
@@ -468,8 +468,9 @@ class ChildAssociation:
         target = cpu.reg_read(UC_ARM_REG_PC)
         assert target == 0x200A3524
         assert cpu.reg_read(UC_ARM_REG_R0) == sender and cpu.reg_read(UC_ARM_REG_R1) == receiver
-        assert cpu.mem_read(0x203B5B40, 4) == struct.pack("<I", receiver)
-        return dict(entry=target, caller=cpu.reg_read(UC_ARM_REG_LR) - 4,
+        active = receiver if selected == self.child else sender
+        assert cpu.mem_read(0x203B5B40, 4) == struct.pack("<I", active)
+        return dict(selected_task=selected, entry=target, caller=cpu.reg_read(UC_ARM_REG_LR) - 4,
                     sender_record=sender, receiver_record=receiver)
 
     def transfer_descriptor(self, guest: Uc, parent_bounds: tuple[int, int],
@@ -500,12 +501,14 @@ class ChildAssociation:
             writes.append(address)
 
         hook = cpu.hook_add(UC_HOOK_MEM_WRITE, record_write, begin=parent_bounds[0], end=page + 4095)
+        continuation = cpu.reg_read(UC_ARM_REG_LR)
+        assert continuation in (0x2009F200, 0x2009F294)
         try:
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x200A3524
-            cpu.emu_start(0x200A3524, 0x2009F294, count=20000)
+            cpu.emu_start(0x200A3524, continuation, count=20000)
         finally:
             cpu.hook_del(hook)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009F294
+        assert cpu.reg_read(UC_ARM_REG_PC) == continuation
         status = cpu.reg_read(UC_ARM_REG_R0)
         assert status == 0xffffffff
         offset = 16 if self.map_child_stack else 0
@@ -518,11 +521,62 @@ class ChildAssociation:
             assert guest.mem_read(lower, upper - lower) == cpu.mem_read(lower, upper - lower)
         words = list(struct.unpack("<4I", guest.mem_read(target, 16)))
         assert words == ([0, 1, 0, 1] if self.map_child_stack else [0, 0, 0, 0])
-        cpu.emu_start(0x2009F294, 0x2009EEAC, count=128)
+        cpu.emu_start(continuation, 0x2009EEAC, count=128)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009EEAC
         assert cpu.reg_read(UC_ARM_REG_R0) == 0x203B6694
         return dict(source=source, destination=target, writes=writes, destination_words=words,
                     cursor_advance=offset, helper_result=status, scheduler_pc=cpu.reg_read(UC_ARM_REG_PC))
+
+    def compare_scheduler_modes(self) -> dict[str, list[int]]:
+        """Probe both scheduler branches from the same post-transfer state and restore it."""
+        cpu = self.cpu
+        saved = cpu.context_save()
+        stack = bytes(cpu.mem_read(0x11000, 4096))
+        outcomes: dict[str, list[int]] = {}
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009EEAC
+        cpu.mem_map(0x203B6000, 4096, 3)
+        writes: list[int] = []
+        reads: list[int] = []
+
+        def observe_write(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
+            """Track all stores so a probe cannot silently change a persistent kernel object."""
+            writes.append(address)
+            assert 0x11000 <= address <= 0x12000 - size
+
+        def observe_read(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
+            """Identify the modeled scheduler inputs read from the temporary page."""
+            reads.append(address)
+            assert size == 4
+
+        reader = cpu.hook_add(UC_HOOK_MEM_READ, observe_read, begin=0x203B6000, end=0x203B6FFF)
+        writer = cpu.hook_add(UC_HOOK_MEM_WRITE, observe_write)
+        try:
+            for mode in (0, 1):
+                cpu.context_restore(saved)
+                cpu.mem_write(0x11000, stack)
+                cpu.mem_write(0x203B6694, struct.pack("<I", mode))
+                reads.clear()
+                writes.clear()
+                cpu.emu_start(0x2009EEAC, 0x20015BEC, count=128)
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x20015BEC and writes
+                selected = cpu.reg_read(UC_ARM_REG_R7)
+                priority = cpu.reg_read(UC_ARM_REG_R0)
+                if mode:
+                    assert reads == [0x203B6694, 0x203B6650]
+                    assert selected == priority == 0
+                else:
+                    queue = struct.unpack("<I", cpu.mem_read(0x203B5B48, 4))[0]
+                    assert reads == [0x203B6694]
+                    assert cpu.mem_read(queue, 4) == struct.pack("<I", selected)
+                    assert cpu.mem_read(selected + 0x90, 4) == struct.pack("<I", priority)
+                outcomes[str(mode)] = [selected, priority]
+        finally:
+            cpu.hook_del(writer)
+            cpu.hook_del(reader)
+            cpu.mem_unmap(0x203B6000, 4096)
+            cpu.mem_write(0x11000, stack)
+            cpu.context_restore(saved)
+        return outcomes
 
     def match_pending_parent(self, handle: int, peer_handle: int, argument: int) -> dict[str, int]:
         """Follow the child's receive submission when the parent message was queued first."""

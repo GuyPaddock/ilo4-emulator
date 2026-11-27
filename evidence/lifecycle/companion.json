@@ -177,9 +177,9 @@
         "launch_sp": 1404928
       },
       "interrupt": 2,
-      "r0": 1,
-      "r1": 56,
-      "lr": 24650084,
+      "r0": 285,
+      "r1": 59,
+      "lr": 24649916,
       "creation_sizes": [
         18,
         0
@@ -377,7 +377,7 @@
         "selected_task": 68096
       },
       "child_service_inputs": [
-        1,
+        279,
         1405432,
         1405392
       ],
@@ -395,6 +395,41 @@
         "handler_status": 0,
         "sender_record": 74624,
         "receiver_record": 94656
+      },
+      "dispatch_transfer": {
+        "selected_task": 66560,
+        "entry": 537539876,
+        "caller": 537522684,
+        "sender_record": 74624,
+        "receiver_record": 94656
+      },
+      "first_descriptor": {
+        "source": 1404552,
+        "destination": 1405432,
+        "writes": [
+          1405436,
+          1405440,
+          1405444
+        ],
+        "destination_words": [
+          0,
+          1,
+          0,
+          1
+        ],
+        "cursor_advance": 16,
+        "helper_result": 4294967295,
+        "scheduler_pc": 537521836
+      },
+      "exploratory_scheduler_modes": {
+        "0": [
+          66560,
+          0
+        ],
+        "1": [
+          0,
+          0
+        ]
       },
       "allocated_semaphores": {
         "272": null,
@@ -441,8 +476,8 @@
       ]
     },
     "stop": "kernel interface",
-    "pc": 24644208,
-    "instruction_events": 58970
+    "pc": 24644136,
+    "instruction_events": 58934
   },
   "child-selected": {
     "kernel": {
@@ -687,6 +722,7 @@
         "selected_task": 68096
       },
       "dispatch_transfer": {
+        "selected_task": 68096,
         "entry": 537539876,
         "caller": 537522832,
         "sender_record": 74624,
@@ -709,6 +745,16 @@
         "cursor_advance": 16,
         "helper_result": 4294967295,
         "scheduler_pc": 537521836
+      },
+      "exploratory_scheduler_modes": {
+        "0": [
+          68096,
+          190
+        ],
+        "1": [
+          0,
+          0
+        ]
       },
       "allocated_semaphores": {
         "272": null,
@@ -790,9 +836,9 @@
         "launch_sp": 1404928
       },
       "interrupt": 2,
-      "r0": 1,
-      "r1": 56,
-      "lr": 24650084,
+      "r0": 285,
+      "r1": 59,
+      "lr": 24649916,
       "creation_sizes": [
         18,
         0
@@ -990,7 +1036,7 @@
         "selected_task": 68096
       },
       "child_service_inputs": [
-        1,
+        279,
         1405432,
         1405392
       ],
@@ -1008,6 +1054,41 @@
         "handler_status": 0,
         "sender_record": 74688,
         "receiver_record": 94656
+      },
+      "dispatch_transfer": {
+        "selected_task": 66560,
+        "entry": 537539876,
+        "caller": 537522684,
+        "sender_record": 74688,
+        "receiver_record": 94656
+      },
+      "first_descriptor": {
+        "source": 1404552,
+        "destination": 1405432,
+        "writes": [
+          1405436,
+          1405440,
+          1405444
+        ],
+        "destination_words": [
+          0,
+          1,
+          0,
+          1
+        ],
+        "cursor_advance": 16,
+        "helper_result": 4294967295,
+        "scheduler_pc": 537521836
+      },
+      "exploratory_scheduler_modes": {
+        "0": [
+          66560,
+          0
+        ],
+        "1": [
+          0,
+          0
+        ]
       },
       "allocated_semaphores": {
         "272": null,
@@ -1054,7 +1135,7 @@
       ]
     },
     "stop": "kernel interface",
-    "pc": 24644208,
-    "instruction_events": 58970
+    "pc": 24644136,
+    "instruction_events": 58934
   }
 }

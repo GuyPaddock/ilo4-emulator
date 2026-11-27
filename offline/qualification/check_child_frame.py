@@ -163,7 +163,7 @@ def main() -> None:
     if args.companion:
         results = {}
         for linked, name, priority, stop in ((False, "missing", 255, (4, 162)),
-                                             (True, "linked", 255, (1, 56)),
+                                             (True, "linked", 255, (285, 59)),
                                              (True, "child-selected", 127, (278, 152))):
             with gzip.open(args.output / f"companion-{name}.ndjson.gz", "wt") as stream:
                 result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
@@ -171,6 +171,11 @@ def main() -> None:
             boundary = result["application"]
             assert (boundary["r0"], boundary["r1"]) == stop
             results[name] = result
+        parent = results["linked"]["application"]
+        child = results["child-selected"]["application"]
+        assert parent["dispatch_transfer"]["selected_task"] == 0x10400
+        assert child["dispatch_transfer"]["selected_task"] == 0x10a00
+        assert parent["first_descriptor"] == child["first_descriptor"]
         with gzip.open(args.output / "missing-stack-page.ndjson.gz", "wt") as stream:
             missing_page = run_frame(image, kernel, Trace(stream, {"task", "kernel"}, 100000),
                                      True, True, 127, map_child_stack=False)

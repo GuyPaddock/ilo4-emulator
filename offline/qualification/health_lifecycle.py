@@ -215,6 +215,15 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
         trace.record("task", task_id, entry, sp)
         assumptions.append("modeled context switch restores submitted child registers; other registers use launch defaults")
 
+    def dispatch_message(machine: Uc, receiver: int) -> None:
+        """Service the pending dispatch before returning to either application context."""
+        stack = boundary["initial_stack"]
+        boundary["dispatch_transfer"] = child_association.dispatch_matched_request(receiver)
+        boundary["first_descriptor"] = child_association.transfer_descriptor(
+            machine, (stack["lower"], stack["upper"]), tuple(boundary["child_bounds"]["stored"]))
+        boundary["exploratory_scheduler_modes"] = child_association.compare_scheduler_modes()
+        machine.emu_stop()
+
     def kernel(machine: Uc, number: int, data: object) -> None:
         """Stop at the first unmodeled kernel operation with caller evidence."""
         nonlocal suspended_parent, waiting_child
@@ -248,7 +257,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                     assert lower <= argument < upper
                     if "parent_peer_request" in boundary:
                         boundary["late_receive"] = child_association.match_pending_parent(allocation["handle"], peer, argument)
-                        machine.reg_write(UC_ARM_REG_R0, 0)
+                        dispatch_message(machine, boundary["late_receive"]["receiver_record"])
                         return
                     child_association.submit_peer_request(peer, argument)
                     boundary["peer_request"] = dict(source=allocation["handle"], peer=peer, argument=argument)
@@ -580,11 +589,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             if waiting_child is None:
                 dispatch_first_child(machine)
             else:
-                boundary["dispatch_transfer"] = child_association.dispatch_matched_request(
-                    boundary["peer_selection"]["queued_record"])
-                boundary["first_descriptor"] = child_association.transfer_descriptor(
-                    machine, (stack["lower"], stack["upper"]), tuple(boundary["child_bounds"]["stored"]))
-                machine.emu_stop()
+                dispatch_message(machine, boundary["peer_selection"]["queued_record"])
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.
