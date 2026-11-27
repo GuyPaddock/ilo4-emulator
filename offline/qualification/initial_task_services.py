@@ -113,7 +113,7 @@ def publish_current_request(cpu: Uc, task: int) -> int:
 
 def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
                            namespace: int, buffer_pages: dict[int, tuple[int, int]], bound: bool = False,
-                           schedule_root: bool = False) -> list[dict[str, int | str]]:
+                           schedule_root: bool = False, has_broker: bool = False) -> list[dict[str, int | str]]:
     """Select one initial task and execute stock supervisor entry through each user return."""
     cpu.mem_write(0x203b5b4c, struct.pack("<I", task))
     cpu.mem_write(0x203b5b50, struct.pack("<I", namespace))
@@ -129,6 +129,10 @@ def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
     if bound:
         allocations = (5, 7, 8, 9) if partition == 8 else (5, 7, 8, 9, 40)
     child_handle = 43 if bound else 9
+    if has_broker:
+        assert partition == 8 and bound
+        allocations = (7, 8, 9, 43)
+        child_handle = 44
     expected = [(4, 30), (2, 7), (3, 72), (6, 72)] + [(1, 93)] * len(allocations)
     expected.append((4, 94 if partition == 8 else 116))
     if partition == 8:
@@ -196,7 +200,7 @@ def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
                 obj_addr = table + (value - 1) * 64
                 companion_addr = table + (companion - 1) * 64
                 child = int.from_bytes(cpu.mem_read(obj_addr + 16, 4), "little")
-                assert (value, companion) == (child_handle, 44 if bound else 43)
+                assert (value, companion) == (child_handle, child_handle + 1 if bound else 43)
                 assert cpu.mem_read(obj_addr, 4) == struct.pack("<I", value << 6 | 6)
                 assert cpu.mem_read(companion_addr, 4) == struct.pack("<I", companion << 6 | 5)
                 assert cpu.mem_read(child + 0x88, 4) == struct.pack("<I", obj_addr)

@@ -9,7 +9,7 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_AR
 
 from health_lifecycle import map_partition
 from initial_task_activation import check_activation
-from fan_reload import check_fan_reload
+from fan_reload import check_fan_reload, check_path_registration
 from fan_worker_creation import check_fan_creation, check_platform_region
 from fan_sleep import check_fan_sleep
 from initial_task_services import check_frame_admission, check_startup_services
@@ -61,7 +61,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
                             startup_stage: str | None = None) -> list[dict[str, int | str]]:
     """Verify native stack initialization and the saved frames in their owning spaces."""
     bind_companions = startup_stage is not None
-    activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "fan-epoch", "fan-create", "fan-platform", "fan-reload")
+    activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "fan-epoch", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker")
     schedule_root = startup_stage == "schedule-root"
     events: list[dict[str, int | str]] = []
     task_count, tasks = struct.unpack("<II", cpu.mem_read(metadata + 8, 8))
@@ -190,6 +190,16 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
     if clocks:
         assert cpu.reg_read(UC_ARM_REG_R0) == 0 and names == []
         events.append(dict(event="object binding return", status=0, clock_count=clocks))
+        has_broker = startup_stage == "fan-broker"
+        if has_broker:
+            peer, endpoint = struct.unpack("<II", cpu.mem_read(0x203b33a0, 8))
+            assert peer != endpoint and word(peer) & 63 == word(endpoint) & 63 == 2
+            for partition in (8, 12):
+                namespace = word(word(partitions + 64 * partition + 24) + 16)
+                slot = word(namespace + 0x3c) + 4 * 64
+                assert word(slot) == (5 << 6) | 1 and word(slot + 32) == endpoint
+                events.append(dict(event="loader bound root endpoint", partition=partition, handle=5,
+                                   target=endpoint, peer=peer))
         if bind_companions:
             original_companions: list[int] = []
             for index in range(task_count):
@@ -245,7 +255,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             slots = word(namespace + 0x38)
             assert slots == {8: 291, 12: 288}[partition]
             assert word(inline + 64) & 63 == (5 if bind_companions else 0)
-            assert word(inline + 4 * 64) & 63 == 0
+            assert word(inline + 4 * 64) & 63 == int(has_broker)
             assert word(inline + 3 * 64) == 4 << 6 | 1
             target = word(inline + 3 * 64 + 32)
             assert word(target) & 63 == 6 and word(word(target + 16) + 0x78) == namespace
@@ -261,7 +271,10 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             if partition == 8:
                 health_buffers = buffers
             events.extend(check_startup_services(cpu, guests[partition], partition, word(target + 16),
-                                                 namespace, buffers, bind_companions, schedule_root))
+                                                 namespace, buffers, bind_companions, schedule_root, has_broker))
+            if partition == 8 and startup_stage in ("fan-path", "fan-broker"):
+                events.extend(check_path_registration(cpu, guests[partition], buffers, has_broker))
+                return events
             if partition == 8 and startup_stage == "fan-reload":
                 events.extend(check_fan_reload(cpu, guests[partition], buffers))
                 return events
