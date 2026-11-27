@@ -37,6 +37,7 @@ cc -std=c11 -O2 -Wall -Wextra -Werror offline/qualification/bounded_rebounds.c -
 "$runner" | diff -u "$expected/bounded-rebounds.txt" -
 echo "Matched bounded-rebounds"
 "$python_bin" -B -m unittest discover -s offline
+"$python_bin" -B -m unittest discover -s offline/recovery
 
 compare() {
     local reference=$1

@@ -108,6 +108,8 @@
     "recovery_kernel": "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
   },
   "elf_sections_sha256": {
+    "spi.text": "e3c78c38ad6f49da7e3fc20787593c94c3c76bbd5589b615f28a0cdc85c96f58",
+    "spi.data": "b53b35a4919221e380005a371d5a069b6c2e2b952a392d29fa7e27cf5b4d3842",
     "health.text": "08c27139d628cfee48d25db2c369428b7a7eb9daf8aa09172a9d179c8acf5982",
     "health.data": "b9c909d94679b1a852f43ab5527bd80d730265c667ccdafe1c66591b69c73b16",
     "fum.text": "d7c8be141741dda4bafdf2ac987a958a92e20b22355eb338694762fec21ba8d8",

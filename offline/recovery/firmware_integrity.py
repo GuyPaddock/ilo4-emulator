@@ -139,6 +139,7 @@ def inventory(image: bytes) -> dict[str, object]:
             if decoded[name] != ELF_SHA256:
                 raise ValueError("decoded application differs from the analysis ELF")
             for section, offset, length in (
+                ("spi.text", 0x313670, 0x3648), ("spi.data", 0x316CB8, 0x2FC),
                 ("health.text", HEALTH_TEXT[0], HEALTH_TEXT[1] - HEALTH_TEXT[0]),
                 ("health.data", 0x426144, 0x2E8C),
                 ("fum.text", 0x96C2F8, 0x39D78), ("fum.data", 0x9A6070, 0x10FC),
