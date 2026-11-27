@@ -82,7 +82,7 @@ def prepare_elf_source(cpu: Uc, image: bytes, base: int) -> int:
 
 def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | None = None,
                     prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64, translation_tables: bool = False,
-                    copy_stacks: bool = False, boot_clocks: bool = False) -> None:
+                    copy_stacks: bool = False, boot_clocks: bool = False, publish_request: bool = False) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -253,7 +253,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         prepare_region_arrays(cpu, metadata, partitions, file_loader=iterate and elf_source)
     source = prepare_elf_source(cpu, image, 0x50000000 if copy_stacks else 0x5000000) if elf_source else 0
     if iterate:
-        check_partition_iteration(cpu, image, metadata, partitions, space, source, board_mib, trace, translation_tables, dram_base, dram)
+        check_partition_iteration(cpu, image, metadata, partitions, space, source, board_mib, trace, translation_tables, dram_base, dram, publish_request)
         return
     partition = partitions + 12 * 64
     cpu.reg_write(UC_ARM_REG_R0, metadata)
@@ -318,7 +318,10 @@ if __name__ == "__main__":
     parser.add_argument("--translation-tables", action="store_true", help="run the native mapping initializer before root creation")
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
+    parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
     args = parser.parse_args()
+    if args.publish_request and not args.boot_clocks:
+        parser.error("--publish-request requires --boot-clocks")
     if args.boot_clocks and not args.copy_stacks:
         parser.error("--boot-clocks requires --copy-stacks")
     if args.copy_stacks and not args.translation_tables:
@@ -333,7 +336,7 @@ if __name__ == "__main__":
         parser.error("--elf-source requires --prepare-regions")
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
-    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks)
+    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request)
     if args.iterate:
         print(f"Matched native partition iteration on the {args.board_mib} MiB board fixture")
         raise SystemExit(0)

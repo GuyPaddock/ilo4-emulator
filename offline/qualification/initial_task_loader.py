@@ -8,7 +8,7 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_AR
 
 
 from health_lifecycle import map_partition
-from initial_task_services import check_startup_services
+from initial_task_services import check_frame_admission, check_startup_services
 
 
 def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp: int,
@@ -53,7 +53,7 @@ def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp:
 
 
 def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: int, dram_base: int,
-                            dram: ctypes.Array[ctypes.c_char]) -> list[dict[str, int | str]]:
+                            dram: ctypes.Array[ctypes.c_char], publish_request: bool = False) -> list[dict[str, int | str]]:
     """Verify native stack initialization and the saved frames in their owning spaces."""
     events: list[dict[str, int | str]] = []
     task_count, tasks = struct.unpack("<II", cpu.mem_read(metadata + 8, 8))
@@ -178,6 +178,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         assert cpu.reg_read(UC_ARM_REG_R0) == 0 and names == []
         events.append(dict(event="object binding return", status=0, clock_count=clocks))
         cpu.mem_map(0xa0003000, 4096, 3)
+        health_buffers = {}
         for partition, _, sp, local_pages in launches:
             namespace = word(word(partitions + 64 * partition + 24) + 16)
             inline = word(namespace + 0x3c)
@@ -196,8 +197,13 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             if partition == 8:
                 shared[sp] = physical
             buffers = {local: (page, ctypes.addressof(dram) + page - dram_base) for local, page in shared.items()}
+            if partition == 8:
+                health_buffers = buffers
             events.extend(check_startup_services(cpu, guests[partition], partition, word(target + 16),
                                                  namespace, buffers))
+        health_object = word(tasks + 7 * 64 + 40)
+        health_task = word(health_object + 16)
+        events.extend(check_frame_admission(cpu, guests[8], health_task, word(health_task + 0x78), health_buffers, publish_request))
         return events
     assert cpu.reg_read(UC_ARM_REG_R0) == 182
     assert names == [b"StandardTick"]
