@@ -35,6 +35,28 @@ def make_service_machine(kernel: bytes, model: int | None) -> Uc:
     return cpu
 
 
+def verify_kernel_zero_fill(kernel: bytes) -> None:
+    """Check the native startup fill table against nonzero RAM at the linked kernel address."""
+    base = 0x20001000
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    cpu.mem_map(base, len(kernel), 5)
+    cpu.mem_write(base, kernel)
+    lower, upper = 0x200c3000, 0x203d7000
+    assert base + len(kernel) == lower
+    cpu.mem_map(lower, upper - lower, 3)
+    cpu.mem_write(lower, bytes([0xa5]) * (upper - lower))
+    cpu.mem_map(0x11000, 4096, 3)
+    cpu.reg_write(UC_ARM_REG_SP, 0x12000)
+    # The linked entry passes a pointer to its three original segment addresses.
+    cpu.reg_write(UC_ARM_REG_R0, 0x20006014)
+    cpu.emu_start(0x200B50AC, 0x200B5140, count=2000000)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200B5140
+    assert cpu.mem_read(lower, 0x2f36a1) == bytes(0x2f36a1)
+    assert cpu.mem_read(0x203b66a1, 15) == bytes([0xa5]) * 15
+    assert cpu.mem_read(0x203b66b0, 0x20000) == bytes(0x20000)
+    assert cpu.mem_read(0x203d66b0, upper - 0x203d66b0) == bytes([0xa5]) * (upper - 0x203d66b0)
+
+
 def verify_query(kernel: bytes, model: int | None) -> tuple[int, int]:
     """Run the stock processor classifier and observe all writes outside its stack."""
     base = 0x20001000
@@ -332,6 +354,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     kernel = load_kernel(parser.parse_args().image)
+    verify_kernel_zero_fill(kernel)
+    print("Matched both startup zero-fill regions and the preserved gap around the scheduler data")
     verify_clock_query(kernel)
     print("Matched sixteen clock queries covering all three-bit classes")
     verify_child_setup_packet(kernel)
