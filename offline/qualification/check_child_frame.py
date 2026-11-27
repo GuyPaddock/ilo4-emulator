@@ -17,7 +17,7 @@ from verify_processor_query import load_kernel, make_service_machine
 
 
 def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255,
-              initial_handle: int = 7) -> dict:
+              initial_handle: int = 7, map_child_stack: bool = True) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -104,7 +104,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
         assert cpu.mem_read(child, len(expected)) == expected
 
-    association = ChildAssociation(cpu, kernel, child, linked, parent_priority, initial_handle) if linked is not None else None
+    association = ChildAssociation(cpu, kernel, child, linked, parent_priority, initial_handle, map_child_stack) if linked is not None else None
     if association:
         # Model HEALTH as the current space in slot zero, with its five initial stack pages.
         stack_pages = 0x18000
@@ -171,6 +171,10 @@ def main() -> None:
             boundary = result["application"]
             assert (boundary["r0"], boundary["r1"]) == stop
             results[name] = result
+        with gzip.open(args.output / "missing-stack-page.ndjson.gz", "wt") as stream:
+            missing_page = run_frame(image, kernel, Trace(stream, {"task", "kernel"}, 100000),
+                                     True, True, 127, map_child_stack=False)
+        results["missing_stack_page"] = missing_page["application"]["first_descriptor"]
         resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
         uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)
         assert resumed == uninterrupted and len(resumed) == 353

@@ -2,7 +2,7 @@
 
 import struct
 
-from unicorn import UC_HOOK_CODE, Uc
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
@@ -11,7 +11,7 @@ class ChildAssociation:
     """Retain the modeled allocation and stock list state for one libc child."""
 
     def __init__(self, cpu: Uc, kernel: bytes, child: int, linked: bool, parent_priority: int = 255,
-                 initial_handle: int = 7) -> None:
+                 initial_handle: int = 7, map_child_stack: bool = True) -> None:
         """Use the existing child machine and select the missing-link control when requested."""
         self.cpu = cpu
         self.parent_request: bytes | None = None
@@ -21,6 +21,7 @@ class ChildAssociation:
         self.handle = 0
         self.companion = 0
         assert initial_handle in (7, 8)
+        self.map_child_stack = map_child_stack
         self.initial_handle = initial_handle  # Two modeled slots test sensitivity to boot numbering.
         self.page = 0x13000
         self.space = 0x12000
@@ -470,6 +471,58 @@ class ChildAssociation:
         assert cpu.mem_read(0x203B5B40, 4) == struct.pack("<I", receiver)
         return dict(entry=target, caller=cpu.reg_read(UC_ARM_REG_LR) - 4,
                     sender_record=sender, receiver_record=receiver)
+
+    def transfer_descriptor(self, guest: Uc, parent_bounds: tuple[int, int],
+                            child_bounds: tuple[int, int]) -> dict[str, int | list[int]]:
+        """Run the dispatcher's first descriptor transfer against both stopped application stacks."""
+        cpu = self.cpu
+        sender, receiver = (cpu.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1))
+        source, target = (struct.unpack("<I", cpu.mem_read(record + 0x24, 4))[0]
+                          for record in (sender, receiver))
+        assert parent_bounds[0] <= source <= parent_bounds[1] - 16
+        assert child_bounds[0] <= target <= child_bounds[1] - 16
+        page = child_bounds[0] & ~4095
+        assert page == parent_bounds[1] and child_bounds[1] <= page + 4096
+        cpu.mem_map(page, 4096, 3)
+        table = struct.unpack("<I", cpu.mem_read(self.space + 0x64, 4))[0]
+        slot = table + 4 * (page >> 12)
+        assert cpu.mem_read(slot, 4) == bytes(4)
+        if self.map_child_stack:
+            cpu.mem_write(slot, struct.pack("<I", page | 0xffe))
+        for lower, upper in (parent_bounds, child_bounds):
+            cpu.mem_write(lower, bytes(guest.mem_read(lower, upper - lower)))
+
+        writes: list[int] = []
+
+        def record_write(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
+            """Record each application word touched during the native transfer."""
+            assert size == 4 and target <= address <= target + 12
+            writes.append(address)
+
+        hook = cpu.hook_add(UC_HOOK_MEM_WRITE, record_write, begin=parent_bounds[0], end=page + 4095)
+        try:
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200A3524
+            cpu.emu_start(0x200A3524, 0x2009F294, count=20000)
+        finally:
+            cpu.hook_del(hook)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009F294
+        status = cpu.reg_read(UC_ARM_REG_R0)
+        assert status == 0xffffffff
+        offset = 16 if self.map_child_stack else 0
+        assert writes == ([target + 4, target + 8, target + 12] if self.map_child_stack else [])
+        for record, pointer in ((sender, source), (receiver, target)):
+            assert cpu.mem_read(record + 0x24, 4) == struct.pack("<I", pointer + offset)
+        for address in writes:
+            guest.mem_write(address, bytes(cpu.mem_read(address, 4)))
+        for lower, upper in (parent_bounds, child_bounds):
+            assert guest.mem_read(lower, upper - lower) == cpu.mem_read(lower, upper - lower)
+        words = list(struct.unpack("<4I", guest.mem_read(target, 16)))
+        assert words == ([0, 1, 0, 1] if self.map_child_stack else [0, 0, 0, 0])
+        cpu.emu_start(0x2009F294, 0x2009EEAC, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009EEAC
+        assert cpu.reg_read(UC_ARM_REG_R0) == 0x203B6694
+        return dict(source=source, destination=target, writes=writes, destination_words=words,
+                    cursor_advance=offset, helper_result=status, scheduler_pc=cpu.reg_read(UC_ARM_REG_PC))
 
     def match_pending_parent(self, handle: int, peer_handle: int, argument: int) -> dict[str, int]:
         """Follow the child's receive submission when the parent message was queued first."""

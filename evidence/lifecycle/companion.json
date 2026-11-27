@@ -692,6 +692,24 @@
         "sender_record": 74624,
         "receiver_record": 94336
       },
+      "first_descriptor": {
+        "source": 1404552,
+        "destination": 1405432,
+        "writes": [
+          1405436,
+          1405440,
+          1405444
+        ],
+        "destination_words": [
+          0,
+          1,
+          0,
+          1
+        ],
+        "cursor_advance": 16,
+        "helper_result": 4294967295,
+        "scheduler_pc": 537521836
+      },
       "allocated_semaphores": {
         "272": null,
         "273": null,
@@ -739,6 +757,20 @@
     "stop": "kernel interface",
     "pc": 24644136,
     "instruction_events": 58970
+  },
+  "missing_stack_page": {
+    "source": 1404552,
+    "destination": 1405432,
+    "writes": [],
+    "destination_words": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "cursor_advance": 0,
+    "helper_result": 4294967295,
+    "scheduler_pc": 537521836
   },
   "matched_parent_instructions": 353,
   "alternate_parent": {

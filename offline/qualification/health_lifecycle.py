@@ -582,6 +582,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             else:
                 boundary["dispatch_transfer"] = child_association.dispatch_matched_request(
                     boundary["peer_selection"]["queued_record"])
+                boundary["first_descriptor"] = child_association.transfer_descriptor(
+                    machine, (stack["lower"], stack["upper"]), tuple(boundary["child_bounds"]["stored"]))
                 machine.emu_stop()
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
