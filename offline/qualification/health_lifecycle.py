@@ -12,7 +12,7 @@ from typing import TextIO
 import unicorn
 from unicorn import Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0,
-                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
+                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5)
 
 from curve_output import ZONE_RECORDS, captured_pieces
 from health_objects import HealthObjects, processor_class
@@ -79,7 +79,8 @@ def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
 
 
 def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
-            explore: bool = False, reject_region: bool = False, probe_clocks: bool = False) -> dict:
+            explore: bool = False, reject_region: bool = False, probe_clocks: bool = False,
+            accept_region: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -139,6 +140,18 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             processor_result.update(task=namespace.current, modeled_midr=midr, result=processor_class(midr))
             machine.reg_write(UC_ARM_REG_R0, 0)
             machine.reg_write(UC_ARM_REG_R3, processor_result["result"])
+        elif (accept_region and processor_result and not assumptions and
+              (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 2, 7, 0x17829C8)):
+            kind, owner, index = struct.unpack_from("<3I", image, translate + objects + 32)
+            assert (kind, owner, index) == (3, 0, 7)
+            _, region_count, region_table = struct.unpack_from("<3I", image, translate + partitions)
+            assert index < region_count
+            base, length = struct.unpack_from("<2I", image, translate + region_table + 32 * index + 8)
+            assumptions.append("region query succeeds with partition-zero descriptor bounds")
+            boundary.update(region_base=base, region_length=length)
+            machine.reg_write(UC_ARM_REG_R3, base)
+            machine.reg_write(UC_ARM_REG_R5, length)
+            machine.reg_write(UC_ARM_REG_R0, 0)
         elif (reject_region and processor_result and not assumptions and
               (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 2, 7, 0x17829C8)):
             assumptions.append("cross-partition region query returns synthetic error 1")
@@ -165,6 +178,13 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R3, 0x12345678)
         else:
             machine.emu_stop()
+
+    if accept_region:
+        def observe_error(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Record libc error handling while allowing native reporting to execute."""
+            boundary["libc_error"] = machine.reg_read(UC_ARM_REG_R0)
+
+        cpu.hook_add(unicorn.UC_HOOK_CODE, observe_error, begin=0x17A3074, end=0x17A3074)
 
     cpu.hook_add(unicorn.UC_HOOK_INTR, kernel)
     try:
@@ -340,7 +360,7 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-error", "startup-clocks", "constructor", "sync-child", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "constructor", "sync-child", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
@@ -359,9 +379,9 @@ def main() -> None:
             result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:
             result = startup(image, trace, error_probe=args.mode == "startup-error",
-                             tagged_launch=args.mode == "startup-tags", explore=args.mode in ("startup-cpu", "startup-region-error", "startup-clocks"),
+                             tagged_launch=args.mode == "startup-tags", explore=args.mode in ("startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks"),
                              reject_region=args.mode in ("startup-region-error", "startup-clocks"),
-                             probe_clocks=args.mode == "startup-clocks")
+                             probe_clocks=args.mode == "startup-clocks", accept_region=args.mode == "startup-region-accepted")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 

@@ -1,4 +1,4 @@
-"""Compare the HEALTH processor-class service model with the pinned normal kernel."""
+"""Check the normal kernel service bodies for HEALTH processor and region queries."""
 
 import argparse
 import hashlib
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_MEM_WRITE, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_SP, UC_CPU_ARM_926, UC_CPU_ARM_1176)
+                               UC_ARM_REG_R2, UC_ARM_REG_SP, UC_CPU_ARM_926, UC_CPU_ARM_1176)
 
 from health_objects import processor_class
 
@@ -16,11 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "recovery"))
 from firmware_integrity import IMAGE_SHA256, decode_payload
 
 
-def verify_query(kernel: bytes, model: int | None) -> tuple[int, int]:
-    """Execute the stock operation body with only its kernel bookkeeping reads modeled."""
+def make_service_machine(kernel: bytes, model: int | None) -> Uc:
+    """Map the read-only kernel, synthetic object and caller output, and a test stack."""
     base = 0x20001000
-    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0x200BDFB4 - base + 8 * 30)
-    assert (target, adapter, kind) == (0x200AB3AC, 7, 6)
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     if model is not None:
         cpu.ctl_set_cpu_model(model)
@@ -33,6 +31,15 @@ def verify_query(kernel: bytes, model: int | None) -> tuple[int, int]:
     cpu.reg_write(UC_ARM_REG_LR, 0x11000)
     cpu.reg_write(UC_ARM_REG_R0, 0x10800)
     cpu.reg_write(UC_ARM_REG_R1, 0x10000)
+    return cpu
+
+
+def verify_query(kernel: bytes, model: int | None) -> tuple[int, int]:
+    """Run the stock processor classifier and observe all writes outside its stack."""
+    base = 0x20001000
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0x200BDFB4 - base + 8 * 30)
+    assert (target, adapter, kind) == (0x200AB3AC, 7, 6)
+    cpu = make_service_machine(kernel, model)
     stores = []
 
     def observe(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
@@ -48,6 +55,21 @@ def verify_query(kernel: bytes, model: int | None) -> tuple[int, int]:
     return midr, stores[0][2]
 
 
+def verify_region_query(kernel: bytes, address: int, length: int) -> None:
+    """Exercise the admitted region handler with independently varied object fields."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 7)
+    assert (target, adapter, kind) == (0x200A8BEC, 6, 4)
+    cpu = make_service_machine(kernel, None)
+    fields = struct.pack("<II", address, length)
+    cpu.mem_write(0x10818, fields)
+    cpu.mem_write(0x10000, b"X" * 12)
+    cpu.reg_write(UC_ARM_REG_R2, 0x10008)
+    cpu.emu_start(target, 0x11000, count=128)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+    assert bytes(cpu.mem_read(0x10000, 12)) == fields[:4] + b"XXXX" + fields[4:]
+    assert bytes(cpu.mem_read(0x10818, 8)) == fields
+
+
 def main() -> None:
     """Check the stock image and report native results on three emulated processors."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -58,6 +80,9 @@ def main() -> None:
     size, stored = struct.unpack_from("<II", image, 0xEF1B1C + 44)
     kernel = decode_payload(image[0xEF1F60:0xEF1B1C + stored], size)
     assert hashlib.sha256(kernel).hexdigest() == "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+    for address, length in ((0xC3000, 0x80000), (0x157000, 0x80000), (0xC3000, 0x30000)):
+        verify_region_query(kernel, address, length)
+    print("Three admitted region queries returned the supplied object bounds")
     for model in (None, UC_CPU_ARM_926, UC_CPU_ARM_1176):
         midr, result = verify_query(kernel, model)
         print(f"MIDR {midr:#010x} returned {result:#x}")
