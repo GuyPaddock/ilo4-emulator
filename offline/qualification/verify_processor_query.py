@@ -35,9 +35,9 @@ def make_service_machine(kernel: bytes, model: int | None) -> Uc:
     return cpu
 
 
-def initialize_service_directory(kernel: bytes) -> Uc:
+def initialize_service_directory(kernel: bytes, model: int | None = None) -> Uc:
     """Execute the broker's directory initialization on a fresh kernel machine."""
-    cpu = make_service_machine(kernel, None)
+    cpu = make_service_machine(kernel, model)
     bucket_table = struct.unpack_from("<I", kernel, 0x855c)[0]
     cpu.mem_map(bucket_table & ~4095, 4096, 3)
     records = struct.unpack_from("<I", kernel, 0x8c00)[0]

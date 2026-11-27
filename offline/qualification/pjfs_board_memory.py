@@ -3,11 +3,27 @@
 import struct
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, Uc
-from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
+from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R2, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R10, UC_ARM_REG_SP)
 
 from filesystem_reply import initialize_indexed_space, transfer_endpoint
 from verify_processor_query import initialize_service_directory
+
+
+def initialize_cache_geometry(cpu: Uc) -> tuple[int, int]:
+    """Execute the stock boot clear and CP15 probe on the selected CPU fixture."""
+    cpu.mem_map(0xa0008000, 4096, 3)
+    cpu.mem_write(0xa0008000, bytes([0xa5]) * 4096)
+    saved = cpu.context_save()
+    try:
+        cpu.reg_write(UC_ARM_REG_CPSR, 0x13)
+        cpu.reg_write(UC_ARM_REG_SP, 0x11e00)
+        cpu.emu_start(0x200b0f34, 0x200b0f4c, count=10000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0f4c
+        assert cpu.mem_read(0xa00083ff, 1) == cpu.mem_read(0xa0008890, 1) == bytes([0xa5])
+        return struct.unpack("<II", cpu.mem_read(0xa0008414, 8))
+    finally:
+        cpu.context_restore(saved)
 
 
 def check_sram_registration(kernel: bytes, selector: int, query: bytes) -> tuple[dict[str, object], bytes]:

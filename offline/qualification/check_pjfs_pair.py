@@ -12,13 +12,13 @@ from typing import Literal, TextIO
 
 from unicorn import UC_ARCH_ARM, UC_ERR_FETCH_PROT, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R11, UC_ARM_REG_R12, UC_ARM_REG_CPSR, UC_ARM_REG_SP)
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R11, UC_ARM_REG_R12, UC_ARM_REG_CPSR, UC_ARM_REG_SP, UC_CPU_ARM_926, UC_CPU_ARM_1176)
 
 from check_child_frame import run_frame
 from child_association import enter_task_supervisor
 from filesystem_reply import FilesystemReply, initialize_indexed_space, transfer_endpoint
 from health_lifecycle import Trace, map_partition, startup
-from pjfs_board_memory import check_sram_registration
+from pjfs_board_memory import check_sram_registration, initialize_cache_geometry
 from pjfs_worker_creation import call_worker_service, probe_worker_creation, query_provider_region
 from stock_tail import IMAGE_HASH
 from verify_processor_query import initialize_service_directory, load_kernel, lookup_service, make_service_machine
@@ -430,7 +430,8 @@ def verify_broker_route(kernel: bytes, verb: str, target: int) -> None:
         assert cpu.reg_read(UC_ARM_REG_R2) == 1
 
 
-def dispatch_initial_service(provider: Uc, guest: Uc, handler: int, admitted: bool = False) -> int:
+def dispatch_initial_service(provider: Uc, guest: Uc, handler: int, admitted: bool = False,
+                             instruction_limit: int = 4096) -> int:
     """Check PJFS syscall dispatch through the normal vector and user return."""
     entered = []
 
@@ -442,7 +443,7 @@ def dispatch_initial_service(provider: Uc, guest: Uc, handler: int, admitted: bo
     hook = provider.hook_add(UC_HOOK_CODE, observe, begin=handler, end=handler)
     try:
         _, pc, sp, lr, user_status = enter_task_supervisor(provider, guest)
-        provider.emu_start(0x20001008, pc, count=4096)
+        provider.emu_start(0x20001008, pc, count=instruction_limit)
         assert entered == ([handler] if admitted else [])
         assert provider.reg_read(UC_ARM_REG_PC) == pc and provider.reg_read(UC_ARM_REG_CPSR) == user_status
         assert provider.reg_read(UC_ARM_REG_SP) == sp and provider.reg_read(UC_ARM_REG_LR) == lr
@@ -528,13 +529,16 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                              kernel_stream: TextIO, region_attribute: int | None = None, bind_self: bool = False,
                              initial_priority: int | None = None, initial_file: bytes = b"",
                              sram_directory: Literal["empty", "registered"] | None = None,
-                             model_space_owner: bool = False) -> dict[str, object]:
+                             model_space_owner: bool = False, cpu_model: int | None = None) -> dict[str, object]:
     """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
-    provider = initialize_service_directory(kernel)
+    if cpu_model is not None:
+        assert model_space_owner
+        guest.ctl_set_cpu_model(cpu_model)
+    provider = initialize_service_directory(kernel, cpu_model)
     trace = Trace(stream, {"instruction", "kernel", "task"}, 180000)
     trace.task = "PJFS-initial"
-    kernel_trace = Trace(kernel_stream, {"instruction"}, 40000)
+    kernel_trace = Trace(kernel_stream, {"instruction"}, 60000 if cpu_model is not None else 40000)
     kernel_trace.task = "PJFS-initial-kernel"
     kernel_trace.attach(provider)
     provider.ctl_flush_tb()
@@ -640,6 +644,25 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                 guest.reg_write(UC_ARM_REG_R3, value)
                 status = 0
             events[-1]["allocated"] = value
+        elif (handle, operation) == (257, 5) and cpu_model is not None:
+            assert first in (4096, 8192)
+            status = dispatch_initial_service(provider, guest, 0x200a86dc, admitted=True)
+            allocated = guest.reg_read(UC_ARM_REG_R3)
+            record = 0x40400 + (allocated - 1) * 64
+            assert status == 0 and allocated == (281 if first == 4096 else 282)
+            base, end = struct.unpack("<II", provider.mem_read(record + 24, 8))
+            assert end - base + 1 == first
+            events[-1].update(region_handle=allocated, start=base, inclusive_end=end)
+        elif (handle, operation) == (1, 19) and cpu_model is not None:
+            assert provider.mem_read(space + 0x14, 8) == bytes(8)
+            status = dispatch_initial_service(provider, guest, 0x200a9b74, admitted=True)
+            assert status == 44 and guest.reg_read(UC_ARM_REG_R3) == 0
+            events[-1].update(pool_head=0, pool_count=0, result=0)
+        elif (handle, operation) == (281, 9) and cpu_model is not None:
+            status = dispatch_initial_service(provider, guest, 0x200a8c6c, admitted=True)
+            result = guest.reg_read(UC_ARM_REG_R3)
+            assert status == 0 and result == 12
+            events[-1]["result"] = result
         elif (handle, operation) == (259, 5) and sram_directory == "registered":
             record = 0x40400 + 258 * 64
             before = bytes(provider.mem_read(record, 64))
@@ -667,7 +690,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
                 assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (1, 93)
                 events.append(dict(handle=1, operation=93, first=guest.reg_read(UC_ARM_REG_R3)))
                 break
-        elif model_space_owner and handle in (279, 280) and operation == 8:
+        elif model_space_owner and handle in (279, 280, 281) and operation == 8:
             status = dispatch_initial_service(provider, guest, 0x200a8c30, admitted=True)
             value = guest.reg_read(UC_ARM_REG_R3)
             assert value == (0x507 if handle == 279 else region_attribute)
@@ -682,6 +705,31 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             struct.pack_into("<I", expected_record, 16, attributes << 12 | (flags & 0xfff))
             assert status == 0 and provider.mem_read(record, 64) == expected_record
             events[-1]["attribute"] = attributes
+        elif (handle, operation) == (280, 21) and cpu_model is not None:
+            assert first == 279
+            lines = initialize_cache_geometry(provider)
+            assert lines == (32, 32)
+            # The diagnostic-mask word at 0x200d4840 belongs to kernel zero-fill.
+            provider.mem_map(0x200d4000, 4096, 3)
+            table = bytearray(provider.mem_read(0x18000, 4096))
+            record = 0x40400 + 279 * 64
+            base, end = struct.unpack("<II", provider.mem_read(record + 24, 8))
+            assert (base, end) == (0x61000, 0x96fff)
+            pages = (end + 1 - base) // 4096
+            for index in range(pages):
+                entry = 4 * ((base >> 12) + index)
+                assert table[entry:entry + 4] == bytes(4)
+                struct.pack_into("<I", table, entry, 0xd000aff2 + index * 4096)
+            status = dispatch_initial_service(provider, guest, 0x2009ad48, admitted=True, instruction_limit=40000)
+            assert status == 0 and provider.mem_read(0x18000, 4096) == table
+            assert provider.mem_read(record + 60, 4) == struct.pack("<I", pages)
+            events[-1].update(cache_line_bytes=lines, mapped_pages=pages, first_pte=0xd000aff2)
+        elif handle in (280, 281, 282) and operation == 7 and cpu_model is not None:
+            status = dispatch_initial_service(provider, guest, 0x200a8bec, admitted=True)
+            limits = (guest.reg_read(UC_ARM_REG_R3), guest.reg_read(UC_ARM_REG_R5))
+            expected_limits = {280: (0x61000, 0x96fff), 281: (0x1000, 0x1fff), 282: (0x1000, 0x2fff)}
+            assert limits == expected_limits[handle]
+            events[-1]["bounds"] = limits
         elif (handle, operation) == (279, 7) and sram_directory == "registered":
             status = dispatch_initial_service(provider, guest, 0x200a8bec, admitted=True)
             limits = (guest.reg_read(UC_ARM_REG_R3), guest.reg_read(UC_ARM_REG_R5))
@@ -700,6 +748,15 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             assert value == region_attribute and status == 0
             guest.reg_write(UC_ARM_REG_R3, value)
             events[-1]["attribute"] = value
+        elif (handle, operation) == (281, 6) and cpu_model is not None:
+            status = dispatch_initial_service(provider, guest, 0x200a8920, admitted=True)
+            assert first == 0 and status == 16
+        elif (handle, operation, first) == (257, 6, 281) and cpu_model is not None:
+            status = dispatch_initial_service(provider, guest, 0x200a8920, admitted=True)
+            assert status == 0
+            bounds = struct.unpack("<II", provider.mem_read(0x40400 + 256 * 64 + 24, 8))
+            assert bounds == (0x1000, 0xffff)
+            events[-1]["restored_bounds"] = bounds
         elif operation == 6 and 257 <= handle <= 268 and region_attribute is not None:
             record = 0x40400 + (handle - 1) * 64
             peer = 0x40400 + (first - 1) * 64
@@ -725,6 +782,19 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         elif (handle, operation) == (4, 33) and initial_priority is not None:
             events[-1]["weight"] = guest.reg_read(UC_ARM_REG_R5)
             status = dispatch_initial_service(provider, guest, 0x200ab8f0, admitted=True)
+        elif (handle, operation) == (4, 45) and cpu_model is not None:
+            bounds = boundary["initial_stack"]
+            lower, upper = bounds["lower"], bounds["upper"]
+            assert lower <= first <= upper - 8
+            original = bytes(guest.mem_read(lower, upper - lower))
+            provider.mem_write(lower, original)
+            timer = bytes(provider.mem_read(task + 0xdc, 8))
+            status = dispatch_initial_service(provider, guest, 0x200ababc, admitted=True)
+            expected_stack = bytearray(original)
+            expected_stack[first - lower:first - lower + 8] = timer
+            assert status == 0 and provider.mem_read(lower, upper - lower) == expected_stack
+            guest.mem_write(first, bytes(provider.mem_read(first, 8)))
+            events[-1]["timer"] = struct.unpack("<II", timer)
         elif (handle, operation) == (4, 94) and initial_priority is not None:
             events[-1].update(size=guest.reg_read(UC_ARM_REG_R5), offset=guest.reg_read(UC_ARM_REG_R6))
             status = dispatch_initial_service(provider, guest, 0x200aa89c, admitted=True)
@@ -862,7 +932,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             continue
         else:
             break
-        assert status == 0 or operation in (6, 94, 162, 172), (handle, operation, first, status)
+        assert status == 0 or operation in (6, 19, 94, 162, 172), (handle, operation, first, status)
         events[-1]["status"] = status
         guest.reg_write(UC_ARM_REG_R0, status)
         guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
@@ -887,7 +957,11 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             expected.extend(((279, 7), (259, 5)))
             if model_space_owner:
                 expected.extend(((279, 8), (280, 8), (280, 20), (280, 21)))
-                assert events[-1]["first"] == 279
+                if cpu_model is None:
+                    assert events[-1]["first"] == 279
+                else:
+                    expected.extend(((280, 7), (4, 94), (4, 45), (257, 5), (281, 9), (281, 7),
+                                     (281, 8), (281, 6), (257, 6), (257, 5), (282, 7), (1, 19), (316312, 7)))
             else:
                 expected.append((1, 93))
         assert [event["lookup"] for event in events if event["operation"] == 152] == lookups
@@ -983,6 +1057,14 @@ def main() -> None:
                                               sram_directory=directory, model_space_owner=owner)
         result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=127,
                       modeled_task_file="", modeled_directory=directory, modeled_space_owner=owner)
+        launch_results.append(result)
+    for label, model in (("arm926", UC_CPU_ARM_926), ("arm1176", UC_CPU_ARM_1176)):
+        with (gzip.open(args.output / f"pjfs-mapped-{label}.ndjson.gz", "wt") as stream,
+              gzip.open(args.output / f"kernel-mapped-{label}.ndjson.gz", "wt") as kernel_stream):
+            result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, 7, True, 127,
+                                              sram_directory="registered", model_space_owner=True, cpu_model=model)
+        result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=127,
+                      modeled_task_file="", modeled_directory="registered", modeled_space_owner=True, cpu_model=label)
         launch_results.append(result)
     (args.output / "pjfs-initial.json").write_text(json.dumps(launch_results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
