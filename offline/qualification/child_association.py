@@ -65,11 +65,28 @@ class ChildAssociation:
         cpu.mem_write(task_object + 16, struct.pack("<I", 0x10400))
         cpu.mem_write(0x10400 + 0x88, struct.pack("<I", task_object))
         cpu.mem_write(0x10400 + 0x158, struct.pack("<I", 4))
+        self.initialize_parent_priority(0x10400)
         record = self.construct_companion(0x10400, self.initial_handle)
         # Initial dispatch precedes application entry in this fixture.
         cpu.mem_write(0x203B5B40, struct.pack("<I", record))
         cpu.mem_write(0x203B5B34, bytes(4))
         cpu.mem_write(0x10400 + 0x158, bytes(4))
+
+    def initialize_parent_priority(self, parent: int) -> None:
+        """Apply the constructor's scheduling arguments to the unqueued initial task."""
+        cpu = self.cpu
+        saved = cpu.context_save()
+        stack = 0x11f00
+        cpu.reg_write(UC_ARM_REG_SP, stack)
+        cpu.reg_write(UC_ARM_REG_R5, parent)
+        cpu.mem_write(stack + 0x40, struct.pack("<II", self.parent_priority, 1))
+        assert cpu.mem_read(parent + 0xa0, 8) == bytes(8)
+        cpu.emu_start(0x200AB270, 0x200AB294, count=512)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200AB294
+        for offset, value in ((0x90, self.parent_priority), (0xac, self.parent_priority),
+                              (0x98, 1), (0xbc, 1)):
+            assert cpu.mem_read(parent + offset, 4) == struct.pack("<I", value)
+        cpu.context_restore(saved)
 
     def create(self, task: int, handle: int) -> None:
         """Construct the child's companion in the same namespace as its parent."""
@@ -286,8 +303,8 @@ class ChildAssociation:
         invoke(0x2009C0FC)
         buckets = struct.unpack("<I", cpu.mem_read(0x200C2E24, 4))[0]
         parent_queue = buckets + self.parent_priority * 16
-        cpu.mem_write(parent + 0xac, struct.pack("<I", self.parent_priority))
-        cpu.mem_write(parent + 0xbc, struct.pack("<I", 1))
+        assert cpu.mem_read(parent + 0xac, 4) == struct.pack("<I", self.parent_priority)
+        assert cpu.mem_read(parent + 0xbc, 4) == struct.pack("<I", 1)
         cpu.reg_write(UC_ARM_REG_R0, parent)
         cpu.reg_write(UC_ARM_REG_R1, 0)
         invoke(0x2009BB78)
