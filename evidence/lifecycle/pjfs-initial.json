@@ -11369,5 +11369,1343 @@
     "modeled_space_owner": true,
     "cpu_model": "arm926",
     "experimental_pages": 2
+  },
+  {
+    "slot": 7,
+    "calls": [
+      {
+        "handle": 4,
+        "operation": 116,
+        "first": 0,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 57,
+        "first": 24788740,
+        "status": 0
+      },
+      {
+        "handle": 7,
+        "operation": 133,
+        "first": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 141,
+        "first": 24653628,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "first": 24799356,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 315076,
+        "allocated": 274,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 25004992,
+        "allocated": 275,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 275,
+        "allocated": 276,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 7,
+        "first": 315164,
+        "index": 0,
+        "base": 4096,
+        "end": 65535,
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 8,
+        "first": 65535,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 7,
+        "first": 315164,
+        "index": 2,
+        "base": 241664,
+        "end": 245759,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 258,
+        "operation": 6,
+        "first": 257,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 258,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 259,
+        "operation": 7,
+        "first": 315796,
+        "index": 7,
+        "base": 397312,
+        "end": 6291455,
+        "status": 0
+      },
+      {
+        "handle": 259,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 259,
+        "operation": 6,
+        "first": 258,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 259,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 260,
+        "operation": 7,
+        "first": 315796,
+        "index": 9,
+        "base": 23068672,
+        "end": 24641535,
+        "status": 0
+      },
+      {
+        "handle": 260,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 260,
+        "operation": 6,
+        "first": 259,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 260,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 261,
+        "operation": 7,
+        "first": 315796,
+        "index": 11,
+        "base": 24662016,
+        "end": 24674303,
+        "status": 0
+      },
+      {
+        "handle": 261,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 261,
+        "operation": 6,
+        "first": 260,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 261,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 262,
+        "operation": 7,
+        "first": 315796,
+        "index": 13,
+        "base": 24678400,
+        "end": 24772607,
+        "status": 0
+      },
+      {
+        "handle": 262,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 262,
+        "operation": 6,
+        "first": 261,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 262,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 263,
+        "operation": 7,
+        "first": 315796,
+        "index": 16,
+        "base": 24989696,
+        "end": 25001983,
+        "status": 0
+      },
+      {
+        "handle": 263,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 263,
+        "operation": 6,
+        "first": 262,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 263,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 264,
+        "operation": 7,
+        "first": 315796,
+        "index": 18,
+        "base": 25010176,
+        "end": 25690111,
+        "status": 0
+      },
+      {
+        "handle": 264,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 264,
+        "operation": 6,
+        "first": 263,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 264,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 265,
+        "operation": 7,
+        "first": 315796,
+        "index": 20,
+        "base": 25718784,
+        "end": 25722879,
+        "status": 0
+      },
+      {
+        "handle": 265,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 265,
+        "operation": 6,
+        "first": 264,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 265,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 266,
+        "operation": 7,
+        "first": 315796,
+        "index": 22,
+        "base": 25726976,
+        "end": 25739263,
+        "status": 0
+      },
+      {
+        "handle": 266,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 266,
+        "operation": 6,
+        "first": 265,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 266,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 267,
+        "operation": 7,
+        "first": 315796,
+        "index": 24,
+        "base": 25743360,
+        "end": 32505855,
+        "status": 0
+      },
+      {
+        "handle": 267,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 267,
+        "operation": 6,
+        "first": 266,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 267,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 268,
+        "operation": 7,
+        "first": 315796,
+        "index": 54,
+        "base": 32636928,
+        "end": 33554431,
+        "status": 0
+      },
+      {
+        "handle": 268,
+        "operation": 8,
+        "first": 315148,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 268,
+        "operation": 6,
+        "first": 267,
+        "status": 39
+      },
+      {
+        "handle": 0,
+        "operation": 6,
+        "first": 268,
+        "handler_entered": false,
+        "status": 16
+      },
+      {
+        "handle": 1,
+        "operation": 172,
+        "first": 3,
+        "handler_entered": true,
+        "index": 1,
+        "value": 0,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 172,
+        "first": 3,
+        "handler_entered": true,
+        "index": 0,
+        "value": 245988,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 172,
+        "first": 3,
+        "handler_entered": true,
+        "index": 2,
+        "value": 64,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 172,
+        "first": 3,
+        "handler_entered": true,
+        "index": 1,
+        "value": 5,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 315144,
+        "allocated": 277,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 315144,
+        "allocated": 278,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 32,
+        "first": 315200,
+        "priority": 255,
+        "weight": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 33,
+        "first": 127,
+        "weight": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 94,
+        "first": 293316,
+        "size": 256,
+        "offset": 0,
+        "status": 135
+      },
+      {
+        "handle": 5,
+        "operation": 152,
+        "first": 314884,
+        "lookup": "__args_noname",
+        "directory_status": 138,
+        "status": 0
+      },
+      {
+        "handle": 5,
+        "operation": 152,
+        "first": 314884,
+        "lookup": "__env_noname",
+        "directory_status": 138,
+        "status": 0
+      },
+      {
+        "handle": 5,
+        "operation": 152,
+        "first": 314816,
+        "lookup": "__fds_noname",
+        "directory_status": 138,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 162,
+        "first": 315008,
+        "descriptor": [
+          196631,
+          0,
+          0,
+          0
+        ],
+        "output": 315128,
+        "output_word": 89,
+        "status": 1
+      },
+      {
+        "handle": 1,
+        "operation": 149,
+        "first": 4,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 34,
+        "first": 299784,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 32,
+        "first": 255,
+        "priority": 127,
+        "weight": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 33,
+        "first": 255,
+        "weight": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 33,
+        "first": 127,
+        "weight": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "first": 1,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 179,
+        "first": 315228,
+        "kernel_stop": 537594368,
+        "pending_companion": 7,
+        "saved_r0": 49,
+        "reschedule": 1,
+        "descriptor": [
+          384,
+          40,
+          0,
+          0
+        ],
+        "completed_descriptor": [
+          384,
+          40,
+          2147483664,
+          1
+        ],
+        "scheduler_sp": 72868,
+        "resumed_pc": 24644108,
+        "returned_status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 179,
+        "first": 315100,
+        "descriptor": [
+          257,
+          40,
+          2147483664,
+          0
+        ],
+        "frame": {
+          "request": [
+            [
+              257,
+              40,
+              2147483664,
+              0
+            ],
+            [
+              257,
+              15,
+              67064,
+              0
+            ],
+            [
+              257,
+              13,
+              315392,
+              0
+            ],
+            [
+              257,
+              11,
+              0,
+              0
+            ],
+            [
+              257,
+              14,
+              24788708,
+              0
+            ],
+            [
+              257,
+              5,
+              24873844,
+              0
+            ],
+            [
+              259,
+              315324,
+              12,
+              0
+            ],
+            [
+              391,
+              256,
+              0,
+              0
+            ]
+          ],
+          "completed": [
+            [
+              257,
+              40,
+              2147483664,
+              1
+            ],
+            [
+              257,
+              15,
+              67064,
+              1
+            ],
+            [
+              257,
+              13,
+              315392,
+              1
+            ],
+            [
+              257,
+              11,
+              0,
+              1
+            ],
+            [
+              257,
+              14,
+              24788708,
+              1
+            ],
+            [
+              257,
+              5,
+              24873844,
+              1
+            ],
+            [
+              259,
+              315336,
+              0,
+              3
+            ],
+            [
+              391,
+              256,
+              0,
+              1
+            ]
+          ],
+          "entry": 67064,
+          "sp": 315392,
+          "lr": 24788708
+        }
+      },
+      {
+        "handle": 5,
+        "operation": 152,
+        "first": 314832,
+        "lookup": "MRSRAM_CFG",
+        "board_fixtures": [
+          {
+            "modeled_board_selector": 3,
+            "board_reads": [
+              3221225632,
+              3221225508
+            ],
+            "dram_mib": 64,
+            "rows": 126,
+            "region_index": 120,
+            "start": 3489701888,
+            "inclusive_end": 3489923071,
+            "bytes": 221184,
+            "flags": 1287,
+            "source_slot": 120,
+            "source_record": 401856,
+            "reference_record": 412032,
+            "offered_row": [
+              66,
+              412032,
+              0,
+              0
+            ],
+            "send_entry": 537484380,
+            "broker_receive_row": [
+              2,
+              20,
+              0,
+              1
+            ],
+            "broker_reply": [
+              131,
+              20,
+              0,
+              0
+            ]
+          },
+          {
+            "modeled_board_selector": 6,
+            "board_reads": [
+              3221225632,
+              3221225508
+            ],
+            "dram_mib": 128,
+            "rows": 126,
+            "region_index": 120,
+            "start": 3489701888,
+            "inclusive_end": 3489923071,
+            "bytes": 221184,
+            "flags": 1287,
+            "source_slot": 120,
+            "source_record": 401856,
+            "reference_record": 412032,
+            "offered_row": [
+              66,
+              412032,
+              0,
+              0
+            ],
+            "send_entry": 537484380,
+            "broker_receive_row": [
+              2,
+              20,
+              0,
+              1
+            ],
+            "broker_reply": [
+              131,
+              20,
+              0,
+              0
+            ]
+          },
+          {
+            "modeled_board_selector": 7,
+            "board_reads": [
+              3221225632,
+              3221225508
+            ],
+            "dram_mib": 256,
+            "rows": 126,
+            "region_index": 120,
+            "start": 3489701888,
+            "inclusive_end": 3489923071,
+            "bytes": 221184,
+            "flags": 1287,
+            "source_slot": 120,
+            "source_record": 401856,
+            "reference_record": 412032,
+            "offered_row": [
+              66,
+              412032,
+              0,
+              0
+            ],
+            "send_entry": 537484380,
+            "broker_receive_row": [
+              2,
+              20,
+              0,
+              1
+            ],
+            "broker_reply": [
+              131,
+              20,
+              0,
+              0
+            ]
+          }
+        ],
+        "status": 0,
+        "directory_status": 0,
+        "received_handle": 279
+      },
+      {
+        "handle": 279,
+        "operation": 7,
+        "first": 130,
+        "bounds": [
+          3489701888,
+          3489923071
+        ],
+        "status": 0
+      },
+      {
+        "handle": 259,
+        "operation": 5,
+        "first": 221184,
+        "pool_owner": 114688,
+        "region_handle": 280,
+        "start": 397312,
+        "inclusive_end": 618495,
+        "status": 0
+      },
+      {
+        "handle": 279,
+        "operation": 8,
+        "first": 245760,
+        "attribute": 1287,
+        "status": 0
+      },
+      {
+        "handle": 280,
+        "operation": 8,
+        "first": 245760,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 280,
+        "operation": 20,
+        "first": 0,
+        "attribute": 1287,
+        "status": 0
+      },
+      {
+        "handle": 280,
+        "operation": 21,
+        "first": 279,
+        "cache_line_bytes": [
+          32,
+          32
+        ],
+        "mapped_pages": 54,
+        "first_pte": 3489705970,
+        "status": 0
+      },
+      {
+        "handle": 280,
+        "operation": 7,
+        "first": 66044,
+        "bounds": [
+          397312,
+          618495
+        ],
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 94,
+        "first": 0,
+        "size": 0,
+        "offset": 0,
+        "status": 135
+      },
+      {
+        "handle": 4,
+        "operation": 45,
+        "first": 314368,
+        "timer": [
+          0,
+          0
+        ],
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 5,
+        "first": 4096,
+        "region_handle": 281,
+        "start": 4096,
+        "inclusive_end": 8191,
+        "status": 0
+      },
+      {
+        "handle": 281,
+        "operation": 9,
+        "first": 2048,
+        "result": 12,
+        "status": 0
+      },
+      {
+        "handle": 281,
+        "operation": 7,
+        "first": 24779272,
+        "bounds": [
+          4096,
+          8191
+        ],
+        "status": 0
+      },
+      {
+        "handle": 281,
+        "operation": 8,
+        "first": 314268,
+        "attribute": 7,
+        "status": 0
+      },
+      {
+        "handle": 281,
+        "operation": 6,
+        "first": 0,
+        "status": 16
+      },
+      {
+        "handle": 257,
+        "operation": 6,
+        "first": 281,
+        "restored_bounds": [
+          4096,
+          65535
+        ],
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 5,
+        "first": 8192,
+        "region_handle": 282,
+        "start": 4096,
+        "inclusive_end": 12287,
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 7,
+        "first": 2048,
+        "bounds": [
+          4096,
+          12287
+        ],
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 19,
+        "first": 314368,
+        "pool_head": 8388608,
+        "pool_count": 3,
+        "result": 283,
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 5,
+        "first": 4096,
+        "region_handle": 284,
+        "start": 4096,
+        "inclusive_end": 8191,
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 5,
+        "first": 4096,
+        "region_handle": 285,
+        "start": 8192,
+        "inclusive_end": 12287,
+        "status": 0
+      },
+      {
+        "handle": 285,
+        "operation": 21,
+        "first": 283,
+        "virtual_page": 8192,
+        "physical_page": 8388608,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 0,
+        "first": 3,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "first": 24643848,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 34,
+        "first": 0,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 24,
+        "first": 13,
+        "task_name": "uiod_embmedia",
+        "status": 0,
+        "child": 286,
+        "companion": 287,
+        "task_record": 8392704
+      },
+      {
+        "handle": 286,
+        "operation": 35,
+        "first": 4,
+        "child_priority": 255,
+        "child_share": 1,
+        "parent_share": 0,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 92,
+        "first": 183736,
+        "copied_name": "uiod_embmedia",
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 33,
+        "first": 127,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 46,
+        "first": 314240,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 105,
+        "first": 8192,
+        "child_bounds": [
+          8192,
+          11972
+        ],
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 179,
+        "first": 314240,
+        "request": [
+          [
+            384,
+            40,
+            0,
+            0
+          ]
+        ],
+        "completed": [
+          [
+            384,
+            40,
+            16,
+            1
+          ]
+        ],
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 179,
+        "first": 314112,
+        "request": [
+          [
+            257,
+            40,
+            16,
+            0
+          ],
+          [
+            257,
+            15,
+            180600,
+            0
+          ],
+          [
+            257,
+            13,
+            11968,
+            0
+          ],
+          [
+            257,
+            11,
+            0,
+            0
+          ],
+          [
+            257,
+            14,
+            24788708,
+            0
+          ],
+          [
+            257,
+            5,
+            24784008,
+            0
+          ],
+          [
+            259,
+            314388,
+            4,
+            0
+          ],
+          [
+            391,
+            4096,
+            0,
+            0
+          ]
+        ],
+        "completed": [
+          [
+            257,
+            40,
+            16,
+            1
+          ],
+          [
+            257,
+            15,
+            180600,
+            1
+          ],
+          [
+            257,
+            13,
+            11968,
+            1
+          ],
+          [
+            257,
+            11,
+            0,
+            1
+          ],
+          [
+            257,
+            14,
+            24788708,
+            1
+          ],
+          [
+            257,
+            5,
+            24784008,
+            1
+          ],
+          [
+            259,
+            314392,
+            0,
+            1
+          ],
+          [
+            391,
+            4096,
+            0,
+            1
+          ]
+        ],
+        "child_sp": 11968,
+        "child_pc": 180600,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 52,
+        "first": 4,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 116,
+        "first": 0,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 57,
+        "first": 24788740,
+        "status": 0
+      },
+      {
+        "handle": 287,
+        "operation": 133,
+        "first": 1,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 141,
+        "first": 24653628,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 137,
+        "first": 256,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 54,
+        "first": 256,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 63,
+        "first": 128,
+        "request_handle": 288,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 63,
+        "first": 128,
+        "request_handle": 281,
+        "status": 0
+      },
+      {
+        "handle": 286,
+        "operation": 63,
+        "first": 128,
+        "request_handle": 282,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 314856,
+        "paged_slot": 289,
+        "record": 8396800,
+        "previous_count": 288,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 93,
+        "first": 314856,
+        "paged_slot": 290,
+        "record": 8396864,
+        "previous_count": 289,
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 85,
+        "first": 0,
+        "paged_slot": 291,
+        "record": 8396928,
+        "previous_count": 290,
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 94,
+        "first": 0,
+        "size": 0,
+        "offset": 0,
+        "status": 135
+      },
+      {
+        "handle": 4,
+        "operation": 45,
+        "first": 314368,
+        "timer": [
+          0,
+          0
+        ],
+        "status": 0
+      },
+      {
+        "handle": 257,
+        "operation": 5,
+        "first": 8192,
+        "region_handle": 292,
+        "start": 12288,
+        "inclusive_end": 20479,
+        "status": 0
+      },
+      {
+        "handle": 292,
+        "operation": 7,
+        "first": 2048,
+        "bounds": [
+          12288,
+          20479
+        ],
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 19,
+        "first": 314400,
+        "pool_head": 0,
+        "pool_count": 0,
+        "result": 0,
+        "status": 44
+      },
+      {
+        "handle": 316276,
+        "operation": 7,
+        "first": 314368
+      }
+    ],
+    "pc": 24644208,
+    "initial_semaphores": [
+      269,
+      270,
+      271,
+      272,
+      273
+    ],
+    "experimental_region_attribute": 7,
+    "modeled_self_binding": true,
+    "modeled_priority": 255,
+    "modeled_task_file": "",
+    "modeled_directory": "registered",
+    "modeled_space_owner": true,
+    "cpu_model": "arm926",
+    "experimental_pages": 3
   }
 ]

@@ -163,7 +163,7 @@ def check_sram_registration(kernel: bytes, selector: int, query: bytes) -> tuple
 
 def supply_experimental_pages(cpu: Uc, space: int, count: int, backing_pointer: int) -> int:
     """Insert fixture-owned RAM using the kernel's page-list routine in reverse order."""
-    assert count in (1, 2)
+    assert count in (1, 2, 3)
     first = 0x800000
     cpu.mem_map_ptr(first, count * 4096, 3, backing_pointer)
     assert cpu.mem_read(space + 0x14, 8) == bytes(8)
@@ -176,7 +176,10 @@ def supply_experimental_pages(cpu: Uc, space: int, count: int, backing_pointer: 
             cpu.emu_start(0x200a993c, 0x11000, count=128)
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
         assert cpu.mem_read(space + 0x14, 8) == struct.pack("<II", first, count)
-        assert cpu.mem_read(first, 4) == struct.pack("<I", first + 4096 if count == 2 else 0)
+        for index in range(count):
+            address = first + 4096 * index
+            next_page = address + 4096 if index + 1 < count else 0
+            assert cpu.mem_read(address, 4) == struct.pack("<I", next_page)
     finally:
         cpu.context_restore(saved)
     return first
