@@ -80,7 +80,7 @@ def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
 
 def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
             explore: bool = False, reject_region: bool = False, probe_clocks: bool = False,
-            accept_region: bool = False) -> dict:
+            accept_region: bool = False, missing_file: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -170,6 +170,22 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 namespace.acquire(handle)
             else:
                 namespace.release(handle)
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif (missing_file and namespace and len(assumptions) == 3 and
+              (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 94)):
+            assumptions.append("initial task has no executable-file backing")
+            machine.reg_write(UC_ARM_REG_R0, 135)
+        elif missing_file and namespace and (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 45):
+            timer = machine.reg_read(UC_ARM_REG_R3)
+            assert read(machine, timer, 4) == 0
+            store(machine, timer, 0, 4)
+            store(machine, timer + 4, 23000, 4)
+            machine.reg_write(UC_ARM_REG_R0, 0)
+            assumptions.append("initial task timer uses fixture words (0, 23000)")
+        elif missing_file and namespace and (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 104):
+            assumptions.append("task bound fields describe the synthetic initial stack")
+            machine.reg_write(UC_ARM_REG_R3, 0x4000000)
+            machine.reg_write(UC_ARM_REG_R5, 0x4002000)
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
@@ -360,7 +376,7 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "constructor", "sync-child", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "constructor", "sync-child", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
@@ -378,10 +394,11 @@ def main() -> None:
         elif args.mode in ("constructor", "sync-child"):
             result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:
+            clocks = args.mode in ("startup-clocks", "startup-file-absent")
             result = startup(image, trace, error_probe=args.mode == "startup-error",
-                             tagged_launch=args.mode == "startup-tags", explore=args.mode in ("startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks"),
-                             reject_region=args.mode in ("startup-region-error", "startup-clocks"),
-                             probe_clocks=args.mode == "startup-clocks", accept_region=args.mode == "startup-region-accepted")
+                             tagged_launch=args.mode == "startup-tags", explore=clocks or args.mode in ("startup-cpu", "startup-region-accepted", "startup-region-error"),
+                             reject_region=clocks or args.mode == "startup-region-error",
+                             probe_clocks=clocks, missing_file=args.mode == "startup-file-absent", accept_region=args.mode == "startup-region-accepted")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 
