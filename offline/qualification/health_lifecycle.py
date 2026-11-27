@@ -159,6 +159,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     boundary = {}
     if boot_stack_reserve is not None:
         boundary["initial_stack"] = dict(section=section, lower=stack_base, upper=stack_top, launch_sp=launch_sp)
+    if explore_message:
+        child_association.initialize_parent_stack(stack_base, stack_top)
     assumptions = []
     processor_result = {}
     constructor_events = []
@@ -257,19 +259,62 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 last = allocations[-1]
                 assert read(machine, last["destination"], 4) == last["r3"]
             if (call["handle"], call["operation"], call["argument"]) == (1, 56, 1) and "event" not in message:
-                message["event"] = child_association.complete_child_call(machine, child_association.wait_request)
+                message["event"] = child_association.complete_task_call(machine, child_association.wait_request)
             elif (call["handle"], call["operation"], call["argument"]) == (276, 63, 2) and "allocation_error" not in message:
                 destination = read(machine, machine.reg_read(UC_ARM_REG_SP), 4)
-                reply = child_association.complete_child_call(machine, child_association.child_allocator)
+                reply = child_association.complete_task_call(machine, child_association.child_allocator)
                 if reply["status"]:
                     message["allocation_error"] = dict(**reply, destination=destination)
                 else:
                     assert reply["r3"] == namespace.allocate()
                     allocations.append(dict(**reply, destination=destination))
             elif call["operation"] == 188 and namespace.references.get(call["handle"]) == 4 and "reference_reply" not in message:
-                message["reference_reply"] = child_association.complete_child_call(machine, child_association.reference_query)
+                message["reference_reply"] = child_association.complete_task_call(machine, child_association.reference_query)
             elif call["operation"] == 137 and namespace.references.get(call["handle"]) == 4 and "mask_reply" not in message:
-                message["mask_reply"] = child_association.complete_child_call(machine, child_association.mask_setter)
+                message["mask_reply"] = child_association.complete_task_call(machine, child_association.mask_setter)
+            elif call["operation"] == 111 and namespace.references.get(call["handle"]) == 4:
+                message["field_reply"] = child_association.complete_task_call(machine, child_association.parent_field_setter)
+                assert child_association.cpu.mem_read(0x10400 + 0x15c, 4) == struct.pack("<I", call["argument"])
+            elif call["operation"] == 59 and namespace.references.get(call["argument"]) and any(
+                    item["r3"] == call["handle"] for item in allocations):
+                reply = child_association.complete_task_call(machine, child_association.peer_request)
+                assert reply["status"] == 0
+                message.setdefault("posted_receives", []).append([call["handle"], call["argument"]])
+            elif call["operation"] == 66 and call["handle"] == boundary["child_allocation"]["handle"]:
+                result = child_association.finish_message(machine, call["handle"])
+                message["completion"] = result
+                namespace.current = 4 if result["task"] == 0x10400 else 276
+                trace.task = "completed-parent" if namespace.current == 4 else "completed-child"
+                trace.record("task", namespace.current, result["pc"], machine.reg_read(UC_ARM_REG_SP))
+            else:
+                machine.emu_stop()
+        elif trace.task in ("completed-child", "completed-parent"):
+            message = boundary["exploratory_message"]
+            service = (boundary["r0"], boundary["r1"])
+            message.setdefault("after_completion", []).append(dict(task=namespace.current, handle=service[0],
+                operation=service[1], argument=machine.reg_read(UC_ARM_REG_R3), pc=machine.reg_read(UC_ARM_REG_PC)))
+            if trace.task == "completed-child" and service == (1, 56) and len(message.get("child_waits", [])) < 4:
+                result = child_association.schedule_child_call(machine, child_association.wait_request,
+                                                               child_association.direct_base)
+                message.setdefault("child_waits", []).append(result)
+                if result["task"] == 0x10400:
+                    namespace.current = 4
+                    trace.task = "completed-parent"
+                    trace.record("task", 4, result["pc"], result["sp"])
+            elif trace.task == "completed-child" and service == (boundary["child_allocation"]["handle"], 59):
+                message["renewed_receive"] = child_association.complete_task_call(machine, child_association.peer_request)
+            elif trace.task == "completed-parent" and service == (4, 104):
+                reply = child_association.complete_task_call(machine, child_association.stack_getter)
+                assert (reply["r3"], reply["r5"]) == (stack_base, stack_top)
+                message["parent_stack"] = reply
+            elif trace.task == "completed-parent" and service == (4, 141):
+                message["parent_pair"] = child_association.complete_task_call(machine, child_association.pair_setter)
+            elif trace.task == "completed-child" and service == (boundary["child_allocation"]["handle"], 64):
+                message["child_status"] = child_association.complete_task_call(machine, child_association.request_status)
+            elif trace.task == "completed-parent" and service == (namespace.tasks[4].companion, 133):
+                message["parent_companion_setup"] = child_association.complete_task_call(machine, child_association.companion_setter)
+            elif trace.task == "completed-parent" and service == (4, 57) and "parent_setup" not in message:
+                message["parent_setup"] = child_association.complete_task_call(machine, child_association.setter)
             else:
                 machine.emu_stop()
         elif trace.task == "AspaceErrorHandler":
@@ -658,7 +703,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     for pair in boundary.get("initial_pairs", []):
         assert tuple(read(cpu, address, 4) for address in pair["destinations"]) == pair["handles"]
     if waiting_child is not None:
-        assert (trace.task, namespace.current) == (("returned-child", 276) if explore_message else ("resumed-parent", 4))
+        assert (trace.task, namespace.current) in ((("returned-child", 276), ("completed-child", 276), ("completed-parent", 4)) if explore_message else (("resumed-parent", 4),))
         assert waiting_child.reg_read(UC_ARM_REG_PC) == boundary["child_wait"]["child_pc"]
     if explore:
         if probe_clocks and namespace:

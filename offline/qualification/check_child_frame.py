@@ -188,8 +188,12 @@ def main() -> None:
             assert result["stop"] == "kernel interface"
             message = result["application"]["exploratory_message"]
             assert [item["r3"] for item in message["allocations"]] == [290, 291, 292]
-            assert [(call["handle"], call["operation"]) for call in message["child_calls"][-3:]] == [
-                (286, 188), (286, 137), (286, 111)]
+            assert message["completion"]["returned_words"] == [128, 0, 0, 1]
+            parent_calls = [call for call in message["after_completion"] if call["task"] == 4]
+            assert [call["operation"] for call in parent_calls] == [57, 133, 141, 104, 93]
+            assert message["completion"]["task"] == (0x10a00 if priority == 127 else 0x10400)
+            if priority == 127:
+                assert [wait["task"] for wait in message["child_waits"]] == [0x10a00, 0x10400]
             messages.append(message)
         assert messages[0]["rows"] == messages[1]["rows"]
         assert messages[0]["returned"]["r5"] == messages[1]["event"]["r5"] == 81

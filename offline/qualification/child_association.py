@@ -2,7 +2,7 @@
 
 import struct
 
-from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, Uc
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_WRITE, Uc
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_SPSR, UC_ARM_REG_R4, UC_ARM_REG_R11, UC_ARM_REG_R12, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
@@ -49,6 +49,16 @@ class ChildAssociation:
         assert (self.submit_message, adapter, kind) == (0x200A4BD4, 2, -1)
         self.wait_request, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 56)
         assert (self.wait_request, adapter, kind) == (0x200A5948, 23, 3)
+        self.parent_field_setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 111)
+        assert (self.parent_field_setter, adapter, kind) == (0x200AB48C, 5, 6)
+        self.request_status, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 64)
+        assert (self.request_status, adapter, kind) == (0x200A4480, 7, 5)
+        self.finish_request, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 66)
+        assert (self.finish_request, adapter, kind) == (0x200A5318, 22, 5)
+        self.stack_setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 105)
+        assert (self.stack_setter, adapter, kind) == (0x200AC778, 2, 6)
+        self.stack_getter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 104)
+        assert (self.stack_getter, adapter, kind) == (0x200AC7C0, 6, 6)
         self.reference_query, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 188)
         assert (self.reference_query, adapter, kind) == (0x200A61D4, 7, -1)
         self.activate, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 54)
@@ -77,6 +87,19 @@ class ChildAssociation:
         cpu.mem_write(0x203B5B40, struct.pack("<I", record))
         cpu.mem_write(0x203B5B34, bytes(4))
         cpu.mem_write(0x10400 + 0x158, bytes(4))
+
+    def initialize_parent_stack(self, lower: int, upper: int) -> None:
+        """Populate the modeled initial stack fields with the admitted stock setter."""
+        cpu = self.cpu
+        saved = cpu.context_save()
+        cpu.reg_write(UC_ARM_REG_R0, self.direct_base + 3 * 64)
+        cpu.reg_write(UC_ARM_REG_R1, lower)
+        cpu.reg_write(UC_ARM_REG_R2, upper)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(self.stack_setter, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(0x10400 + 0x1ec, 8) == struct.pack("<II", lower, upper)
+        cpu.context_restore(saved)
 
     def initialize_parent_priority(self, parent: int) -> None:
         """Apply the constructor's scheduling arguments to the unqueued initial task."""
@@ -726,11 +749,11 @@ class ChildAssociation:
         return dict(selected_task=self.child, bindings=bindings, rows=rows, threshold_stores=thresholds,
                     application_stores=stores, scheduler_pc=cpu.reg_read(UC_ARM_REG_PC))
 
-    def complete_child_call(self, guest: Uc, handler: int) -> dict[str, int]:
-        """Run a returned child's next synchronous service to its user continuation."""
+    def complete_task_call(self, guest: Uc, handler: int) -> dict[str, int]:
+        """Run the current task's synchronous service through return to its user continuation."""
         cpu = self.cpu
         task, pc, sp, lr, status = self.enter_supervisor(guest)
-        assert task == self.child and status & 31 == 16
+        assert task in (0x10400, self.child) and status & 31 == 16
         entries: list[int] = []
         queried: list[tuple[int, int]] = []
 
@@ -759,6 +782,83 @@ class ChildAssociation:
             guest.reg_write(reg, cpu.reg_read(reg))
         return dict(status=cpu.reg_read(UC_ARM_REG_R0), r3=cpu.reg_read(UC_ARM_REG_R3),
                     r5=cpu.reg_read(UC_ARM_REG_R5))
+
+    def finish_message(self, guest: Uc, child_request: int) -> dict:
+        """Return the last descriptor and follow the stock supervisor to either user's PC."""
+        cpu = self.cpu
+        record = self.companion + 64 * (child_request - self.handle)
+        partner = struct.unpack("<I", cpu.mem_read(record + 0x28, 4))[0]
+        assert cpu.mem_read(partner + 0x28, 4) == struct.pack("<I", record)
+        source, destination = (struct.unpack("<I", cpu.mem_read(obj + 0x24, 4))[0] for obj in (record, partner))
+        assert 0x157084 <= source <= 0x157284 - 16 and 0x152000 <= destination <= 0x157000 - 16
+        for address in (source, destination):
+            cpu.mem_write(address, bytes(guest.mem_read(address, 16)))
+        result = self.schedule_child_call(guest, self.finish_request, record, (source, destination))
+        guest.mem_write(destination, bytes(cpu.mem_read(destination, 16)))
+        result.update(source_words=list(struct.unpack("<4I", guest.mem_read(source, 16))),
+                      returned_words=list(struct.unpack("<4I", guest.mem_read(destination, 16))))
+        return result
+
+    def schedule_child_call(self, guest: Uc, handler: int, record: int,
+                            buffers: tuple[int, int] | None = None) -> dict:
+        """Run the service and native scheduling until the selected application resumes."""
+        cpu = self.cpu
+        task, pc, sp, lr, status = self.enter_supervisor(guest)
+        parent = 0x10400
+        parent_pc = struct.unpack("<I", cpu.mem_read(parent + 28, 4))[0]
+        assert task == self.child and pc != parent_pc and pc >> 12 == parent_pc >> 12
+        code = pc & ~4095
+        cpu.mem_map(code, 4096, 5)
+        cpu.mem_write(code, bytes(guest.mem_read(code, 4096)))
+        stores: list[int] = []
+        entries: list[int] = []
+
+        def stop_at_user(machine: Uc, address: int, size: int, data: object) -> None:
+            """Stop on the first application instruction after exception return."""
+            machine.emu_stop()
+
+        def observe_service(machine: Uc, address: int, size: int, data: object) -> None:
+            """Capture the class-five request chosen by the stock dispatcher."""
+            entries.append(machine.reg_read(UC_ARM_REG_R0))
+
+        def check_access(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
+            """Bound all application data transfers to the coherent descriptor pair."""
+            assert buffers is not None and size == 4
+            source, destination = buffers
+            if access == UC_MEM_WRITE:
+                assert destination <= address <= destination + 12
+                stores.append(address)
+            else:
+                assert any(base <= address <= base + 12 for base in (destination, source))
+
+        hooks = [cpu.hook_add(UC_HOOK_CODE, stop_at_user, begin=code, end=code + 4095),
+                 cpu.hook_add(UC_HOOK_CODE, observe_service, begin=handler, end=handler),
+                 cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, check_access, begin=0x100000, end=0x1fffffff)]
+        cpu.mem_protect(0x200be000, 4096, 3)
+        try:
+            cpu.emu_start(0x20001008, 0, count=10000)
+        finally:
+            for hook in hooks:
+                cpu.hook_del(hook)
+            cpu.mem_unmap(code, 4096)
+            for page in (0x200be000, 0x200c2000):
+                cpu.mem_protect(page, 4096, 5)
+        selected = struct.unpack("<I", cpu.mem_read(0x203b5b4c, 4))[0]
+        assert entries == [record] and selected in (parent, self.child)
+        if selected == parent:
+            [parent_call] = [call for call in self.suspensions if call["task"] == parent]
+            expected = (parent_call["pc"], parent_call["sp"], parent_call["lr"])
+        else:
+            expected = (pc, sp, lr)
+        actual = tuple(cpu.reg_read(reg) for reg in (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR))
+        assert actual == expected
+        assert cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 16 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert stores == ([buffers[1] + n for n in (4, 8, 12)] if buffers else [])
+        guest.reg_write(UC_ARM_REG_CPSR, cpu.reg_read(UC_ARM_REG_CPSR))
+        for reg in (*range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1), UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC):
+            guest.reg_write(reg, cpu.reg_read(reg))
+        return dict(task=selected, pc=cpu.reg_read(UC_ARM_REG_PC), status=cpu.reg_read(UC_ARM_REG_R0),
+                    sp=cpu.reg_read(UC_ARM_REG_SP), parent_state=struct.unpack("<I", cpu.mem_read(parent + 0x158, 4))[0])
 
     def resume_message_child(self, guest: Uc) -> dict[str, int]:
         """Execute dispatcher restore and transfer its user registers to HEALTH."""
