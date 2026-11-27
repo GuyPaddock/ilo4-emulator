@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import struct
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
@@ -14,6 +15,7 @@ from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_A
                                 UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
 
 from curve_output import ZONE_RECORDS, captured_pieces
+from health_objects import HealthObjects, processor_class
 from integration import TABLE, REGISTER, OutputPasses, execute, read, store
 from rear_fan_handover import configure_rear_channels, rear_report
 from scan_history import Scan, run_scans
@@ -76,7 +78,8 @@ def initial_task(image: bytes, offset: int, translate: int) -> tuple[int, int]:
     return index, record[1]
 
 
-def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False) -> dict:
+def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch: bool = False,
+            explore: bool = False, reject_region: bool = False, probe_clocks: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -111,6 +114,9 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     trace.attach(cpu)
     trace.record("task", 8, task_index, entry)
     boundary = {}
+    assumptions = []
+    processor_result = {}
+    namespace = HealthObjects() if explore else None
 
     if error_probe:
         def output_pointer(machine: Uc, pc: int, size: int, data: object) -> None:
@@ -127,7 +133,32 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             boundary["launch_r0_r1_r2"] = [17, 34, 51]
         trace.record("kernel", machine.reg_read(UC_ARM_REG_PC), boundary["r0"], boundary["r1"],
                      machine.reg_read(UC_ARM_REG_R2), machine.reg_read(UC_ARM_REG_R3))
-        if error_probe:
+        if (namespace and not processor_result and (number, boundary["r0"], boundary["r1"], boundary["lr"])
+                == (2, namespace.current, 30, 0x1782578)):
+            midr = machine.cpr_read(15, 0, 0, 0, 0, 0, False)
+            processor_result.update(task=namespace.current, modeled_midr=midr, result=processor_class(midr))
+            machine.reg_write(UC_ARM_REG_R0, 0)
+            machine.reg_write(UC_ARM_REG_R3, processor_result["result"])
+        elif (reject_region and processor_result and not assumptions and
+              (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 2, 7, 0x17829C8)):
+            assumptions.append("cross-partition region query returns synthetic error 1")
+            machine.reg_write(UC_ARM_REG_R0, 1)
+        elif (probe_clocks and reject_region and len(assumptions) in (1, 2)
+              and (boundary["r0"], boundary["r1"]) == ((3 if len(assumptions) == 1 else 6), 72)):
+            assumptions.append(f'clock object {boundary["r0"]}: successful query with synthetic class zero')
+            machine.reg_write(UC_ARM_REG_R3, 0)
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif probe_clocks and namespace and (boundary["r0"], boundary["r1"]) == (1, 93):
+            machine.reg_write(UC_ARM_REG_R3, namespace.create_semaphore())
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif probe_clocks and namespace and boundary["r0"] in namespace.semaphores and boundary["r1"] in (153, 88):
+            handle = boundary["r0"]
+            if boundary["r1"] == 153:
+                namespace.acquire(handle)
+            else:
+                namespace.release(handle)
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.
             machine.reg_write(UC_ARM_REG_R0, 1)
@@ -145,11 +176,17 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
         reason = "native libc error handler"
         boundary["cleared_output"] = read(cpu, boundary["output_slot"], 4)
         assert boundary["cleared_output"] == 0 and cpu.reg_read(UC_ARM_REG_R0) == 1
+    if explore:
+        if probe_clocks and namespace:
+            boundary["allocated_semaphores"] = namespace.semaphores
+        boundary["processor_query"] = processor_result
+        boundary["exploratory_assumptions"] = assumptions
     return dict(regions=regions, boundary=boundary, stop=reason, pc=cpu.reg_read(UC_ARM_REG_PC))
 
 
-def fan_constructor(image: bytes, trace: Trace) -> dict:
+def fan_constructor(image: bytes, trace: Trace, join_sync: bool = False) -> dict:
     """Dispatch the constructed child once and inspect its first native wait request."""
+    objects = HealthObjects() if join_sync else None
     outcome = {}
     trace.task = "constructor"
 
@@ -168,10 +205,21 @@ def fan_constructor(image: bytes, trace: Trace) -> dict:
             assert number == 2 and operation == 153
             outcome.update(entry=entry, initial_sp=initial_sp, wait_handle=handle,
                            operation=operation, pc=machine.reg_read(UC_ARM_REG_PC))
-            machine.emu_stop()
+            if objects:
+                assert handle == read(machine, 0xC8A6C, 4) and handle != read(machine, 0xC2E94, 4)
+                objects.acquire(handle)
+                machine.reg_write(UC_ARM_REG_R0, 0)
+            else:
+                machine.emu_stop()
 
         cpu.hook_add(unicorn.UC_HOOK_INTR, wait)
-        cpu.emu_start(entry, 0xffffffff, count=trace.budget)
+        resume = 0xE15118 - HEALTH_BIAS if objects else 0xffffffff
+        cpu.emu_start(entry, resume, count=trace.budget)
+        if objects:
+            assert cpu.reg_read(UC_ARM_REG_PC) == resume
+            outcome.update(tasks={str(h): asdict(t) for h, t in objects.tasks.items()},
+                           semaphores=objects.semaphores, allocators=objects.allocators,
+                           resumed_pc=resume, service_slot=read(cpu, 0xC2E94, 4))
         if not outcome:
             raise RuntimeError("child did not reach its first wait")
 
@@ -186,7 +234,27 @@ def fan_constructor(image: bytes, trace: Trace) -> dict:
 
         cpu.hook_add(unicorn.UC_HOOK_CODE, service, begin=0x1780000, end=0x17847EB)
 
-    check_worker(image, 0, 0xE1AFE4, 127, (0, 23000), on_machine=observe_constructor, on_child=child)
+        if objects:
+            trace.task = "sync-init"
+            saved = cpu.context_save()
+
+            def allocate(machine: Uc, interrupt: int, data: object) -> None:
+                """Return one new semaphore when stock asks the kernel to allocate."""
+                assert interrupt == 2 and machine.reg_read(UC_ARM_REG_R0) == 1
+                assert machine.reg_read(UC_ARM_REG_R1) == 93
+                machine.reg_write(UC_ARM_REG_R3, objects.create_semaphore())
+                machine.reg_write(UC_ARM_REG_R0, 0)
+
+            hook = cpu.hook_add(unicorn.UC_HOOK_INTR, allocate)
+            substitute(cpu, 0xE4045C - HEALTH_BIAS, 0)
+            execute(cpu, 0xE40440 - HEALTH_BIAS, 0xE40468 - HEALTH_BIAS)
+            cpu.hook_del(hook)
+            cpu.context_restore(saved)
+            trace.task = "constructor"
+            published = [read(cpu, slot, 4) for slot in (0xC2E94, 0xC8A6C)]
+            assert published == list(objects.semaphores)
+
+    check_worker(image, 0, 0xE1AFE4, 127, (0, 23000), objects=objects, on_machine=observe_constructor, on_child=child)
     return outcome
 
 
@@ -272,7 +340,7 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "constructor", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-error", "startup-clocks", "constructor", "sync-child", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
@@ -287,11 +355,13 @@ def main() -> None:
         trace = Trace(stream, set(args.trace), args.budget)
         if args.mode == "workers":
             result = workers(image, trace, args.fault)
-        elif args.mode == "constructor":
-            result = fan_constructor(image, trace)
+        elif args.mode in ("constructor", "sync-child"):
+            result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:
             result = startup(image, trace, error_probe=args.mode == "startup-error",
-                             tagged_launch=args.mode == "startup-tags")
+                             tagged_launch=args.mode == "startup-tags", explore=args.mode in ("startup-cpu", "startup-region-error", "startup-clocks"),
+                             reject_region=args.mode in ("startup-region-error", "startup-clocks"),
+                             probe_clocks=args.mode == "startup-clocks")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 

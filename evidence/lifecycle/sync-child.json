@@ -1,0 +1,38 @@
+{
+  "entry": 233680,
+  "initial_sp": 1646592,
+  "wait_handle": 273,
+  "operation": 153,
+  "pc": 24644136,
+  "tasks": {
+    "4": {
+      "parent": null,
+      "priority": null,
+      "context": null
+    },
+    "274": {
+      "parent": 4,
+      "priority": 127,
+      "context": [
+        233680,
+        1646592
+      ]
+    }
+  },
+  "semaphores": {
+    "272": null,
+    "273": 274
+  },
+  "allocators": {
+    "272": 4,
+    "273": 4,
+    "274": 4,
+    "275": 4
+  },
+  "resumed_pc": 233752,
+  "service_slot": 272,
+  "mode": "sync-child",
+  "instructions": 577,
+  "sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+  "unicorn": "2.1.4"
+}
