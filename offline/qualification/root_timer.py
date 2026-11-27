@@ -3,7 +3,8 @@
 import struct
 
 from unicorn import UC_HOOK_CODE, Uc
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_SP
+from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
+                               UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R12, UC_ARM_REG_SP)
 
 
 def deliver_clock_interrupt(cpu: Uc, counter: int) -> None:
@@ -97,3 +98,36 @@ def check_repeated_root_waits(cpu: Uc, initial: int, idle: int, events: list[dic
     assert (destination, source, length) == (0x201129c0, 0x20000000, 28)
     events.append(dict(phase="board data copy requested", pc=0x20035234, source=source,
                        destination=destination, length=length))
+
+
+def check_retry_deadline(cpu: Uc, waiters: dict[int, tuple[int, int]],
+                         remaining_q32: int) -> list[dict[str, int | str]]:
+    """Deliver two modeled timer callbacks and check the stock deferred-work boundary."""
+    events: list[dict[str, int | str]] = []
+    saved = cpu.context_save()
+    registers = (*range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1), UC_ARM_REG_PC,
+                 UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_CPSR)
+    interrupted = tuple(cpu.reg_read(register) for register in registers)
+    prefix = cpu.cpr_read(15, 0, 13, 0, 0, 0, False)
+    assert interrupted[-1] & 31 == 16 and prefix != 0
+    counter, = struct.unpack("<Q", cpu.mem_read(0xc0000098, 8))
+    ticks, remainder = divmod(remaining_q32 * 1000000, 1 << 32)
+    assert ticks > 0 and remainder == 0
+    deadline = counter + ticks
+    try:
+        cpu.reg_write(UC_ARM_REG_CPSR, 0x93)
+        cpu.cpr_write(15, 0, 13, 0, 0, 0, False, 0)
+        for counter, expected_queue in ((deadline - 1, 0), (deadline, 0x200ef360)):
+            deliver_clock_interrupt(cpu, counter)
+            queued, = struct.unpack("<I", cpu.mem_read(0x203b5b54, 4))
+            assert queued == expected_queue
+            for task, frame in waiters.items():
+                assert cpu.mem_read(task + 0x158, 4) == struct.pack("<I", 21)
+                assert struct.unpack("<II", cpu.mem_read(task + 24, 8)) == frame
+            events.append(dict(event="modeled retry clock callback", counter=counter, queued=queued,
+                               waiting=len(waiters)))
+    finally:
+        cpu.context_restore(saved)
+    assert tuple(cpu.reg_read(register) for register in registers) == interrupted
+    assert cpu.cpr_read(15, 0, 13, 0, 0, 0, False) == prefix
+    return events

@@ -7,10 +7,11 @@ from dataclasses import dataclass
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
-                               UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
+                               UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
 
 from initial_task_services import page_descriptor
+from root_timer import check_retry_deadline
 
 
 @dataclass(frozen=True)
@@ -29,47 +30,121 @@ class PendingReply:
 
 
 def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int, dram_base: int,
-                             dram: ctypes.Array[ctypes.c_char]) -> list[dict[str, int | str]]:
+                             dram: ctypes.Array[ctypes.c_char], hold_retry_clock: bool = False) -> list[dict[str, int | str]]:
     """Check the initial tasks, queued replies and scheduler-driven HEALTH parent/child exchange."""
+    def initial_task(partition: int) -> int:
+        """Resolve the task through the partition’s boot record and its object owner."""
+        record = tasks + (partition - 1) * 64
+        assert cpu.mem_read(record, 4) == struct.pack("<I", partition)
+        owner, = struct.unpack("<I", cpu.mem_read(record + 40, 4))
+        return int.from_bytes(cpu.mem_read(owner + 16, 4), "little")
+
     events: list[dict[str, int | str]] = []
     cpu.mem_map(0xa0003000, 4096, 3)
     pending: dict[int, PendingReply] = {}
     for partition in range(1, 50):
         task = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
-        record = tasks + (partition - 1) * 64
-        owner, = struct.unpack("<I", cpu.mem_read(record + 40, 4))
-        assert cpu.mem_read(record, 4) == struct.pack("<I", partition)
-        assert cpu.mem_read(owner + 16, 4) == struct.pack("<I", task)
+        assert initial_task(partition) == task
         events.extend(check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending))
     partition = 1
     while pending:
-        owner, = struct.unpack("<I", cpu.mem_read(tasks + (partition - 1) * 64 + 40, 4))
-        assert cpu.mem_read(owner + 16, 4) == cpu.mem_read(0x203b5b4c, 4)
+        assert initial_task(partition) == int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
         events.extend(check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True))
         partition = int(events[-1]["next_partition"])
-    health_owner, = struct.unpack("<I", cpu.mem_read(tasks + 7 * 64 + 40, 4))
-    parent, = struct.unpack("<I", cpu.mem_read(health_owner + 16, 4))
+    health_parent = initial_task(8)
+    parent = health_parent
     child, = [int(row["child"]) for row in events if row["event"] == "HEALTH startup wait"]
-    owner, = struct.unpack("<I", cpu.mem_read(tasks + (partition - 1) * 64 + 40, 4))
-    last_sender, = struct.unpack("<I", cpu.mem_read(owner + 16, 4))
+    last_sender = initial_task(partition)
     for active_partition, outgoing, incoming in ((partition, last_sender, child), (8, child, parent), (8, parent, child)):
         current, = struct.unpack("<I", cpu.mem_read(0x203b5b4c, 4))
         assert current == outgoing
         events.extend(check_initial_partition(cpu, image, partitions, active_partition, dram_base, dram,
-                                              pending, resumed=True, health_tasks=(parent, child)))
+                                              pending, resumed=True, task_pair=(parent, child)))
         assert events[-1]["next_task"] == incoming
+    events.extend(check_initial_partition(cpu, image, partitions, 8, dram_base, dram,
+                                          pending, resumed=True, task_pair=(parent, child)))
+    assert cpu.mem_read(parent + 0x158, 4) == cpu.mem_read(child + 0x158, 4) == struct.pack("<I", 21)
+    for partition in (11, 15, 27, 34):
+        parent = initial_task(partition)
+        namespace, = struct.unpack("<I", cpu.mem_read(parent + 0x78, 4))
+        created, = [row for row in events if row.get("event") == "initial task supervisor reply"
+                    and row["partition"] == partition and row["operation"] == 24 and row["status"] == 0]
+        slot = int(created["r3"])
+        inline, count = struct.unpack("<II", cpu.mem_read(namespace + 0x3c, 8))
+        assert 0 < slot <= count
+        child, = struct.unpack("<I", cpu.mem_read(inline + (slot - 1) * 64 + 16, 4))
+        assert cpu.mem_read(child + 0x78, 4) == struct.pack("<I", namespace)
+        for outgoing in (child, parent, child):
+            assert events[-1]["next_task"] == outgoing
+            events.extend(check_initial_partition(cpu, image, partitions, partition, dram_base, dram,
+                                                  pending, resumed=True, task_pair=(parent, child)))
+        assert cpu.mem_read(parent + 0x158, 4) == cpu.mem_read(child + 0x158, 4) == struct.pack("<I", 21)
+    assert initial_task(3) == events[-1]["next_task"]
+    initial_partitions = {int(row["task"]): int(row["partition"]) for row in events
+                          if row["event"] == "dispatched entry mapping"}
+    if hold_retry_clock:
+        names: list[str] = []
+        expected_names = ["__args_pjfs.elf", "__env_pjfs.elf", "__fds_pjfs.elf", "MRSRAM_CFG", "PJFSServerConnection"]
+        while len(names) < len(expected_names):
+            selected = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+            partition = initial_partitions[selected]
+            turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending,
+                                           resumed=True, ready_tasks=initial_partitions)
+            events.extend(turn)
+            names.extend(str(row["name"]) for row in turn if row["event"] == "PJFS resource lookup")
+            assert len(events) < 6000
+        assert names == expected_names
+        assert [row["name"] for row in events if row["event"] == "PJFS child activated"] == ["uiod_embmedia", "uiod_async_io"]
+        return events
+    waiters = {int(row["task"]): struct.unpack("<II", cpu.mem_read(int(row["task"]) + 24, 8))
+               for row in events if row["event"] == "native task switch" and row["operation"] == 153}
+    assert health_parent in waiters
+    health_timer, = [row for row in events if row["event"] == "parent timer at wait" and row["partition"] == 8]
+    interval, = [row for row in events if row["event"] == "parent retry interval" and row["partition"] == 8]
+    remaining = int(health_timer["remaining_q32"])
+    assert remaining == (int(interval["seconds"]) << 32) + int(interval["fraction"])
+    events.extend(check_retry_deadline(cpu, waiters, remaining))
+    events.extend(check_initial_partition(cpu, image, partitions, 3, dram_base, dram, pending,
+                                          resumed=True, timer_waiters=waiters))
+    assert cpu.mem_read(0x203b5b54, 4) == bytes(4)
+    runnable = [task for task in waiters if cpu.mem_read(task + 0x158, 4) == bytes(4)]
+    assert health_parent in runnable and events[-1]["next_task"] in runnable
+    events.append(dict(event="retry timers processed", waiting_before=len(waiters), runnable_after=len(runnable),
+                       health_parent=health_parent, health_state=0, selected=events[-1]["next_task"]))
+    selected = int(events[-1]["selected"])
+    visited: set[int] = set()
+    while health_parent not in visited:
+        assert selected in waiters and selected not in visited
+        visited.add(selected)
+        partition = initial_partitions[selected]
+        events.extend(check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending,
+                                              resumed=True, timer_waiters=waiters))
+        selected = int(events[-1]["next_task"])
+    assert events[-1]["state"] == 21
     return events
 
 
 def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: int, dram_base: int,
                             dram: ctypes.Array[ctypes.c_char],
                             pending: dict[int, PendingReply], resumed: bool = False,
-                            health_tasks: tuple[int, int] | None = None) -> list[dict[str, int | str]]:
+                            task_pair: tuple[int, int] | None = None,
+                            timer_waiters: dict[int, tuple[int, int]] | None = None,
+                            ready_tasks: dict[int, int] | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
 
-    timer_slice = resumed and partition != 8
+    def object_record(handle: int) -> int:
+        """Resolve a local handle through the running task's inline or paged table."""
+        namespace = word(task + 0x78)
+        total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
+        assert 0 < handle <= total
+        if handle <= count:
+            return inline + (handle - 1) * 64
+        leaf, slot = divmod(handle - count - 1, 64)
+        return word(directory + leaf * 4) + slot * 64
+
+    timer_slice = resumed and ready_tasks is None and timer_waiters is None and (task_pair is None or partition == 49)
     expects_reply = (partition == 49 and not resumed) or (timer_slice and bool(pending))
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     guest.ctl_set_cpu_model(UC_CPU_ARM_926)
@@ -104,18 +179,29 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         page = address & ~4095
         assert page & ~0x1ffffff == prefix
         current = word(0x203b5b4c)
-        if current != task:
-            assert machine is cpu and (current, task) == health_tasks
+        if current != task and ready_tasks is not None:
+            assert machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a0
+            assert bytes(cpu.mem_read(word(current + 0xc4), word(current + 0xc8))) == b"ResourceManager"
+            sender = machine.reg_read(UC_ARM_REG_R7)
+            receiver = machine.reg_read(UC_ARM_REG_R6)
+            assert sender == word(task + 0x124) and (word(sender + 32) << 9) & 0xffffffff == task
+            assert word(sender + 40) == receiver and word(receiver + 40) == sender
+            assert (word(receiver + 32) << 9) & 0xffffffff == current
+            assert address == machine.reg_read(UC_ARM_REG_R9) == prefix + word(sender + 36)
+            assert word(task + 0x1ec) <= address - prefix <= word(task + 0x1f0) - 16
+            assert pages[page] == page_descriptor(cpu, page)
+        elif current != task:
+            assert machine is cpu and (current, task) == task_pair
             assert word(current + 0x78) == word(task + 0x78)
             pc = machine.reg_read(UC_ARM_REG_PC)
             assert pc in (0x200a38a0, 0x200a38a8)
             assert any(word(owner + 0x1ec) <= (address & 0x1ffffff) < word(owner + 0x1f0)
-                       for owner in health_tasks)
+                       for owner in task_pair)
             receiver, sender = (machine.reg_read(register) for register in (UC_ARM_REG_R6, UC_ARM_REG_R7))
             assert word(receiver + 40) == sender and word(sender + 40) == receiver
             owners = {(word(request + 32) << 9) & 0xffffffff for request in (receiver, sender)}
-            assert owners == set(health_tasks)
-            events.append(dict(event="HEALTH stack transfer", current=current, child=task, pc=pc,
+            assert owners == set(task_pair)
+            events.append(dict(event="partition stack transfer", partition=partition, current=current, child=task, pc=pc,
                                address=address, physical=page_descriptor(cpu, page) & ~4095))
         descriptor = page_descriptor(cpu, page)
         physical = descriptor & ~4095
@@ -244,19 +330,50 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert guest.mem_read(prefix + payload + 13, len(name)) == name
                 events.append(dict(event="named ResourceManager request", partition=partition, task=task,
                                    handle=handle, descriptor=local, name=name.decode("ascii")))
+            if ready_tasks is not None and partition == 12 and (handle, operation) == (5, 152):
+                local = guest.reg_read(UC_ARM_REG_R3)
+                kind, payload, length, reserved = struct.unpack("<4I", guest.mem_read(prefix + local, 16))
+                assert kind == 65 and reserved == 0 and 0 < length <= 64
+                assert word(task + 0x1ec) <= payload <= word(task + 0x1f0) - length
+                packet = guest.mem_read(prefix + payload, length)
+                name, = [name for name in ("__args_pjfs.elf", "__env_pjfs.elf", "__fds_pjfs.elf",
+                                          "MRSRAM_CFG", "PJFSServerConnection")
+                         if name.encode("ascii") in packet]
+                response = (pages[prefix + (local & ~4095)] & ~4095) + local % 4096 + 16
+                assert cpu.mem_read(response, 16) == bytes(16)
+            if resumed and task_pair and task == task_pair[0] and operation == 70:
+                address = guest.reg_read(UC_ARM_REG_R3)
+                assert word(task + 0x1ec) <= address <= word(task + 0x1f0) - 32
+                packet = guest.mem_read(prefix + address, 32)
+                seconds, fraction = struct.unpack_from("<II", packet)
+                assert (seconds, fraction) == (0, 0x10000000)
+                assert struct.unpack_from("<I", packet, 28) == (2,)
+                events.append(dict(event="parent retry interval", partition=partition, timer=handle,
+                                   seconds=seconds, fraction=fraction, packet=address))
             if timer_slice:
                 expected = ((6, 72), (6, 67), (timer, 70), (timer, 153))
                 assert (handle, operation) == expected[index]
                 if operation == 153:
                     events.append(dict(event="timer wait requested", partition=partition, task=task, timer=handle,
                                        operation=operation, resume=resume))
+            frame_rows = None
+            target = resume
+            if ready_tasks is not None and (handle, operation) == (4, 179):
+                frame = guest.reg_read(UC_ARM_REG_R3)
+                if struct.unpack("<I", guest.mem_read(prefix + frame, 4))[0] == 257:
+                    assert word(task + 0x1ec) <= frame <= word(task + 0x1f0) - 128
+                    frame_rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + frame, 128)))
+                    assert [r[0] for r in frame_rows] == [257] * 6 + [259, 391]
+                    assert [r[1] for r in frame_rows[:6]] == [40, 15, 13, 11, 14, 5]
+                    assert all(r[3] == 0 for r in frame_rows)
+                    target = frame_rows[1][2]
             cpu.context_restore(guest.context_save())
             cpu.reg_write(UC_ARM_REG_CPSR, (status & ~0x3f) | 0x93)
             cpu.reg_write(UC_ARM_REG_SPSR, status)
             cpu.reg_write(UC_ARM_REG_LR, resume)
             request = word(task + 0x118)
             # Exception vector entry is modeled. Stock code selects the reply or next task.
-            cpu.emu_start(0x20001008, resume, count=200000)
+            cpu.emu_start(0x20001008, target, count=200000)
             for page in kernel_pages:
                 cpu.mem_unmap(page, 4096)
             kernel_pages.clear()
@@ -313,24 +430,50 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                        descriptor_word3=1))
                     if resumed:
                         assert word(task + 0x158) == 21
-                elif health_tasks:
-                    parent, child = health_tasks
-                    assert selected in health_tasks
+                elif ready_tasks is not None:
+                    assert selected in ready_tasks and word(0xc0000098) == 10005000
+                    entry = word(selected + 28)
+                    assert word(selected + 0x158) == 0 and word(selected + 0x90) == 127
+                    if partition == 12 and (handle, operation) == (5, 152):
+                        assert word(task + 0x118) == request and word(request + 40) == 0
+                        reply_word = word(response + 4)
+                        assert struct.unpack("<4I", cpu.mem_read(response, 16)) == (0, 0 if name == "MRSRAM_CFG" else 138, 1024, 1)
+                        events.append(dict(event="PJFS resource lookup", name=name, descriptor=local, response_word=reply_word))
+                elif timer_waiters is not None:
+                    assert (handle, operation) == (5, 152)
+                    if task in timer_waiters:
+                        assert word(task + 0x158) == 21 and word(task + 0x118) == 0
+                    else:
+                        assert partition == 3 and word(task + 0x158) == 0
+                    assert selected in timer_waiters and word(selected + 0x158) == 0
+                    target_sp, entry = timer_waiters[selected]
+                    assert word(selected + 24) == target_sp and word(selected + 28) == entry
+                    assert cpu.reg_read(UC_ARM_REG_R0) == 0
+                elif task_pair and task == task_pair[1] and operation == 56:
+                    assert handle == 1 and selected not in task_pair and word(task + 0x158) == 21
+                    entry = word(selected + 28)
+                elif task_pair:
+                    parent, child = task_pair
+                    assert selected in task_pair
                     entry = word(selected + 28)
                     if task == child:
-                        assert selected == parent and (handle, operation) == (53, 66)
+                        assert selected == parent and operation == 66
+                        assert any(row.get("operation") == 63 and row.get("r3") == handle for row in events)
                         assert cpu.reg_read(UC_ARM_REG_R0) == 0
                     elif task == parent:
-                        assert selected == child and (handle, operation) == (66, 153)
+                        assert selected == child and operation == 153
+                        assert any(row.get("operation") == 67 and row.get("r3") == handle for row in events)
                         assert word(parent + 0x158) == 21
-                        namespace = word(parent + 0x78)
-                        inline_count = word(namespace + 0x40)
-                        assert inline_count < handle <= word(namespace + 0x38)
-                        leaf, slot = divmod(handle - inline_count - 1, 64)
-                        record = word(word(namespace + 0x44) + leaf * 4) + slot * 64
+                        record = object_record(handle)
                         assert word(record) == (handle << 6) | 7
                         assert word(record + 48) == 0x200ef33c
-                        events.append(dict(event="HEALTH parent timer armed", timer=handle, record=record,
+                        now_seconds, now_fraction = struct.unpack("<II", cpu.mem_read(0x200ef3dc, 8))
+                        remaining = ((word(record + 32) - now_seconds) << 32) + word(record + 36) - now_fraction
+                        assert remaining > 0
+                        events.append(dict(event="parent timer at wait", partition=partition, clock_seconds=now_seconds,
+                                           clock_fraction=now_fraction, remaining_q32=remaining,
+                                           board_counter=int.from_bytes(cpu.mem_read(0xc0000098, 8), "little")))
+                        events.append(dict(event="parent timer armed", partition=partition, timer=handle, record=record,
                                            seconds=word(record + 32), fraction=word(record + 36)))
                     else:
                         assert selected == child and entry == 0xb2ee4
@@ -338,16 +481,38 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert cpu.reg_read(UC_ARM_REG_LR) == entry
                 cpu.emu_start(stop, entry, count=1)
                 assert cpu.reg_read(UC_ARM_REG_PC) == entry and cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 16
+                if timer_waiters is not None:
+                    assert cpu.reg_read(UC_ARM_REG_SP) == timer_waiters[selected][0]
                 events.append(dict(event="native task switch", state=word(task + 0x158), priority=word(task + 0x90), partition=partition, task=task, handle=handle,
                                    operation=operation, resume=resume, next_task=selected,
                                    pc=entry, sp=cpu.reg_read(UC_ARM_REG_SP), pages=len(pages)))
                 if timer_slice and expects_reply:
                     events[-1]["next_partition"] = sender_partition
                 return events
-            assert cpu.reg_read(UC_ARM_REG_PC) == resume
-            assert word(0x203b5b4c) == task and cpu.reg_read(UC_ARM_REG_CPSR) == status
+            assert cpu.reg_read(UC_ARM_REG_PC) == target and word(0x203b5b4c) == task
+            if frame_rows is not None:
+                registers = (UC_ARM_REG_CPSR, UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_R11, UC_ARM_REG_LR, UC_ARM_REG_R5)
+                assert [cpu.reg_read(reg) for reg in registers] == [r[2] for r in frame_rows[:6]]
+                completed = list(struct.iter_unpack("<4I", guest.mem_read(prefix + frame, 128)))
+                assert [r[3] for r in completed] == [1] * 6 + [3, 1]
+                assert completed[6][1:3] == (frame_rows[6][1] + frame_rows[6][2], 0)
+                assert cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 16
+                events.append(dict(event="initial task entered submitted frame", partition=partition, task=task,
+                                   entry=target, stack=cpu.reg_read(UC_ARM_REG_SP), frame=frame))
+            else:
+                assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
             output = cpu.reg_read(UC_ARM_REG_R3)
+            if ready_tasks is not None and partition == 12 and operation == 54:
+                assert result == 0
+                assert any(row.get("operation") == 24 and row.get("r3") == handle for row in events)
+                record = object_record(handle)
+                assert word(record) == (handle << 6) | 6
+                child = word(record + 16)
+                assert word(child + 0x78) == word(task + 0x78) and word(child + 0x158) == 0
+                name = bytes(cpu.mem_read(word(child + 0xc4), word(child + 0xc8))).decode("ascii")
+                events.append(dict(event="PJFS child activated", parent=task, child=child, handle=handle,
+                                   name=name, entry=word(child + 28), priority=word(child + 0x90)))
             if timer_slice:
                 assert result == 0
                 if operation == 67:
@@ -355,8 +520,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert timer > 0
             elif not resumed and index == 0:
                 assert (handle, operation, result, output) == (4, 30, 0, 0x180f)
-            events.append(dict(event="initial task supervisor reply", partition=partition, handle=handle, operation=operation,
-                               resume=resume, status=result, r3=output))
+            if frame_rows is None:
+                events.append(dict(event="initial task supervisor reply", partition=partition, handle=handle,
+                                   operation=operation, resume=resume, status=result, r3=output))
             for page, old in list(pages.items()):
                 if page_descriptor(cpu, page) != old:
                     guest.mem_unmap(page, 4096)

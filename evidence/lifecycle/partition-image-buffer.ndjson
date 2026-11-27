@@ -4310,8 +4310,8 @@
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 49, "task": 641150976, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 581038080, "pc": 732900, "sp": 1405568, "pages": 8}
 {"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581038080, "prefix": 436207616, "entry": 732900, "physical": 578637824, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 53}
-{"event": "HEALTH stack transfer", "current": 581062656, "child": 581038080, "pc": 537540768, "address": 437612168, "physical": 580014080}
-{"event": "HEALTH stack transfer", "current": 581062656, "child": 581038080, "pc": 537540776, "address": 437613048, "physical": 580018176}
+{"event": "partition stack transfer", "partition": 8, "current": 581062656, "child": 581038080, "pc": 537540768, "address": 437612168, "physical": 580014080}
+{"event": "partition stack transfer", "partition": 8, "current": 581062656, "child": 581038080, "pc": 537540776, "address": 437613048, "physical": 580018176}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 53, "operation": 59, "resume": 24644136, "status": 0, "r3": 47}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 58}
@@ -4322,8 +4322,8 @@
 {"event": "initial task supervisor reply", "partition": 8, "handle": 54, "operation": 111, "resume": 24644108, "status": 0, "r3": 4294967295}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 60, "operation": 59, "resume": 24644136, "status": 0, "r3": 56}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 59, "operation": 59, "resume": 24644136, "status": 0, "r3": 54}
-{"event": "HEALTH stack transfer", "current": 581062656, "child": 581038080, "pc": 537540768, "address": 437613144, "physical": 580018176}
-{"event": "HEALTH stack transfer", "current": 581062656, "child": 581038080, "pc": 537540776, "address": 437612264, "physical": 580014080}
+{"event": "partition stack transfer", "partition": 8, "current": 581062656, "child": 581038080, "pc": 537540768, "address": 437613144, "physical": 580018176}
+{"event": "partition stack transfer", "partition": 8, "current": 581062656, "child": 581038080, "pc": 537540776, "address": 437612264, "physical": 580014080}
 {"event": "native task switch", "state": 0, "priority": 190, "partition": 8, "task": 581038080, "handle": 53, "operation": 66, "resume": 24644108, "next_task": 581062656, "pc": 24644136, "sp": 1404468, "pages": 15}
 {"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581062656, "prefix": 436207616, "entry": 24644136, "physical": 578637824, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 4, "operation": 57, "resume": 24644108, "status": 0, "r3": 24788740}
@@ -4401,6 +4401,441 @@
 {"event": "initial task supervisor reply", "partition": 8, "handle": 5, "operation": 152, "resume": 24644136, "status": 0, "r3": 1404320}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 66}
+{"event": "parent retry interval", "partition": 8, "timer": 66, "seconds": 0, "fraction": 268435456, "packet": 1404416}
 {"event": "initial task supervisor reply", "partition": 8, "handle": 66, "operation": 70, "resume": 24644108, "status": 0, "r3": 1404416}
-{"event": "HEALTH parent timer armed", "timer": 66, "record": 581059328, "seconds": 70, "fraction": 289910292}
+{"event": "parent timer at wait", "partition": 8, "clock_seconds": 70, "clock_fraction": 21474836, "remaining_q32": 268435456, "board_counter": 10005000}
+{"event": "parent timer armed", "partition": 8, "timer": 66, "record": 581059328, "seconds": 70, "fraction": 289910292}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 8, "task": 581062656, "handle": 66, "operation": 153, "resume": 24644136, "next_task": 581038080, "pc": 24644108, "sp": 1405380, "pages": 36}
+{"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581038080, "prefix": 436207616, "entry": 24644108, "physical": 578637824, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 53, "operation": 64, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 53, "operation": 59, "resume": 24644136, "status": 0, "r3": 47}
+{"event": "native task switch", "state": 21, "priority": 190, "partition": 8, "task": 581038080, "handle": 1, "operation": 56, "resume": 24644208, "next_task": 583876608, "pc": 564132, "sp": 996224, "pages": 8}
+{"event": "partition resumed with verified initial mapping", "partition": 11, "task": 583876608, "prefix": 469762048, "entry": 564132, "physical": 582303744, "sha256": "151b9711a2009c0d7248c0d43762692be06986f852148ef3ff357b2f3de4787c"}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 53}
+{"event": "partition stack transfer", "partition": 11, "current": 583901184, "child": 583876608, "pc": 537540768, "address": 470757000, "physical": 583262208}
+{"event": "partition stack transfer", "partition": 11, "current": 583901184, "child": 583876608, "pc": 537540776, "address": 470758136, "physical": 583266304}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 53, "operation": 59, "resume": 24644136, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 58}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 59}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 60}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 54, "operation": 188, "resume": 24644208, "status": 0, "r3": 4}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 54, "operation": 137, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 54, "operation": 111, "resume": 24644108, "status": 0, "r3": 4294967295}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 60, "operation": 59, "resume": 24644136, "status": 0, "r3": 56}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 59, "operation": 59, "resume": 24644136, "status": 0, "r3": 54}
+{"event": "partition stack transfer", "partition": 11, "current": 583901184, "child": 583876608, "pc": 537540768, "address": 470758232, "physical": 583266304}
+{"event": "partition stack transfer", "partition": 11, "current": 583901184, "child": 583876608, "pc": 537540776, "address": 470757096, "physical": 583262208}
+{"event": "native task switch", "state": 0, "priority": 190, "partition": 11, "task": 583876608, "handle": 53, "operation": 66, "resume": 24644108, "next_task": 583901184, "pc": 24644136, "sp": 994868, "pages": 14}
+{"event": "partition resumed with verified initial mapping", "partition": 11, "task": 583901184, "prefix": 469762048, "entry": 24644136, "physical": 582303744, "sha256": "151b9711a2009c0d7248c0d43762692be06986f852148ef3ff357b2f3de4787c"}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 4, "operation": 57, "resume": 24644108, "status": 0, "r3": 24788740}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 2, "operation": 133, "resume": 24644108, "status": 0, "r3": 1}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 4, "operation": 141, "resume": 24644136, "status": 0, "r3": 24653628}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 4, "operation": 104, "resume": 24644208, "status": 0, "r3": 987136}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 61}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 62}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 63}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 257, "operation": 7, "resume": 24644208, "status": 0, "r3": 4096}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 257, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 258, "operation": 7, "resume": 24644208, "status": 0, "r3": 1421312}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 258, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 258, "operation": 6, "resume": 24644108, "status": 39, "r3": 257}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 259, "operation": 7, "resume": 24644208, "status": 0, "r3": 23068672}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 259, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 259, "operation": 6, "resume": 24644108, "status": 39, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 260, "operation": 7, "resume": 24644208, "status": 0, "r3": 24662016}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 260, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 260, "operation": 6, "resume": 24644108, "status": 39, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 261, "operation": 7, "resume": 24644208, "status": 0, "r3": 24678400}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 261, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 261, "operation": 6, "resume": 24644108, "status": 39, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 262, "operation": 7, "resume": 24644208, "status": 0, "r3": 24989696}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 262, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 262, "operation": 6, "resume": 24644108, "status": 39, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 263, "operation": 7, "resume": 24644208, "status": 0, "r3": 25010176}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 263, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 263, "operation": 6, "resume": 24644108, "status": 39, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 264, "operation": 7, "resume": 24644208, "status": 0, "r3": 25718784}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 264, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 264, "operation": 6, "resume": 24644108, "status": 39, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 265, "operation": 7, "resume": 24644208, "status": 0, "r3": 25726976}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 265, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 265, "operation": 6, "resume": 24644108, "status": 39, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 266, "operation": 7, "resume": 24644208, "status": 0, "r3": 25743360}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 266, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 266, "operation": 6, "resume": 24644108, "status": 39, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 267, "operation": 7, "resume": 24644208, "status": 0, "r3": 29609984}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 267, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 267, "operation": 6, "resume": 24644108, "status": 39, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 268, "operation": 7, "resume": 24644208, "status": 0, "r3": 29634560}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 268, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 268, "operation": 6, "resume": 24644108, "status": 39, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 269, "operation": 7, "resume": 24644208, "status": 0, "r3": 29679616}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 269, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 269, "operation": 6, "resume": 24644108, "status": 39, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 270, "operation": 7, "resume": 24644208, "status": 0, "r3": 32636928}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 270, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 270, "operation": 6, "resume": 24644108, "status": 39, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 270}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 64}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 65}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 5, "operation": 152, "resume": 24644136, "status": 0, "r3": 994720}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 66}
+{"event": "parent retry interval", "partition": 11, "timer": 66, "seconds": 0, "fraction": 268435456, "packet": 994816}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 66, "operation": 70, "resume": 24644108, "status": 0, "r3": 994816}
+{"event": "parent timer at wait", "partition": 11, "clock_seconds": 70, "clock_fraction": 21474836, "remaining_q32": 268435456, "board_counter": 10005000}
+{"event": "parent timer armed", "partition": 11, "timer": 66, "record": 583897856, "seconds": 70, "fraction": 289910292}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 11, "task": 583901184, "handle": 66, "operation": 153, "resume": 24644136, "next_task": 583876608, "pc": 24644108, "sp": 996036, "pages": 36}
+{"event": "partition resumed with verified initial mapping", "partition": 11, "task": 583876608, "prefix": 469762048, "entry": 24644108, "physical": 582303744, "sha256": "151b9711a2009c0d7248c0d43762692be06986f852148ef3ff357b2f3de4787c"}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 53, "operation": 64, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 11, "handle": 53, "operation": 59, "resume": 24644136, "status": 0, "r3": 47}
+{"event": "native task switch", "state": 21, "priority": 190, "partition": 11, "task": 583876608, "handle": 1, "operation": 56, "resume": 24644208, "next_task": 592117760, "pc": 392732, "sp": 1606784, "pages": 7}
+{"event": "partition resumed with verified initial mapping", "partition": 15, "task": 592117760, "prefix": 503316480, "entry": 392732, "physical": 589557760, "sha256": "93a27c99d88928e2c84a06e992109aaa577e415c41ea0a55ff1fa733f92f0f40"}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 50}
+{"event": "partition stack transfer", "partition": 15, "current": 592142336, "child": 592117760, "pc": 537540768, "address": 503770760, "physical": 589959168}
+{"event": "partition stack transfer", "partition": 15, "current": 592142336, "child": 592117760, "pc": 537540776, "address": 504923128, "physical": 591147008}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 50, "operation": 59, "resume": 24644136, "status": 0, "r3": 44}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 55}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 56}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 57}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 51, "operation": 188, "resume": 24644208, "status": 0, "r3": 4}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 51, "operation": 137, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 51, "operation": 111, "resume": 24644108, "status": 0, "r3": 4294967295}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 57, "operation": 59, "resume": 24644136, "status": 0, "r3": 53}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 56, "operation": 59, "resume": 24644136, "status": 0, "r3": 51}
+{"event": "partition stack transfer", "partition": 15, "current": 592142336, "child": 592117760, "pc": 537540768, "address": 504923224, "physical": 591147008}
+{"event": "partition stack transfer", "partition": 15, "current": 592142336, "child": 592117760, "pc": 537540776, "address": 503770856, "physical": 589959168}
+{"event": "native task switch", "state": 0, "priority": 190, "partition": 15, "task": 592117760, "handle": 50, "operation": 66, "resume": 24644108, "next_task": 592142336, "pc": 24644136, "sp": 454196, "pages": 14}
+{"event": "partition resumed with verified initial mapping", "partition": 15, "task": 592142336, "prefix": 503316480, "entry": 24644136, "physical": 589557760, "sha256": "93a27c99d88928e2c84a06e992109aaa577e415c41ea0a55ff1fa733f92f0f40"}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 4, "operation": 57, "resume": 24644108, "status": 0, "r3": 24788740}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 2, "operation": 133, "resume": 24644108, "status": 0, "r3": 1}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 4, "operation": 141, "resume": 24644136, "status": 0, "r3": 24653628}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 4, "operation": 104, "resume": 24644208, "status": 0, "r3": 450560}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 58}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 59}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 60}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 257, "operation": 7, "resume": 24644208, "status": 0, "r3": 4096}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 257, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 258, "operation": 7, "resume": 24644208, "status": 0, "r3": 454656}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 258, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 258, "operation": 6, "resume": 24644108, "status": 39, "r3": 257}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 259, "operation": 7, "resume": 24644208, "status": 0, "r3": 2146304}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 259, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 259, "operation": 6, "resume": 24644108, "status": 39, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 260, "operation": 7, "resume": 24644208, "status": 0, "r3": 23068672}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 260, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 260, "operation": 6, "resume": 24644108, "status": 39, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 261, "operation": 7, "resume": 24644208, "status": 0, "r3": 24662016}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 261, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 261, "operation": 6, "resume": 24644108, "status": 39, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 262, "operation": 7, "resume": 24644208, "status": 0, "r3": 24678400}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 262, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 262, "operation": 6, "resume": 24644108, "status": 39, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 263, "operation": 7, "resume": 24644208, "status": 0, "r3": 24989696}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 263, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 263, "operation": 6, "resume": 24644108, "status": 39, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 264, "operation": 7, "resume": 24644208, "status": 0, "r3": 25010176}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 264, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 264, "operation": 6, "resume": 24644108, "status": 39, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 265, "operation": 7, "resume": 24644208, "status": 0, "r3": 25718784}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 265, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 265, "operation": 6, "resume": 24644108, "status": 39, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 266, "operation": 7, "resume": 24644208, "status": 0, "r3": 25726976}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 266, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 266, "operation": 6, "resume": 24644108, "status": 39, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 267, "operation": 7, "resume": 24644208, "status": 0, "r3": 25743360}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 267, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 267, "operation": 6, "resume": 24644108, "status": 39, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 268, "operation": 7, "resume": 24644208, "status": 0, "r3": 28733440}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 268, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 268, "operation": 6, "resume": 24644108, "status": 39, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 269, "operation": 7, "resume": 24644208, "status": 0, "r3": 28774400}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 269, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 269, "operation": 6, "resume": 24644108, "status": 39, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 270, "operation": 7, "resume": 24644208, "status": 0, "r3": 28798976}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 270, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 270, "operation": 6, "resume": 24644108, "status": 39, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 270}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 271, "operation": 7, "resume": 24644208, "status": 0, "r3": 29609984}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 271, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 271, "operation": 6, "resume": 24644108, "status": 39, "r3": 270}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 271}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 272, "operation": 7, "resume": 24644208, "status": 0, "r3": 29634560}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 272, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 272, "operation": 6, "resume": 24644108, "status": 39, "r3": 271}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 272}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 273, "operation": 7, "resume": 24644208, "status": 0, "r3": 29679616}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 273, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 273, "operation": 6, "resume": 24644108, "status": 39, "r3": 272}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 273}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 274, "operation": 7, "resume": 24644208, "status": 0, "r3": 32636928}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 274, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 274, "operation": 6, "resume": 24644108, "status": 39, "r3": 273}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 274}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 5, "operation": 152, "resume": 24644136, "status": 0, "r3": 454048}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 61}
+{"event": "parent retry interval", "partition": 15, "timer": 61, "seconds": 0, "fraction": 268435456, "packet": 454144}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 61, "operation": 70, "resume": 24644108, "status": 0, "r3": 454144}
+{"event": "parent timer at wait", "partition": 15, "clock_seconds": 70, "clock_fraction": 21474836, "remaining_q32": 268435456, "board_counter": 10005000}
+{"event": "parent timer armed", "partition": 15, "timer": 61, "record": 592138688, "seconds": 70, "fraction": 289910292}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 15, "task": 592142336, "handle": 61, "operation": 153, "resume": 24644136, "next_task": 592117760, "pc": 24644108, "sp": 1606596, "pages": 32}
+{"event": "partition resumed with verified initial mapping", "partition": 15, "task": 592117760, "prefix": 503316480, "entry": 24644108, "physical": 589557760, "sha256": "93a27c99d88928e2c84a06e992109aaa577e415c41ea0a55ff1fa733f92f0f40"}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 50, "operation": 64, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 15, "handle": 50, "operation": 59, "resume": 24644136, "status": 0, "r3": 44}
+{"event": "native task switch", "state": 21, "priority": 190, "partition": 15, "task": 592117760, "handle": 1, "operation": 56, "resume": 24644208, "next_task": 606474240, "pc": 581032, "sp": 963456, "pages": 7}
+{"event": "partition resumed with verified initial mapping", "partition": 27, "task": 606474240, "prefix": 33554432, "entry": 581032, "physical": 605204480, "sha256": "6bd1d2b416718bd8644a4d05d638d92167ebc58a241a373dad9dd34a813f9c5d"}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 50}
+{"event": "partition stack transfer", "partition": 27, "current": 606498816, "child": 606474240, "pc": 537540768, "address": 34258568, "physical": 605863936}
+{"event": "partition stack transfer", "partition": 27, "current": 606498816, "child": 606474240, "pc": 537540776, "address": 34517752, "physical": 606134272}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 50, "operation": 59, "resume": 24644136, "status": 0, "r3": 44}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 55}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 56}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 57}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 51, "operation": 188, "resume": 24644208, "status": 0, "r3": 4}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 51, "operation": 137, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 51, "operation": 111, "resume": 24644108, "status": 0, "r3": 4294967295}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 57, "operation": 59, "resume": 24644136, "status": 0, "r3": 53}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 56, "operation": 59, "resume": 24644136, "status": 0, "r3": 51}
+{"event": "partition stack transfer", "partition": 27, "current": 606498816, "child": 606474240, "pc": 537540768, "address": 34517848, "physical": 606134272}
+{"event": "partition stack transfer", "partition": 27, "current": 606498816, "child": 606474240, "pc": 537540776, "address": 34258664, "physical": 605863936}
+{"event": "native task switch", "state": 0, "priority": 190, "partition": 27, "task": 606474240, "handle": 50, "operation": 66, "resume": 24644108, "next_task": 606498816, "pc": 24644136, "sp": 704052, "pages": 14}
+{"event": "partition resumed with verified initial mapping", "partition": 27, "task": 606498816, "prefix": 33554432, "entry": 24644136, "physical": 605204480, "sha256": "6bd1d2b416718bd8644a4d05d638d92167ebc58a241a373dad9dd34a813f9c5d"}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 4, "operation": 57, "resume": 24644108, "status": 0, "r3": 24788740}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 2, "operation": 133, "resume": 24644108, "status": 0, "r3": 1}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 4, "operation": 141, "resume": 24644136, "status": 0, "r3": 24653628}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 4, "operation": 104, "resume": 24644208, "status": 0, "r3": 696320}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 58}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 59}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 60}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 257, "operation": 7, "resume": 24644208, "status": 0, "r3": 4096}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 257, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 258, "operation": 7, "resume": 24644208, "status": 0, "r3": 1044480}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 258, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 258, "operation": 6, "resume": 24644108, "status": 39, "r3": 257}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 259, "operation": 7, "resume": 24644208, "status": 0, "r3": 23068672}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 259, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 259, "operation": 6, "resume": 24644108, "status": 39, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 260, "operation": 7, "resume": 24644208, "status": 0, "r3": 24662016}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 260, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 260, "operation": 6, "resume": 24644108, "status": 39, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 261, "operation": 7, "resume": 24644208, "status": 0, "r3": 24678400}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 261, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 261, "operation": 6, "resume": 24644108, "status": 39, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 262, "operation": 7, "resume": 24644208, "status": 0, "r3": 24989696}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 262, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 262, "operation": 6, "resume": 24644108, "status": 39, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 263, "operation": 7, "resume": 24644208, "status": 0, "r3": 25010176}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 263, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 263, "operation": 6, "resume": 24644108, "status": 39, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 264, "operation": 7, "resume": 24644208, "status": 0, "r3": 25718784}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 264, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 264, "operation": 6, "resume": 24644108, "status": 39, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 265, "operation": 7, "resume": 24644208, "status": 0, "r3": 25726976}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 265, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 265, "operation": 6, "resume": 24644108, "status": 39, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 266, "operation": 7, "resume": 24644208, "status": 0, "r3": 25743360}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 266, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 266, "operation": 6, "resume": 24644108, "status": 39, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 267, "operation": 7, "resume": 24644208, "status": 0, "r3": 29609984}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 267, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 267, "operation": 6, "resume": 24644108, "status": 39, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 268, "operation": 7, "resume": 24644208, "status": 0, "r3": 29634560}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 268, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 268, "operation": 6, "resume": 24644108, "status": 39, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 269, "operation": 7, "resume": 24644208, "status": 0, "r3": 29679616}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 269, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 269, "operation": 6, "resume": 24644108, "status": 39, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 270, "operation": 7, "resume": 24644208, "status": 0, "r3": 32636928}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 270, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 270, "operation": 6, "resume": 24644108, "status": 39, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 270}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 61}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 62}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 5, "operation": 152, "resume": 24644136, "status": 0, "r3": 703904}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 63}
+{"event": "parent retry interval", "partition": 27, "timer": 63, "seconds": 0, "fraction": 268435456, "packet": 704000}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 63, "operation": 70, "resume": 24644108, "status": 0, "r3": 704000}
+{"event": "parent timer at wait", "partition": 27, "clock_seconds": 70, "clock_fraction": 21474836, "remaining_q32": 268435456, "board_counter": 10005000}
+{"event": "parent timer armed", "partition": 27, "timer": 63, "record": 606495296, "seconds": 70, "fraction": 289910292}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 27, "task": 606498816, "handle": 63, "operation": 153, "resume": 24644136, "next_task": 606474240, "pc": 24644108, "sp": 963268, "pages": 37}
+{"event": "partition resumed with verified initial mapping", "partition": 27, "task": 606474240, "prefix": 33554432, "entry": 24644108, "physical": 605204480, "sha256": "6bd1d2b416718bd8644a4d05d638d92167ebc58a241a373dad9dd34a813f9c5d"}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 50, "operation": 64, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 27, "handle": 50, "operation": 59, "resume": 24644136, "status": 0, "r3": 44}
+{"event": "native task switch", "state": 21, "priority": 190, "partition": 27, "task": 606474240, "handle": 1, "operation": 56, "resume": 24644208, "next_task": 616599552, "pc": 395568, "sp": 1438592, "pages": 7}
+{"event": "partition resumed with verified initial mapping", "partition": 34, "task": 616599552, "prefix": 67108864, "entry": 395568, "physical": 614420480, "sha256": "7cf6dbd0cf86a68be43f0fe9f6ec6fda1993f2d598f4fbdc0515916e0e25080a"}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 50}
+{"event": "partition stack transfer", "partition": 34, "current": 616624128, "child": 616599552, "pc": 537540768, "address": 68546184, "physical": 615829504}
+{"event": "partition stack transfer", "partition": 34, "current": 616624128, "child": 616599552, "pc": 537540776, "address": 68547320, "physical": 615833600}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 50, "operation": 59, "resume": 24644136, "status": 0, "r3": 44}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 55}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 56}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 41, "operation": 63, "resume": 24644208, "status": 0, "r3": 57}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 51, "operation": 188, "resume": 24644208, "status": 0, "r3": 4}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 51, "operation": 137, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 51, "operation": 111, "resume": 24644108, "status": 0, "r3": 4294967295}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 57, "operation": 59, "resume": 24644136, "status": 0, "r3": 53}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 56, "operation": 59, "resume": 24644136, "status": 0, "r3": 51}
+{"event": "partition stack transfer", "partition": 34, "current": 616624128, "child": 616599552, "pc": 537540768, "address": 68547416, "physical": 615833600}
+{"event": "partition stack transfer", "partition": 34, "current": 616624128, "child": 616599552, "pc": 537540776, "address": 68546280, "physical": 615829504}
+{"event": "native task switch", "state": 0, "priority": 190, "partition": 34, "task": 616599552, "handle": 50, "operation": 66, "resume": 24644108, "next_task": 616624128, "pc": 24644136, "sp": 1437236, "pages": 14}
+{"event": "partition resumed with verified initial mapping", "partition": 34, "task": 616624128, "prefix": 67108864, "entry": 24644136, "physical": 614420480, "sha256": "7cf6dbd0cf86a68be43f0fe9f6ec6fda1993f2d598f4fbdc0515916e0e25080a"}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 4, "operation": 57, "resume": 24644108, "status": 0, "r3": 24788740}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 2, "operation": 133, "resume": 24644108, "status": 0, "r3": 1}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 4, "operation": 141, "resume": 24644136, "status": 0, "r3": 24653628}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 4, "operation": 104, "resume": 24644208, "status": 0, "r3": 1421312}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 58}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 59}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 60}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 257, "operation": 7, "resume": 24644208, "status": 0, "r3": 4096}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 257, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 258, "operation": 7, "resume": 24644208, "status": 0, "r3": 421888}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 258, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 258, "operation": 6, "resume": 24644108, "status": 39, "r3": 257}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 259, "operation": 7, "resume": 24644208, "status": 0, "r3": 1806336}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 259, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 259, "operation": 6, "resume": 24644108, "status": 39, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 260, "operation": 7, "resume": 24644208, "status": 0, "r3": 23068672}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 260, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 260, "operation": 6, "resume": 24644108, "status": 39, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 261, "operation": 7, "resume": 24644208, "status": 0, "r3": 24662016}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 261, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 261, "operation": 6, "resume": 24644108, "status": 39, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 262, "operation": 7, "resume": 24644208, "status": 0, "r3": 24678400}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 262, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 262, "operation": 6, "resume": 24644108, "status": 39, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 263, "operation": 7, "resume": 24644208, "status": 0, "r3": 24989696}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 263, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 263, "operation": 6, "resume": 24644108, "status": 39, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 264, "operation": 7, "resume": 24644208, "status": 0, "r3": 25010176}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 264, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 264, "operation": 6, "resume": 24644108, "status": 39, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 265, "operation": 7, "resume": 24644208, "status": 0, "r3": 25718784}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 265, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 265, "operation": 6, "resume": 24644108, "status": 39, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 266, "operation": 7, "resume": 24644208, "status": 0, "r3": 25726976}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 266, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 266, "operation": 6, "resume": 24644108, "status": 39, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 267, "operation": 7, "resume": 24644208, "status": 0, "r3": 25743360}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 267, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 267, "operation": 6, "resume": 24644108, "status": 39, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 268, "operation": 7, "resume": 24644208, "status": 0, "r3": 29609984}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 268, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 268, "operation": 6, "resume": 24644108, "status": 39, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 269, "operation": 7, "resume": 24644208, "status": 0, "r3": 29634560}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 269, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 269, "operation": 6, "resume": 24644108, "status": 39, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 270, "operation": 7, "resume": 24644208, "status": 0, "r3": 29679616}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 270, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 270, "operation": 6, "resume": 24644108, "status": 39, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 270}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 271, "operation": 7, "resume": 24644208, "status": 0, "r3": 32636928}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 271, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 271, "operation": 6, "resume": 24644108, "status": 39, "r3": 270}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 271}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 61}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 62}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 5, "operation": 152, "resume": 24644136, "status": 0, "r3": 1437088}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 63}
+{"event": "parent retry interval", "partition": 34, "timer": 63, "seconds": 0, "fraction": 268435456, "packet": 1437184}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 63, "operation": 70, "resume": 24644108, "status": 0, "r3": 1437184}
+{"event": "parent timer at wait", "partition": 34, "clock_seconds": 70, "clock_fraction": 21474836, "remaining_q32": 268435456, "board_counter": 10005000}
+{"event": "parent timer armed", "partition": 34, "timer": 63, "record": 616620608, "seconds": 70, "fraction": 289910292}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 34, "task": 616624128, "handle": 63, "operation": 153, "resume": 24644136, "next_task": 616599552, "pc": 24644108, "sp": 1438404, "pages": 36}
+{"event": "partition resumed with verified initial mapping", "partition": 34, "task": 616599552, "prefix": 67108864, "entry": 24644108, "physical": 614420480, "sha256": "7cf6dbd0cf86a68be43f0fe9f6ec6fda1993f2d598f4fbdc0515916e0e25080a"}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 50, "operation": 64, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 50, "operation": 59, "resume": 24644136, "status": 0, "r3": 44}
+{"event": "native task switch", "state": 21, "priority": 190, "partition": 34, "task": 616599552, "handle": 1, "operation": 56, "resume": 24644208, "next_task": 576151552, "pc": 24644136, "sp": 241448, "pages": 7}
+{"event": "modeled retry clock callback", "counter": 10067499, "queued": 0, "waiting": 39}
+{"event": "modeled retry clock callback", "counter": 10067500, "queued": 537850720, "waiting": 39}
+{"event": "partition resumed with verified initial mapping", "partition": 3, "task": 576151552, "prefix": 100663296, "entry": 24644136, "physical": 575787008, "sha256": "955c288405588dcff5fc94c4a3099627dead09323cef939290181f1ff8bef2d8"}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 3, "task": 576151552, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 638984192, "pc": 24644136, "sp": 1310276, "pages": 21}
+{"event": "retry timers processed", "waiting_before": 39, "runnable_after": 39, "health_parent": 581062656, "health_state": 0, "selected": 638984192}
+{"event": "partition resumed with verified initial mapping", "partition": 45, "task": 638984192, "prefix": 301989888, "entry": 24644136, "physical": 636354560, "sha256": "7efce28fc10ba72f5e96af00f95c00e45ae2d5a7fcb061760e2829d82bb9ce00"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 45, "task": 638984192, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 616624128, "pc": 24644136, "sp": 1437252, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 34, "task": 616624128, "prefix": 67108864, "entry": 24644136, "physical": 614420480, "sha256": "7cf6dbd0cf86a68be43f0fe9f6ec6fda1993f2d598f4fbdc0515916e0e25080a"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 34, "task": 616624128, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 606498816, "pc": 24644136, "sp": 704068, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 27, "task": 606498816, "prefix": 33554432, "entry": 24644136, "physical": 605204480, "sha256": "6bd1d2b416718bd8644a4d05d638d92167ebc58a241a373dad9dd34a813f9c5d"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 27, "task": 606498816, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 592142336, "pc": 24644136, "sp": 454212, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 15, "task": 592142336, "prefix": 503316480, "entry": 24644136, "physical": 589557760, "sha256": "93a27c99d88928e2c84a06e992109aaa577e415c41ea0a55ff1fa733f92f0f40"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 15, "task": 592142336, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 583901184, "pc": 24644136, "sp": 994884, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 11, "task": 583901184, "prefix": 469762048, "entry": 24644136, "physical": 582303744, "sha256": "151b9711a2009c0d7248c0d43762692be06986f852148ef3ff357b2f3de4787c"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 11, "task": 583901184, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 581062656, "pc": 24644136, "sp": 1404484, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581062656, "prefix": 436207616, "entry": 24644136, "physical": 578637824, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
+{"event": "named ResourceManager request", "partition": 8, "task": 581062656, "handle": 5, "descriptor": 1404320, "name": "PJFSClientConnection"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 8, "task": 581062656, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 641150976, "pc": 24644136, "sp": 634436, "pages": 12}

@@ -265,7 +265,8 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
 def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | None = None,
                     prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64, translation_tables: bool = False,
                     copy_stacks: bool = False, boot_clocks: bool = False, publish_request: bool = False,
-                    startup_stage: str | None = None, board_page: BoardHandoff | None = None) -> None:
+                    startup_stage: str | None = None, board_page: BoardHandoff | None = None,
+                    hold_retry_clock: bool = False) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -409,7 +410,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                 metadata = cpu.reg_read(UC_ARM_REG_R0)
                 partitions = int.from_bytes(cpu.mem_read(metadata + 4, 4), "little")
                 boot_events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base,
-                                                          dram, startup_stage=startup_stage))
+                                                          dram, startup_stage=startup_stage, hold_retry_clock=hold_retry_clock))
                 if trace is not None:
                     trace.write_text("".join(json.dumps(event) + "\n" for event in boot_events))
             return
@@ -588,7 +589,11 @@ if __name__ == "__main__":
     parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
     parser.add_argument("--startup-stage", choices=("manager-load", "fan-broker", "fan-path", "fan-reload", "fan-platform", "fan-create", "fan-epoch", "fan-sleep", "bind-companions", "activate-initial", "schedule-root", *ROOT_STAGES),
                         help="last startup integration stage to execute")
+    parser.add_argument("--hold-retry-clock", action="store_true",
+                        help="keep the board counter fixed while ready tasks run through PJFS media and I/O worker activation")
     args = parser.parse_args()
+    if args.hold_retry_clock and args.startup_stage != "image-buffer":
+        parser.error("--hold-retry-clock requires --startup-stage image-buffer")
     if args.startup_stage and not args.publish_request:
         parser.error("--startup-stage requires --publish-request")
     if args.publish_request and not args.boot_clocks:
@@ -608,7 +613,7 @@ if __name__ == "__main__":
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
     board_page = produce_board_page(args.firmware, HEADER_STAGES[args.startup_stage]) if args.startup_stage in HEADER_STAGES else None
-    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage, board_page)
+    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage, board_page, args.hold_retry_clock)
     if args.startup_stage in MANAGER_STAGES:
         print(f"Matched {args.startup_stage} after native ResourceManager creation")
         raise SystemExit(0)
