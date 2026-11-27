@@ -80,7 +80,7 @@ def prepare_elf_source(cpu: Uc, image: bytes, base: int) -> int:
     return context
 
 
-def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None) -> None:
+def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, initialize_heap: bool) -> None:
     """Follow the dispatched Initial task through its first suspension on this fixture."""
     for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, 0x2000),
                        (0x20121000, 4096), (0x20124000, 4096), (0x20126000, 4096), (0x203b2000, 4096)):
@@ -106,6 +106,22 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None) -> 
     cpu.hook_add(UC_HOOK_CODE, observe_heap, begin=0x20098c4c, end=0x20098c4c)
     for address, phase in ((0x20009b88, "create"), (0x20009b8c, "return")):
         cpu.hook_add(UC_HOOK_CODE, observe, user_data=phase, begin=address, end=address)
+    if initialize_heap:
+        saved = cpu.context_save()
+        cpu.mem_map(0x203f6000, 0x206b6000 - 0x203f6000, 3)
+        cpu.emu_start(0x200b5274, 0x200b528c, count=6)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b528c
+        assert struct.unpack("<II", cpu.mem_read(0x200c2e10, 8)) == (0x203f6ab0, 0x206b6ab0)
+        cpu.context_restore(saved)
+        cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x20009b8c, count=40000000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009b8c and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert heap_requests == [(0x203f6ab0, 0x206b6ab0, 0x203f7ab0, 4096)]
+        assert len(events) == 1 and events[0]["name"] == "ResourceManager"
+        events.append(dict(phase="heap growth", lower=0x203f6ab0, upper=0x206b6ab0, proposed_end=0x203f7ab0, bytes=4096))
+        events.append(dict(phase="return", pc=cpu.reg_read(UC_ARM_REG_PC), r0=cpu.reg_read(UC_ARM_REG_R0)))
+        if trace is not None:
+            trace.write_text("".join(json.dumps(event) + "\n" for event in events))
+        return
     cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x200b0a00, count=40000000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0a00
     assert events == [dict(phase="create", pc=0x20009b88, r0=254, name="ResourceManager",
@@ -253,7 +269,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     # The baseline selects Initial directly. The scheduler variant enters through the boot dispatcher.
     initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
-    if startup_stage in ("schedule-root", "root-handoff"):
+    if startup_stage in ("schedule-root", "root-handoff", "root-heap"):
         # Reserve a scheduler stack distinct from the fixture's later supervisor stacks.
         cpu.mem_map(0x1800000, 0x4000, 3)
         cpu.reg_write(UC_ARM_REG_SP, 0x1804000)
@@ -263,9 +279,9 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_SP) == sp
         assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
         assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", 0x1803fa4, 0x2009f428)
-        if startup_stage == "root-handoff":
+        if startup_stage in ("root-handoff", "root-heap"):
             idle = int.from_bytes(cpu.mem_read(record(128 + clocks) + 16, 4), "little")
-            check_root_handoff(cpu, initial, idle, trace)
+            check_root_handoff(cpu, initial, idle, trace, startup_stage == "root-heap")
             return
     else:
         cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
@@ -379,7 +395,7 @@ if __name__ == "__main__":
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
     parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
-    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root", "root-handoff"),
+    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root", "root-handoff", "root-heap"),
                         help="last startup integration stage to execute")
     args = parser.parse_args()
     if args.startup_stage and not args.publish_request:
@@ -401,6 +417,9 @@ if __name__ == "__main__":
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
     check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage)
+    if args.startup_stage == "root-heap":
+        print("Matched ResourceManager creation using stock heap initialization")
+        raise SystemExit(0)
     if args.startup_stage == "root-handoff":
         print("Matched root ResourceManager creation failure and native Idle dispatch")
         raise SystemExit(0)
