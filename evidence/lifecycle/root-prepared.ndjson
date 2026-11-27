@@ -1,0 +1,24 @@
+{"phase": "board enumeration", "pc": 536950920, "sp": 73472, "r0": 73472, "r1": 73476}
+{"phase": "root construction", "pc": 537518120, "sp": 73420, "r0": 0, "r1": 0}
+{"phase": "root table growth result", "pc": 537518780, "sp": 73420, "r0": 207, "r1": 0}
+{"phase": "root table growth result", "pc": 537518780, "sp": 73420, "r0": 207, "r1": 1}
+{"phase": "root table growth result", "pc": 537518780, "sp": 73420, "r0": 207, "r1": 1}
+{"phase": "root table growth result", "pc": 537518780, "sp": 73420, "r0": 0, "r1": 540760880}
+{"phase": "root task construction", "pc": 537519232, "sp": 73396, "r0": 537648288, "r1": 8}
+{"phase": "root task construction", "pc": 537519232, "sp": 73404, "r0": 73432, "r1": 5}
+{"phase": "Initial entry", "pc": 537515744, "sp": 543927120, "r0": 572248640, "r1": 572272640}
+{"phase": "page source", "pc": 537483340, "sp": 543927056, "r0": 572248512, "r1": 537845908}
+{"phase": "board enumeration", "pc": 536950920, "sp": 543927056, "r0": 543927056, "r1": 543927060}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248640, "r1": 0}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248768, "r1": 0}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248832, "r1": 0}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248896, "r1": 0}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248960, "r1": 0}
+{"phase": "prepare descriptor arrays", "pc": 537510296, "sp": 543927056, "r0": 65792, "r1": 4294967295}
+{"phase": "partition construction", "pc": 537442204, "sp": 543927056, "r0": 64507904, "r1": 12}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 2, "r1": 33}
+{"phase": "namespace construction", "pc": 537502676, "sp": 543926836, "r0": 572257152, "r1": 4096}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "store page handle", "pc": 537620400, "sp": 543926660, "r0": 16858360, "r1": 572256768}
+{"phase": "page source", "pc": 537483340, "sp": 543926660, "r0": 16858360, "r1": 64942360}

@@ -1,0 +1,181 @@
+{"phase": "board enumeration", "pc": 536950920, "sp": 73472, "r0": 73472, "r1": 73476}
+{"phase": "root construction", "pc": 537518120, "sp": 73420, "r0": 0, "r1": 0}
+{"phase": "root table growth result", "pc": 537518780, "sp": 73420, "r0": 207, "r1": 0}
+{"phase": "root table growth result", "pc": 537518780, "sp": 73420, "r0": 207, "r1": 1}
+{"phase": "root table growth result", "pc": 537518780, "sp": 73420, "r0": 207, "r1": 1}
+{"phase": "root table growth result", "pc": 537518780, "sp": 73420, "r0": 0, "r1": 540760880}
+{"phase": "root task construction", "pc": 537519232, "sp": 73396, "r0": 537648288, "r1": 8}
+{"phase": "root task construction", "pc": 537519232, "sp": 73404, "r0": 73432, "r1": 5}
+{"phase": "Initial entry", "pc": 537515744, "sp": 543927120, "r0": 572248640, "r1": 572272640}
+{"phase": "page source", "pc": 537483340, "sp": 543927056, "r0": 572248512, "r1": 537845908}
+{"phase": "board enumeration", "pc": 536950920, "sp": 543927056, "r0": 543927056, "r1": 543927060}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248640, "r1": 0}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248768, "r1": 0}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248832, "r1": 0}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248896, "r1": 0}
+{"phase": "board-region donation", "pc": 537514880, "sp": 543927056, "r0": 572248960, "r1": 0}
+{"phase": "prepare descriptor arrays", "pc": 537510296, "sp": 543927056, "r0": 65792, "r1": 4294967295}
+{"phase": "read ELF header", "pc": 536916804, "sp": 543927056, "r0": 0, "r1": 83886080}
+{"phase": "partition construction", "pc": 537442204, "sp": 543927056, "r0": 64507904, "r1": 12}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 2, "r1": 33}
+{"phase": "namespace construction", "pc": 537502676, "sp": 543926836, "r0": 572257152, "r1": 4096}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572248640}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942360, "r1": 69120}
+{"phase": "page source", "pc": 537483340, "sp": 543926736, "r0": 85, "r1": 0}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572248832}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942392, "r1": 69120}
+{"phase": "page source", "pc": 537483340, "sp": 543926736, "r0": 85, "r1": 0}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942584, "r1": 69120}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942616, "r1": 69120}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 603412352}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 603547584}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 603547648}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 603547712}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64938456, "r1": 69120}
+{"phase": "page source", "pc": 537483340, "sp": 543926736, "r0": 85, "r1": 0}
+{"phase": "page source", "pc": 537483340, "sp": 543926736, "r0": 85, "r1": 0}
+{"phase": "page source", "pc": 537483340, "sp": 543926736, "r0": 85, "r1": 0}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 603547776}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942424, "r1": 69120}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 603548480}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64938520, "r1": 69120}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942456, "r1": 69120}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 603548672}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942488, "r1": 69120}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572536512}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64938712, "r1": 69120}
+{"phase": "page source", "pc": 537483340, "sp": 543926736, "r0": 85, "r1": 0}
+{"phase": "page source", "pc": 537483340, "sp": 543926736, "r0": 85, "r1": 0}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572536832}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942520, "r1": 69120}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572537792}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "resolve ELF section", "pc": 537440440, "sp": 543926764, "r0": 64942552, "r1": 69120}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 0}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572537984}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538176}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538240}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538304}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538368}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538432}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538496}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538560}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538624}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538688}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538752}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572538816}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649472}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649536}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649600}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649664}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649728}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649792}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649856}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649920}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572649984}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650048}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650112}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650176}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650240}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650304}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650368}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650432}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650496}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650560}
+{"phase": "partition region", "pc": 537441252, "sp": 543926940, "r0": 64508728, "r1": 64507960}
+{"phase": "region return", "pc": 537442688, "sp": 543926940, "r0": 0, "r1": 572650624}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "page source", "pc": 537483340, "sp": 543926940, "r0": 540759628, "r1": 61440}
+{"phase": "deliver reserve page", "pc": 537442824, "sp": 543926940, "r0": 572257216, "r1": 572650688}
+{"phase": "clear construction flag", "pc": 537442936, "sp": 543926940, "r0": 572257216, "r1": 4096}
