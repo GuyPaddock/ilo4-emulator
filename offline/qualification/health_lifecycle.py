@@ -137,7 +137,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             set_child_stack_register: Callable[[int], None] | None = None,
             child_association: ChildAssociation | None = None, explore_message: bool = False,
             model_space_owner: bool = False, region_attributes: int | None = None,
-            unbound_service: bool = False, set_clock_epoch: bool = False, broker_reply: Callable[[bytes], int] | None = None) -> dict:
+            unbound_service: bool = False, set_clock_epoch: bool = False, broker_reply: Callable[[bytes], int | None] | None = None) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -371,6 +371,9 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 elif broker_reply is not None:
                     # Model delivery of the request and reply between separate emulated machines.
                     status = broker_reply(bytes(machine.mem_read(buffer, size)))
+                    if status is None:
+                        machine.emu_stop()
+                        return
                     assert status == 138
                     store(machine, reply_status, status, 4)
                     machine.reg_write(UC_ARM_REG_R0, 0)

@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 import struct
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -20,7 +21,8 @@ from verify_processor_query import load_kernel, make_service_machine, query_empt
 def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255,
               initial_handle: int = 7, map_child_stack: bool = True, explore_message: bool = False, object_limit: int = 291,
               model_space_owner: bool = False, region_attributes: int | None = None, unbound_service: bool = False,
-              service_unavailable: bool = False, high_res_class: int = 0, set_clock_epoch: bool = False) -> dict:
+              service_unavailable: bool = False, high_res_class: int = 0, set_clock_epoch: bool = False,
+              observe_service: Callable[[bytes], None] | None = None) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -127,13 +129,14 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         for page in range(lower, upper, 4096):
             cpu.mem_write(stack_pages + 4 * (page >> 12), struct.pack("<I", page | 0xFFE))
     try:
+        assert not (service_unavailable and observe_service)
         result = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
                          missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True, clock_classes=(0, high_res_class),
                          write_child_name=True, apply_child_priority=True, set_child_timer=True,
                          complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register,
                          child_association=association, explore_message=explore_message, model_space_owner=model_space_owner,
                          region_attributes=region_attributes, unbound_service=unbound_service, set_clock_epoch=set_clock_epoch,
-                         broker_reply=partial(query_empty_service_directory, kernel) if service_unavailable else None)
+                         broker_reply=partial(query_empty_service_directory, kernel) if service_unavailable else observe_service)
     except MissingChildContext:
         assert not initialize and evidence
         return evidence

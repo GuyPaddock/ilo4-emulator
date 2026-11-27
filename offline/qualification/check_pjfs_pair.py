@@ -5,16 +5,18 @@ import gzip
 import hashlib
 import json
 import struct
+from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
-from unicorn import UC_ARCH_ARM, UC_HOOK_INTR, UC_MODE_ARM, Uc
+from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_SP)
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_SP)
 
+from check_child_frame import run_frame
 from health_lifecycle import Trace, map_partition
 from stock_tail import IMAGE_HASH
-from verify_processor_query import load_kernel, make_service_machine
+from verify_processor_query import initialize_service_directory, load_kernel, make_service_machine
 
 
 def allocate_pair(kernel: bytes, first_handle: int) -> tuple[int, int]:
@@ -45,7 +47,7 @@ def allocate_pair(kernel: bytes, first_handle: int) -> tuple[int, int]:
     return handles
 
 
-def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO) -> dict:
+def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query: bytes, broker_stream: TextIO) -> dict:
     """Follow the provider's missing-connection branch until its formatted reglink request."""
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     offset = 0x16596fc
@@ -102,8 +104,65 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO) -> di
     packet = list(struct.iter_unpack("<4I", cpu.mem_read(scratch, 48)))
     assert packet[0][:2] == (1, command)
     assert packet[1] == (66, first_handle, 0, 0) and packet[2] == (128, 0, 0, 0)
-    return dict(packet=packet, instructions=trace.count, handles=pairs[0], descriptor=words, service="PJFSClientConnection",
+    broker = check_registered_service(kernel, bytes(cpu.mem_read(command, packet[0][2])), query, first_handle + 100, broker_stream)
+    return dict(broker=broker, packet=packet, instructions=trace.count, handles=pairs[0], descriptor=words, service="PJFSClientConnection",
                 verb="reglink", entry=0x13114, stop=cpu.reg_read(UC_ARM_REG_PC))
+
+
+def check_registered_service(kernel: bytes, advertisement: bytes, query: bytes, received_handle: int,
+                             stream: TextIO) -> dict[str, object]:
+    """Register an endpoint and procure it twice using one persistent stock broker."""
+    cpu = initialize_service_directory(kernel)
+    cpu.mem_map(0x20124000, 4096, 3)
+    frame, buffer, heap = 0x10c00, 0x10100, 0x18000
+    envelope = frame + 44
+    cpu.mem_map(heap, 4096, 3)
+    trace = Trace(stream, {"instruction", "task"}, 50000)
+    trace.task = "filesystem-broker"
+    trace.attach(cpu)
+    allocations: list[int] = []
+
+    def allocate(machine: Uc, address: int, size: int, data: object) -> None:
+        """Supply one fresh backing block for the broker's native descriptor allocator."""
+        requested = machine.reg_read(UC_ARM_REG_R0)
+        assert not allocations and requested == 20
+        allocations.append(requested)
+        machine.reg_write(UC_ARM_REG_R0, heap)
+        machine.reg_write(UC_ARM_REG_PC, machine.reg_read(UC_ARM_REG_LR))
+
+    cpu.hook_add(UC_HOOK_CODE, allocate, begin=0x20089530, end=0x20089530)
+
+    def dispatch(command: bytes, descriptor: tuple[int, int, int, int]) -> int:
+        """Model a received envelope and execute its broker dispatch and return."""
+        cpu.mem_write(buffer, command)
+        cpu.mem_write(envelope, struct.pack("<4I", 1, buffer, len(command), len(command))
+                      + struct.pack("<4I", *descriptor) + struct.pack("<4I", 128, 0, 0, 0) + bytes(16))
+        cpu.reg_write(UC_ARM_REG_SP, frame)
+        cpu.emu_start(0x200099fc, 0x20009a58, count=8192)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009a58
+        slot = cpu.reg_read(UC_ARM_REG_R6)
+        assert slot == envelope + (32 if descriptor[3] else 16)
+        status = struct.unpack("<I", cpu.mem_read(slot + 4, 4))[0]
+        assert status == cpu.reg_read(UC_ARM_REG_R0)
+        return status
+
+    assert query.startswith(b"procure name=PJFSClientConnection ")
+    receive = (128, 0, 0, 0)
+    assert dispatch(query, receive) == 138
+    # The broker counts populated receive descriptors by their fourth word.
+    status = dispatch(advertisement, (2, received_handle, 0, 1))
+    assert status == 0 and allocations == [20]
+    expected = (131, received_handle, 0, 0)
+    assert struct.unpack("<4I", cpu.mem_read(heap + 4, 16)) == expected
+    results = []
+    for _ in range(2):
+        assert dispatch(query, receive) == 0
+        reply = struct.unpack("<4I", cpu.mem_read(envelope + 32, 16))
+        assert reply == expected
+        results.append(reply)
+    assert dispatch(query.replace(b"PJFSClientConnection", b"MissingConnection"), receive) == 138
+    return dict(instruction_events=trace.count, before_registration=138, registration=status, replies=results, missing_name=138,
+                received_handle=received_handle, modeled_heap_allocations=allocations)
 
 
 def verify_broker_route(kernel: bytes, verb: str, target: int) -> None:
@@ -137,10 +196,18 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     verify_broker_route(kernel, "reglink", 0x20009614)
     verify_broker_route(kernel, "procure", 0x2000967c)
+    queries: list[bytes] = []
+    consumer = run_frame(image, kernel, Trace(StringIO(), set(), 100000), True, True, 255,
+                         explore_message=True, model_space_owner=True, region_attributes=7, observe_service=queries.append)
+    assert consumer["stop"] == "kernel interface" and len(queries) == 1
+    consumer_message = consumer["application"]["exploratory_message"]
+    assert consumer_message["initial_service_message"]["name"] == "PJFSClientConnection"
+    assert "experimental_service_reply" not in consumer_message
     results = []
     for handle in (280, 301):
-        with gzip.open(args.output / f"pjfs-{handle}.ndjson.gz", "wt") as stream:
-            results.append(replay(image, kernel, handle, stream))
+        with (gzip.open(args.output / f"pjfs-{handle}.ndjson.gz", "wt") as stream,
+              gzip.open(args.output / f"broker-{handle}.ndjson.gz", "wt") as broker_stream):
+            results.append(replay(image, kernel, handle, stream, queries[0], broker_stream))
     print(json.dumps(results, indent=2))
 
 
