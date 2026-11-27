@@ -527,7 +527,8 @@ def dispatch_pjfs_entry_frame(provider: Uc, guest: Uc, pointer: int, lower: int,
 def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: TextIO,
                              kernel_stream: TextIO, region_attribute: int | None = None, bind_self: bool = False,
                              initial_priority: int | None = None, initial_file: bytes = b"",
-                             sram_directory: Literal["empty", "registered"] | None = None) -> dict[str, object]:
+                             sram_directory: Literal["empty", "registered"] | None = None,
+                             model_space_owner: bool = False) -> dict[str, object]:
     """Continue the boot-selected PJFS initial task using its kernel-allocated companion."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     provider = initialize_service_directory(kernel)
@@ -566,6 +567,13 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
         assert provider.reg_read(UC_ARM_REG_PC) == 0x200ab240
         provider.emu_start(0x200ab270, 0x200ab294, count=512)
         assert provider.reg_read(UC_ARM_REG_PC) == 0x200ab294
+    if model_space_owner:
+        assert sram_directory == "registered" and not initial_file
+        # Use the same reciprocal class-three relationship as the HEALTH growth control.
+        provider.mem_map(0x1c000, 4096, 3)
+        provider.mem_write(0x1c000, struct.pack("<I", 3))
+        provider.mem_write(0x1c010, struct.pack("<I", space))
+        provider.mem_write(space, struct.pack("<I", 0x1c000))
     prefix = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
                      boot_stack_reserve=0, partition=12, application_cpu=guest,
                      allocate_initial_semaphore=lambda: allocate_provider_semaphore(provider, kernel, 93, 0))
@@ -637,15 +645,28 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             before = bytes(provider.mem_read(record, 64))
             free_head = bytes(provider.mem_read(space + 0x34, 4))
             assert first == 0x36000 and before[20:24] == struct.pack("<I", space)
-            assert provider.mem_read(space, 4) == bytes(4)
+            owner = int.from_bytes(provider.mem_read(space, 4), "little")
+            assert owner == (0x1c000 if model_space_owner else 0)
             status = dispatch_initial_service(provider, guest, 0x200a86dc, admitted=True)
-            assert status == 97 and provider.mem_read(record, 64) == before
-            assert provider.mem_read(space + 0x34, 4) == free_head
-            events[-1].update(status=status, pool_owner=0)
-            guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
-            assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (1, 93)
-            events.append(dict(handle=1, operation=93, first=guest.reg_read(UC_ARM_REG_R3)))
-            break
+            events[-1]["pool_owner"] = owner
+            if model_space_owner:
+                allocated = guest.reg_read(UC_ARM_REG_R3)
+                assert status == 0 and allocated == 280
+                new_record = 0x40400 + (allocated - 1) * 64
+                assert free_head == struct.pack("<I", new_record)
+                assert provider.mem_read(new_record, 4) == struct.pack("<I", allocated << 6 | 4)
+                base, end = struct.unpack_from("<II", before, 24)
+                assert provider.mem_read(new_record + 24, 8) == struct.pack("<II", base, base + first - 1)
+                assert provider.mem_read(record + 24, 8) == struct.pack("<II", base + first, end)
+                events[-1].update(region_handle=allocated, start=base, inclusive_end=base + first - 1)
+            else:
+                assert status == 97 and provider.mem_read(record, 64) == before
+                assert provider.mem_read(space + 0x34, 4) == free_head
+                events[-1]["status"] = status
+                guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0xffffffff, count=20000)
+                assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (1, 93)
+                events.append(dict(handle=1, operation=93, first=guest.reg_read(UC_ARM_REG_R3)))
+                break
         elif (handle, operation) == (279, 7) and sram_directory == "registered":
             status = dispatch_initial_service(provider, guest, 0x200a8bec, admitted=True)
             limits = (guest.reg_read(UC_ARM_REG_R3), guest.reg_read(UC_ARM_REG_R5))
@@ -669,7 +690,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             peer = 0x40400 + (first - 1) * 64
             before = tuple(bytes(provider.mem_read(address, 64)) for address in (record, peer))
             status = call_worker_service(provider, kernel, operation, (record, first, 0, 0))
-            assert status == 97
+            assert status == (39 if model_space_owner else 97)
             assert before == tuple(bytes(provider.mem_read(address, 64)) for address in (record, peer))
         elif (handle, operation) == (0, 6) and region_attribute is not None:
             status = dispatch_initial_service(provider, guest, 0x200a8920)
@@ -848,7 +869,7 @@ def replay_initial_companion(image: bytes, kernel: bytes, slot: int, stream: Tex
             expected.extend(((1, 93), (5, 152), (279, 153)))
             lookups.append("debug_fyi")
         if sram_directory == "registered":
-            expected.extend(((279, 7), (259, 5), (1, 93)))
+            expected.extend(((279, 7), (259, 5), (279, 8) if model_space_owner else (1, 93)))
         assert [event["lookup"] for event in events if event["operation"] == 152] == lookups
     assert [(event["handle"], event["operation"]) for event in events] == expected
     assert [event["allocated"] for event in events if "allocated" in event] == list(range(274, (279 if bind_self else 277) + int(sram_directory == "empty")))
@@ -934,13 +955,14 @@ def main() -> None:
         result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=priority,
                       modeled_task_file=backing.decode("ascii"))
         launch_results.append(result)
-    for directory, label in (("empty", "missing-sram"), ("registered", "registered-sram")):
+    for directory, label, owner in (("empty", "missing-sram", False), ("registered", "registered-sram", False),
+                                    ("registered", "owned-sram", True)):
         with (gzip.open(args.output / f"pjfs-{label}.ndjson.gz", "wt") as stream,
               gzip.open(args.output / f"kernel-{label}.ndjson.gz", "wt") as kernel_stream):
             result = replay_initial_companion(image, kernel, 7, stream, kernel_stream, 7, True, 127,
-                                              sram_directory=directory)
+                                              sram_directory=directory, model_space_owner=owner)
         result.update(experimental_region_attribute=7, modeled_self_binding=True, modeled_priority=127,
-                      modeled_task_file="", modeled_directory=directory)
+                      modeled_task_file="", modeled_directory=directory, modeled_space_owner=owner)
         launch_results.append(result)
     (args.output / "pjfs-initial.json").write_text(json.dumps(launch_results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
