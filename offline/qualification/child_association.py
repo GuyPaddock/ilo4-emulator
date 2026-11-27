@@ -595,6 +595,58 @@ class ChildAssociation:
             cpu.context_restore(saved)
         return outcomes
 
+    def transfer_remaining_descriptors(self, guest: Uc, sender_buffer: int, receiver_buffer: int,
+                                       parent_stack: tuple[int, int], child_stack: tuple[int, int]) -> dict:
+        """Run an exploratory idle-scheduler continuation on the same matched message."""
+        cpu = self.cpu
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009EEAC
+        # Retain startup zeros in the selector, alternate queue, bitmap and pending lists.
+        cpu.mem_map(0x203b6000, 4096, 3)
+        cpu.mem_map(0x20128000, 8192, 3)
+        cpu.mem_protect(0x200be000, 4096, 3)
+        data_before = bytes(cpu.mem_read(0x200be000, 4096))
+        stores: list[int] = []
+        thresholds: list[tuple[int, int]] = []
+
+        def record_store(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
+            """Bound shared application writes and stores into initialized kernel data."""
+            if 0x200be000 <= address < 0x200bf000:
+                assert size == 4 and address in (0x200be88c, 0x200be890)
+                thresholds.append((address, value))
+            elif parent_stack[0] <= address < child_stack[1]:
+                assert size == 4 and receiver_buffer + 16 <= address <= receiver_buffer + 108
+                stores.append(address)
+
+        hook = cpu.hook_add(UC_HOOK_MEM_WRITE, record_store)
+        try:
+            cpu.emu_start(0x2009EEAC, 0x2009F380, count=30000)
+        finally:
+            cpu.hook_del(hook)
+            cpu.mem_protect(0x200be000, 4096, 5)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009F380 and cpu.reg_read(UC_ARM_REG_R7) == self.child
+        data_after = cpu.mem_read(0x200be000, 4096)
+        assert data_after[:0x88c] == data_before[:0x88c] and data_after[0x894:] == data_before[0x894:]
+        for address in sorted(set(stores)):
+            guest.mem_write(address, bytes(cpu.mem_read(address, 4)))
+        for lower, upper in (parent_stack, child_stack):
+            assert guest.mem_read(lower, upper - lower) == cpu.mem_read(lower, upper - lower)
+        source = list(struct.iter_unpack("<4I", guest.mem_read(sender_buffer, 112)))
+        rows = list(struct.iter_unpack("<4I", guest.mem_read(receiver_buffer, 112)))
+        assert [row[0] for row in rows] == [0, 3, 3, 3, 3, 67, 128]
+        assert [row[3] for row in rows] == [1, 1, 1, 1, 1, 1, 0]
+        bindings = []
+        for sent, received in zip(source[1:5], rows[1:5], strict=True):
+            handle = received[1]
+            record = self.companion + 64 * (handle - self.handle)
+            assert cpu.mem_read(record, 4) == struct.pack("<I", handle << 6 | 1)
+            target = struct.unpack("<I", cpu.mem_read(record + 0x20, 4))[0]
+            identity = struct.unpack("<I", cpu.mem_read(target, 4))[0]
+            assert identity >> 6 == sent[1]
+            bindings.append((handle, sent[1]))
+        assert [handle for handle, _ in bindings] == [286, 287, 288, 289]
+        return dict(selected_task=self.child, bindings=bindings, rows=rows, threshold_stores=thresholds,
+                    application_stores=stores, scheduler_pc=cpu.reg_read(UC_ARM_REG_PC))
+
     def match_pending_parent(self, handle: int, peer_handle: int, argument: int) -> dict[str, int]:
         """Follow the child's receive submission when the parent message was queued first."""
         cpu = self.cpu

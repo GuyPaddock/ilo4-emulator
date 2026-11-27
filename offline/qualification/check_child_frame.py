@@ -17,7 +17,7 @@ from verify_processor_query import load_kernel, make_service_machine
 
 
 def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255,
-              initial_handle: int = 7, map_child_stack: bool = True) -> dict:
+              initial_handle: int = 7, map_child_stack: bool = True, explore_message: bool = False) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -118,7 +118,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
                          missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True,
                          write_child_name=True, apply_child_priority=True, set_child_timer=True,
                          complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register,
-                         child_association=association)
+                         child_association=association, explore_message=explore_message)
     except MissingChildContext:
         assert not initialize and evidence
         return evidence
@@ -180,6 +180,14 @@ def main() -> None:
             missing_page = run_frame(image, kernel, Trace(stream, {"task", "kernel"}, 100000),
                                      True, True, 127, map_child_stack=False)
         results["missing_stack_page"] = missing_page["application"]["first_descriptor"]
+        messages = []
+        for priority in (127, 255):
+            with gzip.open(args.output / f"message-{priority}.ndjson.gz", "wt") as stream:
+                result = run_frame(image, kernel, Trace(stream, {"task", "kernel"}, 100000),
+                                   True, True, priority, explore_message=True)
+            messages.append(result["application"]["exploratory_message"])
+        assert messages[0]["rows"] == messages[1]["rows"]
+        results["exploratory_messages"] = messages
         resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
         uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)
         assert resumed == uninterrupted and len(resumed) == 353

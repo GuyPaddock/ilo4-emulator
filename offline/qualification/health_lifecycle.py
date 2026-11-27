@@ -113,7 +113,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             clock_classes: tuple[int, int] = (0, 0), boot_stack_reserve: int | None = None,
             submit_child_frame: Callable[[Uc, int, int], tuple[int, int]] | None = None,
             set_child_stack_register: Callable[[int], None] | None = None,
-            child_association: ChildAssociation | None = None) -> dict:
+            child_association: ChildAssociation | None = None, explore_message: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -222,6 +222,11 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
         boundary["first_descriptor"] = child_association.transfer_descriptor(
             machine, (stack["lower"], stack["upper"]), tuple(boundary["child_bounds"]["stored"]))
         boundary["exploratory_scheduler_modes"] = child_association.compare_scheduler_modes()
+        if explore_message:
+            first = boundary["first_descriptor"]
+            boundary["exploratory_message"] = child_association.transfer_remaining_descriptors(
+                machine, first["source"], first["destination"], (stack["lower"], stack["upper"]),
+                tuple(boundary["child_bounds"]["stored"]))
         machine.emu_stop()
 
     def kernel(machine: Uc, number: int, data: object) -> None:
