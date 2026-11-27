@@ -112,7 +112,17 @@
 {"event": "native supervisor return", "partition": 8, "object": 1, "operation": 93, "status": 0, "allocated": 7}
 {"event": "native supervisor return", "partition": 8, "object": 1, "operation": 93, "status": 0, "allocated": 8}
 {"event": "native supervisor return", "partition": 8, "object": 4, "operation": 94, "status": 0}
-{"event": "pending supervisor request", "partition": 8, "operation": 94, "pc": 24644208, "argument": 1405892}
+{"event": "native buffer transfer", "destination": 1405892, "alias": 169177088, "physical": 579985408, "operation": 94, "payload": "433a5c696c6f345c723237375c6865616c74685c62696e5c6865616c74682e656c66"}
+{"event": "native supervisor return", "partition": 8, "object": 4, "operation": 94, "status": 0}
+{"event": "native buffer transfer", "destination": 1404352, "alias": 169172992, "physical": 579981312, "operation": 45, "payload": "0000000001000000"}
+{"event": "native supervisor return", "partition": 8, "object": 4, "operation": 45, "status": 0}
+{"event": "native supervisor return", "partition": 8, "object": 4, "operation": 104, "status": 0, "r3": 1384448, "r5": 1404928}
+{"event": "native supervisor return", "partition": 8, "object": 4, "operation": 34, "status": 0, "r3": 255, "r5": 255}
+{"event": "native supervisor return", "partition": 8, "object": 1, "operation": 24, "status": 0, "child": 9, "companion": 43}
+{"event": "native supervisor return", "partition": 8, "object": 9, "operation": 35, "status": 0, "parent_share": 254, "child_share": 1}
+{"event": "native buffer transfer", "destination": 1405892, "alias": 169177088, "physical": 579985408, "operation": 95, "payload": "433a5c696c6f345c723237375c6865616c74685c62696e5c6865616c74682e656c66"}
+{"event": "native supervisor return", "partition": 8, "object": 9, "operation": 95, "status": 0, "file_bytes": 34, "child_file": 581010039}
+{"event": "pending supervisor request", "partition": 8, "operation": 92, "object": 9, "pc": 24644208, "argument": 729392}
 {"event": "bound task namespace", "partition": 12, "slots": 288, "task_reference": 641123008, "standard_tick": 540763572, "high_res_timer": 537850684}
 {"event": "native supervisor return", "partition": 12, "object": 4, "operation": 30, "status": 0, "value": 6159}
 {"event": "native supervisor return", "partition": 12, "object": 2, "operation": 7, "status": 5}
@@ -124,4 +134,4 @@
 {"event": "native supervisor return", "partition": 12, "object": 1, "operation": 93, "status": 0, "allocated": 8}
 {"event": "native supervisor return", "partition": 12, "object": 1, "operation": 93, "status": 0, "allocated": 9}
 {"event": "native supervisor return", "partition": 12, "object": 4, "operation": 116, "status": 2}
-{"event": "pending supervisor request", "partition": 12, "operation": 162, "pc": 24644108, "argument": 314944}
+{"event": "pending supervisor request", "partition": 12, "operation": 162, "object": 4, "pc": 24644108, "argument": 314944}

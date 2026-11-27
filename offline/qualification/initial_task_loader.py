@@ -12,7 +12,7 @@ from initial_task_services import check_startup_services
 
 
 def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp: int,
-                     local_pages: dict[int, int], dram: ctypes.Array[ctypes.c_char],
+                     local_pages: dict[int, int], buffer_page: tuple[int, int] | None, dram: ctypes.Array[ctypes.c_char],
                      dram_base: int) -> tuple[Uc, dict[str, int | str]]:
     """Enter the saved PC/SP in a separate application machine backed by the constructed stack."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
@@ -22,6 +22,12 @@ def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp:
     guest.mem_unmap(lower, sp - lower)
     for local, physical in local_pages.items():
         guest.mem_map_ptr(local, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+    if buffer_page is not None:
+        local, physical = buffer_page
+        backing = ctypes.addressof(dram) + physical - dram_base
+        assert bytes(guest.mem_read(local, 4096)) == ctypes.string_at(backing, 4096)
+        guest.mem_unmap(local, 4096)
+        guest.mem_map_ptr(local, 4096, 3, backing)
     before = bytes(guest.mem_read(lower, sp - lower))
     guest.reg_write(UC_ARM_REG_SP, sp)
     requests: list[tuple[int, int]] = []
@@ -56,6 +62,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
     copied = [0] * task_count
     pages: dict[tuple[int, int], int] = {}
     calls = 0
+    health_buffer: set[int] = set()
 
     def word(address: int) -> int:
         """Read a little-endian guest word."""
@@ -97,6 +104,8 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         assert word(0xa0004000 + (page >> 20) * 4) == first
         assert word((first & ~1023) + ((page >> 12) & 255) * 4) == second
         assert machine.mem_read(physical, 4096) == machine.mem_read(page, 4096) == expected
+        if active == 7 and page & 0x1ffffff == 0x156000:
+            health_buffer.add(word((first & ~1023) + (((page >> 12) & 255) + 1) * 4))
         machine.mem_unmap(page, 4096)
         copied[active] += 128
         pending = None
@@ -136,8 +145,14 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             launches.append((partition, pc, sp, local_pages))
     events.append(dict(event="task loader return", status=0, copies=calls, physical_pages=len(pages)))
     guests: dict[int, Uc] = {}
+    assert len(health_buffer) == 1
+    descriptor = health_buffer.pop()
+    physical = descriptor & ~4095
+    assert descriptor & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
     for partition, pc, sp, local_pages in launches:
-        guests[partition], event = check_task_entry(image, partition, partitions, pc, sp, local_pages, dram, dram_base)
+        buffer_page = (sp, physical) if partition == 8 else None
+        guests[partition], event = check_task_entry(image, partition, partitions, pc, sp, local_pages,
+                                                    buffer_page, dram, dram_base)
         events.append(event)
     # On the kernel machine, continue at the caller's next object-binding pass.
     names: list[bytes] = []
@@ -163,7 +178,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         assert cpu.reg_read(UC_ARM_REG_R0) == 0 and names == []
         events.append(dict(event="object binding return", status=0, clock_count=clocks))
         cpu.mem_map(0xa0003000, 4096, 3)
-        for partition, _, _, _ in launches:
+        for partition, _, sp, local_pages in launches:
             namespace = word(word(partitions + 64 * partition + 24) + 16)
             inline = word(namespace + 0x3c)
             slots = word(namespace + 0x38)
@@ -177,7 +192,12 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             assert (tick, high_res) == (0x203b65b4, 0x200ef33c)
             events.append(dict(event="bound task namespace", partition=partition, slots=slots,
                                task_reference=target, standard_tick=tick, high_res_timer=high_res))
-            events.extend(check_startup_services(cpu, guests[partition], partition, word(target + 16), namespace))
+            shared = dict(local_pages)
+            if partition == 8:
+                shared[sp] = physical
+            buffers = {local: (page, ctypes.addressof(dram) + page - dram_base) for local, page in shared.items()}
+            events.extend(check_startup_services(cpu, guests[partition], partition, word(target + 16),
+                                                 namespace, buffers))
         return events
     assert cpu.reg_read(UC_ARM_REG_R0) == 182
     assert names == [b"StandardTick"]
