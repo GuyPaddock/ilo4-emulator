@@ -19,6 +19,7 @@ HEALTH_TEXT = (0x3791FC, 0x426144)
 # Reviewed ELF-file intervals, with exact SHA-256 of the approved postimage bytes.
 # No fan-hold code has been approved. A proposal cannot supply its own policy.
 APPROVED_SPANS: tuple[tuple[int, int, str], ...] = ()
+APPLICATION_RECORD = 0x1F5C
 
 
 def digest(data: bytes) -> str:
@@ -85,6 +86,7 @@ def decode_payload(packed: bytes, expected_size: int) -> bytes:
         expected_size: Uncompressed byte count from the pinned component header.
     """
     output = bytearray(4096)  # initial zero-filled history in the Airbus decoder
+    limit = len(output) + expected_size
     index = 0
     while index < len(packed):
         flags = packed[index]
@@ -95,9 +97,13 @@ def decode_payload(packed: bytes, expected_size: int) -> bytes:
             first = packed[index]
             index += 1
             if flags & (1 << bit):
+                if len(output) >= limit:
+                    raise ValueError("literal exceeds decoded size")
                 output.append(first)
             else:
                 count = (first >> 4) + 3
+                if index == len(packed) or len(output) + count > limit:
+                    raise ValueError("incomplete or oversized compressed token")
                 distance = ((first & 15) << 8) + packed[index] + 1
                 index += 1
                 for _ in range(count):
@@ -116,7 +122,7 @@ def inventory(image: bytes) -> dict[str, object]:
     if digest(image) != IMAGE_SHA256:
         raise ValueError("inventory requires the pinned stock update")
     # Confirm record sizes from their own headers. Keep every intervening byte.
-    records = [("application", 0x1F5C), ("main_kernel", 0xEF1B1C),
+    records = [("application", APPLICATION_RECORD), ("main_kernel", 0xEF1B1C),
                ("recovery_kernel", 0xF71B1C)]
     regions = [("signed wrapper, certificates, HPIMAGE and target", 0, 0x1B1C),
                ("outer boot header", 0x1B1C, 0x1F5C)]
@@ -201,6 +207,32 @@ def verify_reference(package: bytes, image: bytes, elf: bytes) -> dict[str, obje
     return result
 
 
+def audit_pair(reference_image: bytes, reference_elf: bytes, image: bytes, elf: bytes) -> dict[str, object]:
+    """Verify proposed packed and decoded artifacts against the pinned fixed-layout reference."""
+    if digest(reference_image) != IMAGE_SHA256 or digest(reference_elf) != ELF_SHA256:
+        raise ValueError("paired audit requires the pinned update and ELF in their respective roles")
+    size, stored = unpack_from("<II", reference_image, APPLICATION_RECORD + 0x2C)
+    start = APPLICATION_RECORD + 0x444
+    end = APPLICATION_RECORD + stored
+    if len(image) != len(reference_image) or image[APPLICATION_RECORD:start] != reference_image[APPLICATION_RECORD:start]:
+        raise ValueError("candidate has an unreviewed container size or application record header")
+    decoded = decode_payload(image[start:end], size)
+    approved_elf = True
+    try:
+        check_spans(reference_elf, elf, HEALTH_TEXT, APPROVED_SPANS)
+    except ValueError:
+        approved_elf = False
+    matches = decoded == elf
+    # Packed approvals currently require byte identity, including the signature and all gaps.
+    approved_image = image == reference_image
+    return {
+        "packed_sha256": digest(image), "supplied_elf_sha256": digest(elf),
+        "reextracted_elf_sha256": digest(decoded), "reextracted_matches_supplied": matches,
+        "packed_bytes_approved": approved_image, "supplied_elf_bytes_approved": approved_elf,
+        "file_scope_pass": approved_image and approved_elf and matches,
+    }
+
+
 def main() -> int:
     """Print the comparison result or stock inventory. Failure exits nonzero."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -214,6 +246,9 @@ def main() -> int:
     verify.add_argument("package", type=Path)
     verify.add_argument("image", type=Path)
     verify.add_argument("elf", type=Path)
+    pair = actions.add_parser("audit-pair")
+    for name in ("reference_image", "reference_elf", "image", "elf"):
+        pair.add_argument(name, type=Path)
     args = parser.parse_args()
     try:
         if args.action == "inventory":
@@ -223,6 +258,11 @@ def main() -> int:
                                       read_regular(args.image, 16784156),
                                       read_regular(args.elf, 24800000))
             print(json.dumps(result, indent=2))
+        elif args.action == "audit-pair":
+            report = audit_pair(read_regular(args.reference_image, 16784156), read_regular(args.reference_elf, 24800000),
+                                read_regular(args.image, 16784156), read_regular(args.elf, 24800000))
+            print(json.dumps(report, indent=2))
+            return 0 if report["file_scope_pass"] else 1
         else:
             original = read_regular(args.reference, 24800000)
             proposed = read_regular(args.candidate, len(original))

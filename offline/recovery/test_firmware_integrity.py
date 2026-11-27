@@ -2,7 +2,26 @@
 
 import unittest
 
-from firmware_integrity import check_spans, compare, digest
+from firmware_integrity import check_spans, compare, decode_payload, digest
+
+
+class BoundedDecodeTests(unittest.TestCase):
+    """Exercise logical-size bounds before inspecting fixed-layout candidate streams."""
+
+    def test_exact_size_overlapping_copy(self) -> None:
+        """A literal followed by a distance-one copy fills the requested output."""
+        self.assertEqual(decode_payload(b"\x80A\x00\x00", 4), b"AAAA")
+
+    def test_incomplete_copy(self) -> None:
+        """A missing distance byte is a rejected input."""
+        with self.assertRaises(ValueError):
+            decode_payload(b"\x00\x00", 3)
+
+    def test_output_bounds(self) -> None:
+        """Neither a literal nor an overlapping copy may exceed the trusted size."""
+        for packed, size in ((b"\x80A", 0), (b"\x80A\x00\x00", 3)):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                decode_payload(packed, size)
 
 
 class FileScopeTests(unittest.TestCase):

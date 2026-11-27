@@ -1,0 +1,29 @@
+{
+  "stock_control": {
+    "packed_sha256": "17d8fd850806f8bd6bc288920e3e9d5e88ae3df9dde88bb0cc3e1dccee59fbb9",
+    "supplied_elf_sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+    "reextracted_elf_sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+    "reextracted_matches_supplied": true,
+    "packed_bytes_approved": true,
+    "supplied_elf_bytes_approved": true,
+    "file_scope_pass": true
+  },
+  "changed_footer_control": {
+    "packed_sha256": "f474cbf01c40e8b54b55319d7375db64545bcbfaccaf1b93a748261319e5da48",
+    "supplied_elf_sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+    "reextracted_elf_sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+    "reextracted_matches_supplied": true,
+    "packed_bytes_approved": false,
+    "supplied_elf_bytes_approved": true,
+    "file_scope_pass": false
+  },
+  "changed_supplied_elf_control": {
+    "packed_sha256": "17d8fd850806f8bd6bc288920e3e9d5e88ae3df9dde88bb0cc3e1dccee59fbb9",
+    "supplied_elf_sha256": "5d3ee6263c10df69ae54ae2a8cf47c597a53da2b8451fe66467c54a0c333c4bb",
+    "reextracted_elf_sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+    "reextracted_matches_supplied": false,
+    "packed_bytes_approved": true,
+    "supplied_elf_bytes_approved": false,
+    "file_scope_pass": false
+  }
+}

@@ -15,6 +15,7 @@ __pycache__/
 !/evidence/bounded-rebounds.txt
 !/evidence/dip-timing.txt
 !/evidence/ilo277-boot-baseline.json
+!/evidence/ilo277-pair-controls.json
 !/evidence/ilo277-segment-encoding.md
 !/evidence/passive-fan-pwm-1s.csv
 !/evidence/m40-stock-cuda-run.ndjson

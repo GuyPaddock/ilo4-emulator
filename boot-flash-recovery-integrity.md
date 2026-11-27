@@ -37,8 +37,11 @@ set -o pipefail
 python3 -B offline/recovery/firmware_integrity.py verify-reference /path/to/CP046020.scexe /path/to/firmware.bin /path/to/stock/app.elf | diff -u evidence/ilo277-boot-baseline.json -
 python3 -B offline/recovery/firmware_integrity.py inventory /path/to/firmware.bin
 python3 -B offline/recovery/firmware_integrity.py compare /path/to/stock/app.elf /path/to/candidate/app.elf
+python3 -B offline/recovery/firmware_integrity.py audit-pair /path/to/stock/firmware.bin /path/to/stock/app.elf /path/to/candidate/firmware.bin /path/to/candidate/app.elf
 python3 -B -m unittest discover -s offline/recovery -v
 ```
+
+The paired audit checks the identities of both references, decodes the application from the proposed container, and compares those bytes with the proposed ELF. Its JSON records separate results for packed-byte approval, ELF-byte approval, and agreement between representations. A file-scope pass requires all three. It rejects changes in container length or the application record header before decoding and uses the reference's decoded size as a hard bound. The stock pair passed. Flipping a bit in a scratch copy of the footer left the extracted application identical and failed packed approval. Flipping a bit in the supplied scratch ELF left packed approval intact and failed both ELF approval and the re-extraction check. The current packed policy admits only stock bytes. Device signature validation and physical flash behavior remain separate qualification gates. [Recorded controls](evidence/ilo277-pair-controls.json)
 
 ## What still requires evidence
 
