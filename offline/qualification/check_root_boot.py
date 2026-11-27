@@ -414,7 +414,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     cpu.mem_write(0x203b5b50, struct.pack("<I", space))
     cpu.emu_start(0x2009d708, 0x2009d7b8, count=30000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d7b8
-    if startup_stage == "fan-epoch":
+    if startup_stage in ("fan-epoch", "fan-create"):
         for page in (0x2011e000, 0x20114000):
             cpu.mem_map(page, 4096, 3)
         assert cpu.mem_read(0x200ef398, 4) == bytes(4)
@@ -515,7 +515,7 @@ if __name__ == "__main__":
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
     parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
-    parser.add_argument("--startup-stage", choices=("fan-epoch", "fan-sleep", "bind-companions", "activate-initial", "schedule-root", *ROOT_STAGES),
+    parser.add_argument("--startup-stage", choices=("fan-create", "fan-epoch", "fan-sleep", "bind-companions", "activate-initial", "schedule-root", *ROOT_STAGES),
                         help="last startup integration stage to execute")
     args = parser.parse_args()
     if args.startup_stage and not args.publish_request:

@@ -17,7 +17,8 @@ def word(machine: Uc, address: int) -> int:
     return int.from_bytes(machine.mem_read(address, 4), "little")
 
 
-def sleep_service(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], operation: int) -> tuple[int, int]:
+def return_task_service(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], operation: int,
+                        until: int = 0) -> tuple[int, int]:
     """Run a synchronous stock service and transfer the return frame to user execution."""
     saved = cpu.context_save()
     _, pc, sp, lr, status = enter_task_supervisor(cpu, guest)
@@ -25,13 +26,21 @@ def sleep_service(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], opera
     cpu.mem_map(code, 4096, 5)
     cpu.mem_write(code, bytes(guest.mem_read(code, 4096)))
     alias = 0
-    if operation == 70:
+    if operation in (45, 46, 70, 94, 95, 179) and guest.reg_read(UC_ARM_REG_R3):
         local = guest.reg_read(UC_ARM_REG_R3) & ~4095
         physical, pointer = buffers[local]
         alias = 0xa000000 + local
         assert page_descriptor(cpu, alias) & ~4095 == physical
         assert cpu.mem_read(physical, 4096) == guest.mem_read(local, 4096)
         cpu.mem_map_ptr(alias, 4096, 3, pointer)
+    elif operation == 92:
+        local = guest.reg_read(UC_ARM_REG_R3) & ~4095
+        alias = 0xa000000 + local
+        physical = page_descriptor(cpu, alias) & ~4095
+        page = bytes(guest.mem_read(local, 4096))
+        assert bytes(cpu.mem_read(physical, 4096)) == page
+        cpu.mem_map(alias, 4096, 1)
+        cpu.mem_write(alias, page)
     try:
         cpu.emu_start(0x20001008, pc, count=20000)
         assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_CPSR) == status
@@ -47,7 +56,7 @@ def sleep_service(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], opera
             cpu.mem_unmap(alias, 4096)
         cpu.mem_unmap(code, 4096)
         cpu.context_restore(saved)
-    guest.emu_start(pc, 0, count=20000)
+    guest.emu_start(pc, until, count=20000)
     return result, value
 
 
@@ -74,7 +83,7 @@ def check_fan_sleep(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], epo
     for operation in (72, 67, 70):
         obj = guest.reg_read(UC_ARM_REG_R0)
         assert guest.reg_read(UC_ARM_REG_R1) == operation and obj == (timer if operation == 70 else clock)
-        result, value = sleep_service(cpu, guest, buffers, operation)
+        result, value = return_task_service(cpu, guest, buffers, operation)
         assert result == (118 if operation == 70 and not epoch else 0)
         event = dict(event="sleep supervisor return", object=obj, operation=operation, status=result)
         if operation == 72:
