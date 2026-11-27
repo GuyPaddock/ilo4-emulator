@@ -433,6 +433,25 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             child_association.confirm_companion_value(value)
             boundary["companion_value"] = value
             machine.reg_write(UC_ARM_REG_R0, 0)
+        elif (child_association and number == 2 and "companion_value" in boundary
+              and (boundary["r0"], boundary["r1"]) == (boundary["accepted_frame"]["task"], 141)
+              and "child_operation_141" not in boundary):
+            first, second = machine.reg_read(UC_ARM_REG_R3), machine.reg_read(UC_ARM_REG_R5)
+            child_association.store_child_pair(first, second)
+            boundary["child_operation_141"] = [first, second]
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif (child_association and "child_operation_141" in boundary and number == 2
+              and (boundary["r0"], boundary["r1"]) == (boundary["accepted_frame"]["task"], 137)
+              and "child_mask_request" not in boundary):
+            boundary["child_mask_request"] = [machine.reg_read(UC_ARM_REG_R3), machine.reg_read(UC_ARM_REG_R5)]
+            child_association.clear_child_flag(*boundary["child_mask_request"])
+            assumptions.append("operation 137 uses a pre-dispatch child with zero initial flags and queue link")
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif (child_association and "child_mask_request" in boundary and number == 2
+              and (boundary["r0"], boundary["r1"]) == (1, 58)):
+            boundary["object_1_request"] = [machine.reg_read(reg) for reg in
+                                            (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)]
+            machine.emu_stop()
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.

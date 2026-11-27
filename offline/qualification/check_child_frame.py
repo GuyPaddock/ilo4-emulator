@@ -141,7 +141,7 @@ def main() -> None:
                 result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
                                    True, linked)
             boundary = result["application"]
-            assert (boundary["r0"], boundary["r1"]) == ((276, 141) if linked else (4, 162))
+            assert (boundary["r0"], boundary["r1"]) == ((1, 58) if linked else (4, 162))
             results[name] = result
         print(json.dumps(results, indent=2))
         return

@@ -177,9 +177,9 @@
         "launch_sp": 1404928
       },
       "interrupt": 2,
-      "r0": 276,
-      "r1": 141,
-      "lr": 24646416,
+      "r0": 1,
+      "r1": 58,
+      "lr": 24649968,
       "creation_sizes": [
         18,
         0
@@ -281,6 +281,19 @@
       },
       "child_operation_57": 24788740,
       "companion_value": 1,
+      "child_operation_141": [
+        24653628,
+        24653640
+      ],
+      "child_mask_request": [
+        256,
+        0
+      ],
+      "object_1_request": [
+        0,
+        0,
+        1404600
+      ],
       "allocated_semaphores": {
         "272": null,
         "273": null,
@@ -316,11 +329,12 @@
         "initial scheduling fields use fixture values 255 and 1",
         "first transfer uses two unqueued task records and zero child scheduling fields",
         "caller-to-task copy completes in full",
-        "operation 179 uses a free request record and direct caller buffer"
+        "operation 179 uses a free request record and direct caller buffer",
+        "operation 137 uses a pre-dispatch child with zero initial flags and queue link"
       ]
     },
     "stop": "kernel interface",
-    "pc": 24644136,
-    "instruction_events": 58228
+    "pc": 24644208,
+    "instruction_events": 58461
   }
 }

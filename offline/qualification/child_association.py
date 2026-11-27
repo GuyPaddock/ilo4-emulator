@@ -25,6 +25,10 @@ class ChildAssociation:
         assert (self.setter, adapter, kind) == (0x200AB450, 5, 6)
         self.companion_setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 133)
         assert (self.companion_setter, adapter, kind) == (0x200A6550, 5, 5)
+        self.pair_setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 141)
+        assert (self.pair_setter, adapter, kind) == (0x200AD27C, 2, 6)
+        self.mask_setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 137)
+        assert (self.mask_setter, adapter, kind) == (0x200ACDCC, 2, 6)
         cpu.mem_map(self.space, 5 * 4096, 3)
 
     def create(self, task: int, handle: int) -> None:
@@ -113,3 +117,32 @@ class ChildAssociation:
         cpu.emu_start(self.companion_setter, 0x11000, count=128)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
         assert cpu.mem_read(self.companion, 64) == before
+
+    def store_child_pair(self, first: int, second: int) -> None:
+        """Execute operation 141 and check both writes against the persistent child record."""
+        cpu = self.cpu
+        expected = bytearray(cpu.mem_read(self.child, 0x264))
+        struct.pack_into("<II", expected, 0x60, first, second)
+        self.apply_child_request(self.pair_setter, first, second, expected)
+
+    def apply_child_request(self, target: int, first: int, second: int, expected: bytearray) -> None:
+        """Check the complete child record and return status after a two-input task service."""
+        cpu = self.cpu
+        cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        cpu.reg_write(UC_ARM_REG_R1, first)
+        cpu.reg_write(UC_ARM_REG_R2, second)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(target, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(self.child, len(expected)) == expected
+
+    def clear_child_flag(self, mask: int, bits: int) -> None:
+        """Replay libc's flag clear for the unqueued, pre-dispatch child fixture."""
+        assert (mask, bits) == (256, 0)
+        cpu = self.cpu
+        expected = bytearray(cpu.mem_read(self.child, 0x264))
+        flags = struct.unpack_from("<I", expected, 0x178)[0]
+        assert flags & 4 == 0 and struct.unpack_from("<I", expected, 0x1fc)[0] == 0
+        assert struct.unpack_from("<I", expected, 0x158)[0] == 4
+        struct.pack_into("<I", expected, 0x178, flags & ~mask)
+        self.apply_child_request(self.mask_setter, mask, bits, expected)
