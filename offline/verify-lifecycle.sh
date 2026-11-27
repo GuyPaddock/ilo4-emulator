@@ -21,6 +21,14 @@ if [[ -n $firmware ]]; then
     cmp evidence/lifecycle/root-prepared.ndjson "$scratch/root-prepared.ndjson"
     "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --prepare-regions --elf-source --trace "$scratch/root-elf-source.ndjson"
     cmp evidence/lifecycle/root-elf-source.ndjson "$scratch/root-elf-source.ndjson"
+    for variant in static 64 128; do
+        args=(--prepare-regions --iterate)
+        if [[ $variant != static ]]; then
+            args+=(--elf-source --board-mib "$variant")
+        fi
+        "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" "${args[@]}" --trace "$scratch/partition-$variant.ndjson"
+        cmp "evidence/lifecycle/partition-$variant.ndjson" "$scratch/partition-$variant.ndjson"
+    done
     "$python_bin" -B offline/qualification/check_pjfs_loader.py "$elf" "$firmware"
     "$python_bin" -B offline/qualification/check_pjfs_pair.py "$elf" "$firmware" "$scratch/provider" > "$scratch/provider.json"
     diff -u evidence/lifecycle/pjfs-provider.json "$scratch/provider.json"

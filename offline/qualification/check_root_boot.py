@@ -11,12 +11,13 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
                                UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R10, UC_ARM_REG_SP,
                                UC_CPU_ARM_926)
 
+from partition_iterator import check_partition_iteration
 from pjfs_board_memory import initialize_cache_geometry
 from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel, make_service_machine
 
 
-def prepare_region_arrays(cpu: Uc, metadata: int, partitions: int) -> None:
+def prepare_region_arrays(cpu: Uc, metadata: int, partitions: int, file_loader: bool = False) -> None:
     """Check native sizing, allocation, zero fill and nonoverlap across all partitions."""
     heap = 0x1000000
     heap_size = 0x400000
@@ -25,13 +26,20 @@ def prepare_region_arrays(cpu: Uc, metadata: int, partitions: int) -> None:
     cpu.mem_map(0x203b2000, 4096, 3)
     cpu.mem_map(0x20121000, 4096, 3)
     # Model the loader's global metadata binding, heap limits and libc thread record.
-    cpu.mem_write(0x200be7e0, bytes(cpu.mem_read(metadata, 56)))
+    if not file_loader:
+        cpu.mem_write(0x200be7e0, bytes(cpu.mem_read(metadata, 56)))
     cpu.mem_write(0x200c2e10, struct.pack("<II", heap, heap + heap_size))
     cpu.reg_write(UC_ARM_REG_R4, 0x10a00)
     cpu.mem_write(0x10100, bytes(4))
     cpu.reg_write(UC_ARM_REG_R0, 0x10100)
     cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-    cpu.emu_start(0x2009c198, 0x11000, count=3000000)
+    if file_loader:
+        cpu.reg_write(UC_ARM_REG_R0, metadata)
+        cpu.reg_write(UC_ARM_REG_R1, partitions)
+        entry = 0x2000adec
+    else:
+        entry = 0x2009c198
+    cpu.emu_start(entry, 0x11000, count=3000000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
     high = int.from_bytes(cpu.mem_read(0x203b35d4, 4), "little")
     assert heap < high <= heap + heap_size
@@ -43,7 +51,7 @@ def prepare_region_arrays(cpu: Uc, metadata: int, partitions: int) -> None:
             kind, _, _, size, _, pointer = struct.unpack("<6I", cpu.mem_read(descriptor, 24))
             if kind & 1:
                 length = 4 * (size >> 12)
-                assert heap <= pointer < pointer + length <= high and pointer % 8 == 0
+                assert heap <= pointer < pointer + length <= high and pointer % (4 if file_loader else 8) == 0
                 assert cpu.mem_read(pointer, length) == bytes(length)
                 arrays.append((pointer, pointer + length))
     arrays.sort()
@@ -73,7 +81,7 @@ def prepare_elf_source(cpu: Uc, image: bytes) -> int:
 
 
 def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | None = None,
-                    prepare: bool = False, elf_source: bool = False) -> None:
+                    prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -83,28 +91,29 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         milestones.append(dict(phase=phase, pc=pc, sp=machine.reg_read(UC_ARM_REG_SP),
                                r0=machine.reg_read(UC_ARM_REG_R0), r1=machine.reg_read(UC_ARM_REG_R1)))
 
-    if trace is not None:
+    if trace is not None and not iterate:
         for pc, phase in ((0x20013888, "board enumeration"), (0x2009e028, "root construction"),
                           (0x2009e2bc, "root table growth result"), (0x2009e480, "root task construction"),
                           (0x2009d6e0, "Initial entry"), (0x2009d380, "board-region donation"),
                           (0x2009584c, "page source"), (0x2008b79c, "partition construction"),
                           (0x2009a3d4, "namespace construction"), (0x2008b3e4, "partition region")):
             cpu.hook_add(UC_HOOK_CODE, observe_phase, user_data=phase, begin=pc, end=pc)
-    if prepare and trace is not None:
+    if prepare and trace is not None and not iterate:
         for pc, phase in ((0x2009c198, "prepare descriptor arrays"), (0x200b6fb0, "store page handle")):
             cpu.hook_add(UC_HOOK_CODE, observe_phase, user_data=phase, begin=pc, end=pc)
-    if elf_source and trace is not None:
+    if elf_source and trace is not None and not iterate:
         for pc, phase in ((0x2000b344, "read ELF header"), (0x2008b0b8, "resolve ELF section"),
                           (0x2008b980, "region return"), (0x2008ba08, "deliver reserve page"),
                           (0x2008ba78, "clear construction flag")):
             cpu.hook_add(UC_HOOK_CODE, observe_phase, user_data=phase, begin=pc, end=pc)
     initialize_cache_geometry(cpu)
     cpu.mem_protect(0x200be000, 0x5000, 3)
+    dram_end = 0x20000000 + board_mib * 1024**2
     for address, length in ((0x203b6000, 4096), (0x200d4000, 4096), (0x200ee000, 4096), (0x20127000, 8192), (0x203b3000, 8192),
-                            (0x206b6000, 0x6000), (0x221bd000, 0x24000000 - 0x221bd000)):
+                            (0x206b6000, 0x6000), (0x221bd000, dram_end - 0x221bd000)):
         cpu.mem_map(address, length, 3)
     cpu.mem_map(0xc0000000, 4096, 1)
-    cpu.mem_write(0xc0000024, struct.pack("<I", 3))
+    cpu.mem_write(0xc0000024, struct.pack("<I", {64: 3, 128: 6}[board_mib]))
     cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
     cpu.reg_write(UC_ARM_REG_R5, struct.unpack_from("<I", kernel, 0x9df60)[0])
     growth: list[int] = []
@@ -186,10 +195,10 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     cpu.mem_write(0x203b5b50, struct.pack("<I", space))
     cpu.emu_start(0x2009d708, 0x2009d7b8, count=30000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d7b8
-    cpu.emu_start(0x2009d81c, 0x2009d888, count=30000000)
+    cpu.emu_start(0x2009d81c, 0x2009d888, count=130000000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d888
     head, count = struct.unpack("<II", cpu.mem_read(space + 0x14, 8))
-    assert (head, count) == (0x23ff4000, 7550)
+    assert (head, count) == (dram_end - 0xc000, (dram_end - 0x24000000) // 4096 + 7550)
     assert cpu.mem_read(0x203b564c, 4) == struct.pack("<I", 12)
     if image is None:
         if trace is not None:
@@ -199,12 +208,22 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     # The archived descriptors begin with empty page-handle array fields.
     assert hashlib.sha256(image).hexdigest() == IMAGE_HASH
     metadata = 0x3d85000
-    cpu.mem_map(metadata, 0x86000, 3)
-    cpu.mem_write(metadata, image[0x16596fc:0x16596fc + 0x86000])
+    phoff = struct.unpack_from("<I", image, 28)[0]
+    entsize, phnum = struct.unpack_from("<HH", image, 42)
+    headers = (struct.unpack_from("<8I", image, phoff + i * entsize) for i in range(phnum))
+    segment, = (header for header in headers if header[0] == 1 and header[2] == metadata)
+    _, offset, _, _, file_size, memory_size, flags, _ = segment
+    assert flags == 6 and file_size <= memory_size and offset + file_size <= len(image)
+    cpu.mem_map(metadata, (memory_size + 4095) & ~4095, 3)
+    cpu.mem_write(metadata, image[offset:offset + file_size])
     partitions = int.from_bytes(cpu.mem_read(metadata + 4, 4), "little")
     if prepare:
-        prepare_region_arrays(cpu, metadata, partitions)
+        assert cpu.mem_read(0x200be7e0, 4) == bytes(4)
+        prepare_region_arrays(cpu, metadata, partitions, file_loader=iterate and elf_source)
     source = prepare_elf_source(cpu, image) if elf_source else 0
+    if iterate:
+        check_partition_iteration(cpu, metadata, partitions, space, source, board_mib, trace)
+        return
     partition = partitions + 12 * 64
     cpu.reg_write(UC_ARM_REG_R0, metadata)
     cpu.reg_write(UC_ARM_REG_R1, 12)
@@ -263,12 +282,21 @@ if __name__ == "__main__":
     parser.add_argument("--trace", type=Path)
     parser.add_argument("--prepare-regions", action="store_true", help="execute the native descriptor sizing pass")
     parser.add_argument("--elf-source", action="store_true", help="supply the stock ELF reader context to the constructor")
+    parser.add_argument("--iterate", action="store_true", help="let the native iterator select partitions")
+    parser.add_argument("--board-mib", type=int, choices=(64, 128), default=64)
     args = parser.parse_args()
+    if args.iterate and not args.prepare_regions:
+        parser.error("--iterate requires --prepare-regions")
+    if args.board_mib == 128 and not (args.iterate and args.elf_source):
+        parser.error("the 128 MiB comparison requires --iterate and --elf-source")
     if args.elf_source and not args.prepare_regions:
         parser.error("--elf-source requires --prepare-regions")
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
-    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source)
+    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib)
+    if args.iterate:
+        print(f"Matched native partition iteration on the {args.board_mib} MiB board fixture")
+        raise SystemExit(0)
     print("Matched 124 root regions, both kernel task frames and the 7,550-page board reserve")
     if args.elf_source:
         print("Matched the ELF context and all PJFS region returns through constructor completion")

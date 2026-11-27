@@ -1,0 +1,25 @@
+{"event": "partition return", "partition": 1, "status": 0, "owner": 572257216, "root_pages": 6762, "namespace": 603930624, "pages": 54}
+{"event": "partition return", "partition": 2, "status": 0, "owner": 572257280, "root_pages": 6636, "namespace": 575234048, "pages": 19}
+{"event": "partition return", "partition": 3, "status": 0, "owner": 574967168, "root_pages": 6545, "namespace": 575750144, "pages": 17}
+{"event": "partition return", "partition": 4, "status": 0, "owner": 575669504, "root_pages": 6492, "namespace": 576122880, "pages": 17}
+{"event": "partition return", "partition": 5, "status": 0, "owner": 576024448, "root_pages": 6383, "namespace": 576339968, "pages": 29}
+{"event": "partition return", "partition": 6, "status": 0, "owner": 576268096, "root_pages": 6335, "namespace": 576786432, "pages": 11}
+{"event": "partition return", "partition": 7, "status": 0, "owner": 576664320, "root_pages": 5940, "namespace": 576983040, "pages": 48}
+{"event": "partition return", "partition": 8, "status": 0, "owner": 576916416, "root_pages": 5346, "namespace": 578600960, "pages": 128}
+{"event": "partition return", "partition": 9, "status": 0, "owner": 578394304, "root_pages": 5159, "namespace": 581033984, "pages": 47}
+{"event": "partition return", "partition": 10, "status": 0, "owner": 581038080, "root_pages": 5044, "namespace": 581799936, "pages": 13}
+{"event": "partition return", "partition": 11, "status": 0, "owner": 581597632, "root_pages": 4653, "namespace": 582270976, "pages": 72}
+{"event": "partition return", "partition": 12, "status": 0, "owner": 582213696, "root_pages": 4545, "namespace": 583872512, "pages": 15}
+{"event": "partition return", "partition": 13, "status": 0, "owner": 583543680, "root_pages": 3313, "namespace": 584314880, "pages": 208}
+{"event": "partition return", "partition": 14, "status": 0, "owner": 584224512, "root_pages": 3274, "namespace": 589361152, "pages": 10}
+{"event": "partition return", "partition": 15, "status": 0, "owner": 588506112, "root_pages": 2640, "namespace": 589520896, "pages": 64}
+{"event": "partition return", "partition": 16, "status": 0, "owner": 589469952, "root_pages": 2466, "namespace": 592117760, "pages": 27}
+{"event": "partition return", "partition": 17, "status": 0, "owner": 591851776, "root_pages": 2284, "namespace": 592830464, "pages": 41}
+{"event": "partition return", "partition": 18, "status": 0, "owner": 592674112, "root_pages": 2202, "namespace": 593575936, "pages": 10}
+{"event": "partition return", "partition": 19, "status": 0, "owner": 593405504, "root_pages": 1715, "namespace": 593911808, "pages": 44}
+{"event": "partition return", "partition": 20, "status": 0, "owner": 593842048, "root_pages": 1402, "namespace": 595906560, "pages": 66}
+{"event": "partition return", "partition": 21, "status": 0, "owner": 595708352, "root_pages": 967, "namespace": 597188608, "pages": 42}
+{"event": "partition return", "partition": 22, "status": 0, "owner": 596915712, "root_pages": 819, "namespace": 598970368, "pages": 17}
+{"event": "partition return", "partition": 23, "status": 0, "owner": 598792256, "root_pages": 388, "namespace": 599576576, "pages": 64}
+{"event": "partition return", "partition": 24, "status": 161, "owner": 599477760, "root_pages": 0}
+{"event": "iterator return", "board_mib": 64, "status": 161, "root_pages": 0}
