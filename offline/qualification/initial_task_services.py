@@ -95,18 +95,45 @@ def check_child_name(cpu: Uc, guest: Uc, return_pc: int, child: int) -> dict[str
     return dict(event="native child name copy", source=source, physical=physical, name=name.decode())
 
 
+def publish_current_request(cpu: Uc, task: int) -> int:
+    """Execute the dispatcher's request publication for the selected task."""
+    saved = cpu.context_save()
+    try:
+        cpu.reg_write(UC_ARM_REG_R6, 0x203b5b30)
+        cpu.reg_write(UC_ARM_REG_R7, task)
+        cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+        cpu.emu_start(0x2009f05c, 0x2009f070, count=5)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009f070, (hex(cpu.reg_read(UC_ARM_REG_PC)), hex(cpu.reg_read(UC_ARM_REG_CPSR)), hex(task))
+        request = int.from_bytes(cpu.mem_read(task + 0x118, 4), "little") & ~63
+        assert request and cpu.mem_read(0x203b5b40, 4) == struct.pack("<I", request)
+        return request
+    finally:
+        cpu.context_restore(saved)
+
+
 def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
-                           namespace: int, buffer_pages: dict[int, tuple[int, int]]) -> list[dict[str, int | str]]:
+                           namespace: int, buffer_pages: dict[int, tuple[int, int]], bound: bool = False,
+                           schedule_root: bool = False) -> list[dict[str, int | str]]:
     """Select one initial task and execute stock supervisor entry through each user return."""
     cpu.mem_write(0x203b5b4c, struct.pack("<I", task))
     cpu.mem_write(0x203b5b50, struct.pack("<I", namespace))
     events: list[dict[str, int | str]] = []
+    if schedule_root:
+        previous = int.from_bytes(cpu.mem_read(0x203b5b40, 4), "little")
+        selected_request = publish_current_request(cpu, task)
+        assert selected_request != previous and previous != 0
+        events.append(dict(event="explicit application selection", partition=partition, task=task,
+                           previous_request=previous, selected_request=selected_request))
     table = int.from_bytes(cpu.mem_read(namespace + 0x3c, 4), "little")
     allocations = (2, 5, 7, 8) if partition == 8 else (2, 5, 7, 8, 9)
+    if bound:
+        allocations = (5, 7, 8, 9) if partition == 8 else (5, 7, 8, 9, 40)
+    child_handle = 43 if bound else 9
     expected = [(4, 30), (2, 7), (3, 72), (6, 72)] + [(1, 93)] * len(allocations)
     expected.append((4, 94 if partition == 8 else 116))
     if partition == 8:
-        expected.extend([(4, 94), (4, 45), (4, 104), (4, 34), (1, 24), (9, 35), (9, 95), (9, 92), (9, 33), (9, 46), (9, 105)])
+        expected.extend([(4, 94), (4, 45), (4, 104), (4, 34), (1, 24)])
+        expected.extend((child_handle, op) for op in (35, 95, 92, 33, 46, 105))
     child = 0
     pc_page = guest.reg_read(UC_ARM_REG_PC) & ~4095
     cpu.mem_map(pc_page, 4096, 5)
@@ -131,9 +158,12 @@ def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
             assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_CPSR) == status
             assert cpu.reg_read(UC_ARM_REG_SP) == sp and cpu.reg_read(UC_ARM_REG_LR) == lr
             result = cpu.reg_read(UC_ARM_REG_R0)
-            assert result == {7: 5, 116: 2}.get(op, 0)
+            assert result == {7: 12 if bound else 5, 116: 0 if bound else 2}.get(op, 0)
             row = dict(event="native supervisor return", partition=partition, object=obj, operation=op, status=result)
             value = cpu.reg_read(UC_ARM_REG_R3)
+            if op == 116 and bound:
+                assert value == 2
+                row.update(companion=value)
             if op in (30, 72):
                 assert value == (0x180f if op == 30 else 5)
                 row.update(value=value)
@@ -166,7 +196,7 @@ def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
                 obj_addr = table + (value - 1) * 64
                 companion_addr = table + (companion - 1) * 64
                 child = int.from_bytes(cpu.mem_read(obj_addr + 16, 4), "little")
-                assert (value, companion) == (9, 43)
+                assert (value, companion) == (child_handle, 44 if bound else 43)
                 assert cpu.mem_read(obj_addr, 4) == struct.pack("<I", value << 6 | 6)
                 assert cpu.mem_read(companion_addr, 4) == struct.pack("<I", companion << 6 | 5)
                 assert cpu.mem_read(child + 0x88, 4) == struct.pack("<I", obj_addr)
@@ -174,7 +204,7 @@ def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
                 assert cpu.mem_read(child + 0x124, 4) == struct.pack("<I", companion_addr)
                 row.update(child=value, companion=companion)
             if op == 93:
-                assert value == allocations[index - 4]
+                assert value == allocations[index - 4], (partition, value, allocations)
                 assert int.from_bytes(cpu.mem_read(table + (value - 1) * 64, 4), "little") == value << 6 | 9
                 row.update(allocated=value)
             events.append(row)
@@ -186,7 +216,8 @@ def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
             cpu.context_restore(saved)
             guest.emu_start(pc, 0, count=20000)
         obj, op = guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)
-        assert (obj, op) == ((9, 179) if partition == 8 else (4, 162))
+        next_request = (child_handle, 179) if partition == 8 else (4, 57 if bound else 162)
+        assert (obj, op) == next_request
         events.append(dict(event="pending supervisor request", partition=partition, operation=guest.reg_read(UC_ARM_REG_R1),
                            object=guest.reg_read(UC_ARM_REG_R0), pc=guest.reg_read(UC_ARM_REG_PC), argument=guest.reg_read(UC_ARM_REG_R3)))
     finally:
@@ -195,26 +226,19 @@ def check_startup_services(cpu: Uc, guest: Uc, partition: int, task: int,
 
 
 def check_frame_admission(cpu: Uc, guest: Uc, task: int, namespace: int,
-                          buffers: dict[int, tuple[int, int]], publish: bool) -> list[dict[str, int | str]]:
+                          buffers: dict[int, tuple[int, int]], publish: bool, previous_request: int = 0) -> list[dict[str, int | str]]:
     """Compare native context submission before and after the request publication slice."""
     cpu.mem_write(0x203b5b4c, struct.pack("<II", task, namespace))
     request = int.from_bytes(cpu.mem_read(task + 0x118, 4), "little")
     assert request and cpu.mem_read(task + 0x124, 4) == struct.pack("<I", request)
-    assert cpu.mem_read(0x203b5b40, 4) == bytes(4)
+    assert cpu.mem_read(0x203b5b40, 4) == struct.pack("<I", previous_request)
     if publish:
-        saved = cpu.context_save()
-        cpu.reg_write(UC_ARM_REG_R6, 0x203b5b30)
-        cpu.reg_write(UC_ARM_REG_R7, task)
-        cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
-        cpu.emu_start(0x2009f05c, 0x2009f070, count=8)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009f070
-        assert cpu.mem_read(0x203b5b40, 4) == struct.pack("<I", request)
-        cpu.context_restore(saved)
+        assert publish_current_request(cpu, task) == request
     events: list[dict[str, int | str]] = []
     for index in range(2):
         handle, operation = guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)
         packet = guest.reg_read(UC_ARM_REG_R3)
-        assert (handle, operation) == (9, 179)
+        assert handle in (9, 43) and operation == 179
         size = 16 if index == 0 else 128
         before = bytes(guest.mem_read(packet, size))
         assert struct.unpack_from("<4I", before) == ((384, 40, 0, 0) if index == 0 else (257, 40, 16, 0))
@@ -285,6 +309,6 @@ def check_frame_admission(cpu: Uc, guest: Uc, task: int, namespace: int,
         events.append(dict(event="native descriptor return", packet=packet, size=size, contents=after.hex()))
     if publish:
         obj, op = guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)
-        assert (obj, op) == (9, 52)
+        assert (obj, op) == (handle, 52)
         events.append(dict(event="next parent request", object=obj, operation=op, argument=guest.reg_read(UC_ARM_REG_R3)))
     return events

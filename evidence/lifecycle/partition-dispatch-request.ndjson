@@ -147,3 +147,14 @@
 {"event": "saved child context", "child": 9, "entry": 732900, "sp": 1405568}
 {"event": "native descriptor return", "packet": 1404084, "size": 128, "contents": "01010000280000001000000001000000010100000f000000e42e0b0001000000010100000d0000008072150001000000010100000b0000000000000001000000010100000e000000e43e7a01010000000101000005000000882c7a010100000003010000cc6d1500000000000100000087010000001000000000000001000000"}
 {"event": "next parent request", "object": 9, "operation": 52, "argument": 4}
+{"event": "parent activation service", "object": 9, "operation": 52, "status": 0}
+{"event": "parent activation service", "object": 9, "operation": 116, "status": 0, "companion": 43}
+{"event": "parent activation service", "object": 9, "operation": 57, "status": 0}
+{"event": "parent activation service", "object": 43, "operation": 133, "status": 0}
+{"event": "parent activation service", "object": 9, "operation": 141, "status": 0}
+{"event": "parent activation service", "object": 9, "operation": 137, "status": 0}
+{"event": "parent activation service", "object": 1, "operation": 58, "status": 0, "first": 44, "second": 45}
+{"event": "parent activation service", "object": 9, "operation": 54, "status": 0, "ready_child": 581009408, "selected_task": 572264448, "selected_name": "Initial", "child_priority": 190, "selected_priority": 255}
+{"event": "parent activation service", "object": 1, "operation": 93, "status": 0, "semaphore": 46}
+{"event": "parent activation service", "object": 4, "operation": 116, "status": 2}
+{"event": "next activation request", "object": 4, "operation": 162, "argument": 1404480}

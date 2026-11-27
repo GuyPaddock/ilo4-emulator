@@ -82,7 +82,8 @@ def prepare_elf_source(cpu: Uc, image: bytes, base: int) -> int:
 
 def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | None = None,
                     prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64, translation_tables: bool = False,
-                    copy_stacks: bool = False, boot_clocks: bool = False, publish_request: bool = False) -> None:
+                    copy_stacks: bool = False, boot_clocks: bool = False, publish_request: bool = False,
+                    startup_stage: str | None = None) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -205,12 +206,23 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     free_head = struct.pack("<I", record(130 + clocks))
     assert cpu.mem_read(space + 0x34, 4) == free_head
 
-    # Select the constructed Initial context explicitly. Scheduling is outside this test.
+    # The baseline selects Initial directly. The scheduler variant enters through the boot dispatcher.
     initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
-    cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
-    cpu.mem_write(0x203b5b34, bytes(4))  # Model completion of the dispatch into Initial.
-    cpu.reg_write(UC_ARM_REG_SP, sp)
+    if startup_stage == "schedule-root":
+        # Reserve a scheduler stack distinct from the fixture's later supervisor stacks.
+        cpu.mem_map(0x1800000, 0x4000, 3)
+        cpu.reg_write(UC_ARM_REG_SP, 0x1804000)
+        cpu.mem_map(0x20129000, 4096, 3)
+        cpu.mem_protect(0x200c2000, 4096, 3)
+        cpu.emu_start(0x2009edac, pc, count=100000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_SP) == sp
+        assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
+        assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", 0x1803fa4, 0x2009f428)
+    else:
+        cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
+        cpu.mem_write(0x203b5b34, bytes(4))  # Model completion of the dispatch into Initial.
+        cpu.reg_write(UC_ARM_REG_SP, sp)
     cpu.emu_start(pc, 0x2009d708, count=256)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d708
     assert cpu.mem_read(0x200ee094, 4) == struct.pack("<I", record(1))
@@ -253,7 +265,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         prepare_region_arrays(cpu, metadata, partitions, file_loader=iterate and elf_source)
     source = prepare_elf_source(cpu, image, 0x50000000 if copy_stacks else 0x5000000) if elf_source else 0
     if iterate:
-        check_partition_iteration(cpu, image, metadata, partitions, space, source, board_mib, trace, translation_tables, dram_base, dram, publish_request)
+        check_partition_iteration(cpu, image, metadata, partitions, space, source, board_mib, trace, translation_tables, dram_base, dram, publish_request, startup_stage)
         return
     partition = partitions + 12 * 64
     cpu.reg_write(UC_ARM_REG_R0, metadata)
@@ -319,7 +331,11 @@ if __name__ == "__main__":
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
     parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
+    parser.add_argument("--startup-stage", choices=("bind-companions", "activate-initial", "schedule-root"),
+                        help="last startup integration stage to execute")
     args = parser.parse_args()
+    if args.startup_stage and not args.publish_request:
+        parser.error("--startup-stage requires --publish-request")
     if args.publish_request and not args.boot_clocks:
         parser.error("--publish-request requires --boot-clocks")
     if args.boot_clocks and not args.copy_stacks:
@@ -336,7 +352,7 @@ if __name__ == "__main__":
         parser.error("--elf-source requires --prepare-regions")
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
-    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request)
+    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage)
     if args.iterate:
         print(f"Matched native partition iteration on the {args.board_mib} MiB board fixture")
         raise SystemExit(0)

@@ -14,7 +14,8 @@ from initial_task_loader import construct_initial_tasks
 
 def check_partition_iteration(cpu: Uc, image: bytes, metadata: int, partitions: int, root: int, source: int,
                               board_mib: int, trace: Path | None, translation_tables: bool,
-                              dram_base: int, dram: ctypes.Array[ctypes.c_char] | None, publish_request: bool = False) -> None:
+                              dram_base: int, dram: ctypes.Array[ctypes.c_char] | None, publish_request: bool = False,
+                              startup_stage: str | None = None) -> None:
     """Collect constructor outcomes on the root namespace built by this run."""
     events: list[dict[str, int | str]] = []
     returned: list[tuple[int, int]] = []
@@ -79,7 +80,7 @@ def check_partition_iteration(cpu: Uc, image: bytes, metadata: int, partitions: 
         cpu.reg_write(UC_ARM_REG_R2, 1)
         cpu.reg_write(UC_ARM_REG_LR, 0x11000)
         if dram is not None:
-            events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base, dram, publish_request))
+            events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base, dram, publish_request, startup_stage))
         elif translation_tables:
             def observe_copy(machine: Uc, pc: int, size: int, data: object) -> None:
                 """Stop immediately before the guest copy requires a translated destination."""

@@ -8,6 +8,7 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_AR
 
 
 from health_lifecycle import map_partition
+from initial_task_activation import check_activation
 from initial_task_services import check_frame_admission, check_startup_services
 
 
@@ -53,8 +54,12 @@ def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp:
 
 
 def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: int, dram_base: int,
-                            dram: ctypes.Array[ctypes.c_char], publish_request: bool = False) -> list[dict[str, int | str]]:
+                            dram: ctypes.Array[ctypes.c_char], publish_request: bool = False,
+                            startup_stage: str | None = None) -> list[dict[str, int | str]]:
     """Verify native stack initialization and the saved frames in their owning spaces."""
+    bind_companions = startup_stage is not None
+    activate_initial = startup_stage in ("activate-initial", "schedule-root")
+    schedule_root = startup_stage == "schedule-root"
     events: list[dict[str, int | str]] = []
     task_count, tasks = struct.unpack("<II", cpu.mem_read(metadata + 8, 8))
     active = -1
@@ -149,11 +154,16 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
     descriptor = health_buffer.pop()
     physical = descriptor & ~4095
     assert descriptor & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
-    for partition, pc, sp, local_pages in launches:
-        buffer_page = (sp, physical) if partition == 8 else None
-        guests[partition], event = check_task_entry(image, partition, partitions, pc, sp, local_pages,
-                                                    buffer_page, dram, dram_base)
-        events.append(event)
+    def enter_applications() -> None:
+        """Enter HEALTH and PJFS with the saved launch frames and coherent stack backing."""
+        for partition, pc, sp, local_pages in launches:
+            buffer_page = (sp, physical) if partition == 8 else None
+            guests[partition], event = check_task_entry(image, partition, partitions, pc, sp, local_pages,
+                                                        buffer_page, dram, dram_base)
+            events.append(event)
+
+    if not bind_companions:
+        enter_applications()
     # On the kernel machine, continue at the caller's next object-binding pass.
     names: list[bytes] = []
 
@@ -177,6 +187,53 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
     if clocks:
         assert cpu.reg_read(UC_ARM_REG_R0) == 0 and names == []
         events.append(dict(event="object binding return", status=0, clock_count=clocks))
+        if bind_companions:
+            original_companions: list[int] = []
+            for index in range(task_count):
+                record = tasks + 64 * index
+                task = word(word(record + 40) + 16)
+                request = word(record + 44)
+                assert request == word(task + 0x118) == word(task + 0x124)
+                assert word(request) & 63 == 5
+                original_companions.append(request)
+            cpu.reg_write(UC_ARM_REG_R0, metadata)
+            cpu.reg_write(UC_ARM_REG_R1, 0xffffffff)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(0x2008c720, 0x11000, count=8000000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+            for index, original in enumerate(original_companions):
+                record = tasks + 64 * index
+                task = word(word(record + 40) + 16)
+                namespace = word(task + 0x78)
+                handle = word(record + 44)
+                companion = word(task + 0x118)
+                assert handle == 2 and companion != original and companion == word(task + 0x124)
+                assert companion == word(namespace + 0x3c) + 64 and word(companion) == handle << 6 | 5
+                events.append(dict(event="bound initial companion", partition=word(record), handle=handle,
+                                   original=original, companion=companion))
+            if activate_initial:
+                task_records = [word(word(tasks + index * 64 + 40) + 16) for index in range(task_count)]
+                assert all(word(task + 0x158) == 4 for task in task_records)
+                cpu.reg_write(UC_ARM_REG_R0, metadata)
+                cpu.reg_write(UC_ARM_REG_R1, 0xffffffff)
+                cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+                cpu.emu_start(0x2008a8cc, 0x11000, count=8000000)
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+                assert all(word(task + 0x158) == 0 for task in task_records)
+                queue = word(0x203b5b48)
+                head = word(queue)
+                member = head
+                ordered: list[int] = []
+                while member:
+                    assert member not in ordered and len(ordered) <= task_count
+                    assert word(member + 0xa8) == (ordered[-1] if ordered else 0)
+                    ordered.append(member)
+                    member = word(member + 0xa4)
+                assert word(queue + 4) == ordered[-1]
+                assert ordered == [head, *task_records] and head not in task_records
+                events.append(dict(event="initial task activation pass", activated=len(task_records), priority_255_members=len(ordered),
+                                   selected_task=word(word(0x203b5b48)), reschedule=word(0x203b5b34)))
+            enter_applications()
         cpu.mem_map(0xa0003000, 4096, 3)
         health_buffers = {}
         for partition, _, sp, local_pages in launches:
@@ -184,7 +241,8 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             inline = word(namespace + 0x3c)
             slots = word(namespace + 0x38)
             assert slots == {8: 291, 12: 288}[partition]
-            assert word(inline + 64) & 63 == word(inline + 4 * 64) & 63 == 0
+            assert word(inline + 64) & 63 == (5 if bind_companions else 0)
+            assert word(inline + 4 * 64) & 63 == 0
             assert word(inline + 3 * 64) == 4 << 6 | 1
             target = word(inline + 3 * 64 + 32)
             assert word(target) & 63 == 6 and word(word(target + 16) + 0x78) == namespace
@@ -200,10 +258,14 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             if partition == 8:
                 health_buffers = buffers
             events.extend(check_startup_services(cpu, guests[partition], partition, word(target + 16),
-                                                 namespace, buffers))
+                                                 namespace, buffers, bind_companions, schedule_root))
         health_object = word(tasks + 7 * 64 + 40)
         health_task = word(health_object + 16)
-        events.extend(check_frame_admission(cpu, guests[8], health_task, word(health_task + 0x78), health_buffers, publish_request))
+        pjfs_task = word(word(tasks + 11 * 64 + 40) + 16)
+        previous_request = word(pjfs_task + 0x118) if schedule_root else 0
+        events.extend(check_frame_admission(cpu, guests[8], health_task, word(health_task + 0x78), health_buffers, publish_request, previous_request))
+        if publish_request:
+            events.extend(check_activation(cpu, guests[8], word(health_task + 0x78), startup_stage))
         return events
     assert cpu.reg_read(UC_ARM_REG_R0) == 182
     assert names == [b"StandardTick"]

@@ -21,19 +21,21 @@ if [[ -n $firmware ]]; then
     cmp evidence/lifecycle/root-prepared.ndjson "$scratch/root-prepared.ndjson"
     "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --prepare-regions --elf-source --trace "$scratch/root-elf-source.ndjson"
     cmp evidence/lifecycle/root-elf-source.ndjson "$scratch/root-elf-source.ndjson"
-    for variant in static 64 128 translation tasks boot-clocks dispatch-request; do
+    for variant in static 64 128 translation tasks boot-clocks dispatch-request bind-companions activate-initial schedule-root; do
         args=(--prepare-regions --iterate)
-        if [[ $variant == dispatch-request ]]; then
-            args+=(--elf-source --board-mib 128 --translation-tables --copy-stacks --boot-clocks --publish-request)
-        elif [[ $variant == boot-clocks ]]; then
-            args+=(--elf-source --board-mib 128 --translation-tables --copy-stacks --boot-clocks)
-        elif [[ $variant == tasks ]]; then
-            args+=(--elf-source --board-mib 128 --translation-tables --copy-stacks)
-        elif [[ $variant == translation ]]; then
-            args+=(--elf-source --board-mib 128 --translation-tables)
-        elif [[ $variant != static ]]; then
-            args+=(--elf-source --board-mib "$variant")
-        fi
+        case $variant in
+            dispatch-request|bind-companions|activate-initial|schedule-root)
+                args+=(--elf-source --board-mib 128 --translation-tables --copy-stacks --boot-clocks --publish-request)
+                if [[ $variant != dispatch-request ]]; then
+                    args+=(--startup-stage "$variant")
+                fi
+                ;;
+            boot-clocks) args+=(--elf-source --board-mib 128 --translation-tables --copy-stacks --boot-clocks) ;;
+            tasks) args+=(--elf-source --board-mib 128 --translation-tables --copy-stacks) ;;
+            translation) args+=(--elf-source --board-mib 128 --translation-tables) ;;
+            static) ;;
+            *) args+=(--elf-source --board-mib "$variant") ;;
+        esac
         "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" "${args[@]}" --trace "$scratch/partition-$variant.ndjson"
         cmp "evidence/lifecycle/partition-$variant.ndjson" "$scratch/partition-$variant.ndjson"
     done
