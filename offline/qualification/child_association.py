@@ -11,7 +11,7 @@ class ChildAssociation:
     """Retain the modeled allocation and stock list state for one libc child."""
 
     def __init__(self, cpu: Uc, kernel: bytes, child: int, linked: bool, parent_priority: int = 255,
-                 initial_handle: int = 7, map_child_stack: bool = True) -> None:
+                 initial_handle: int = 7, map_child_stack: bool = True, object_limit: int = 291) -> None:
         """Use the existing child machine and select the missing-link control when requested."""
         self.cpu = cpu
         self.suspensions: list[dict[str, int]] = []
@@ -49,16 +49,20 @@ class ChildAssociation:
         assert (self.submit_message, adapter, kind) == (0x200A4BD4, 2, -1)
         self.wait_request, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 56)
         assert (self.wait_request, adapter, kind) == (0x200A5948, 23, 3)
+        self.reference_query, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 188)
+        assert (self.reference_query, adapter, kind) == (0x200A61D4, 7, -1)
         self.activate, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 54)
         assert self.activate == 0x200AC68C and kind == 6
         cpu.mem_map(self.space, 6 * 4096, 3)
 
         # Direct local slots precede the five pages of dynamic records.
         self.direct_count = 21
+        assert 291 <= object_limit <= self.direct_count + 5 * 64
+        self.object_limit = object_limit
         self.direct_base = self.space + 0x200
         page_table = self.space + 0x100
         cpu.mem_write(self.space + 8, struct.pack("<I", 1))
-        cpu.mem_write(self.space + 0x38, struct.pack("<5I", 291, self.direct_base, self.direct_count, page_table, 2))
+        cpu.mem_write(self.space + 0x38, struct.pack("<5I", self.object_limit, self.direct_base, self.direct_count, page_table, 2))
         cpu.mem_write(self.space + 0x54, struct.pack("<I", 6))
         cpu.mem_write(page_table, struct.pack("<5I", *(self.page + i * 4096 for i in range(5))))
         cpu.mem_write(0x203B5B50, struct.pack("<I", self.space))
@@ -110,7 +114,7 @@ class ChildAssociation:
         cpu.context_restore(saved)
         self.companion = self.construct_companion(self.child, handle)
         # Keep one free list for allocations made after the first child exists.
-        free = [self.companion + i * 64 for i in range(1, 291 - handle + 1)]
+        free = [self.companion + i * 64 for i in range(1, self.object_limit - handle + 1)]
         cpu = self.cpu
         for i, record in enumerate(free):
             cpu.mem_write(record, struct.pack("<I", (handle + i + 1) << 6))
@@ -728,15 +732,24 @@ class ChildAssociation:
         task, pc, sp, lr, status = self.enter_supervisor(guest)
         assert task == self.child and status & 31 == 16
         entries: list[int] = []
+        queried: list[tuple[int, int]] = []
 
         def observe_handler(machine: Uc, address: int, size: int, data: object) -> None:
             """Verify the supervisor dispatch reaches the requested service once."""
             entries.append(address)
+            if handler == self.reference_query:
+                record = machine.reg_read(UC_ARM_REG_R0)
+                assert record == self.direct_base + 3 * 64
+                flags, value = struct.unpack("<II", machine.mem_read(record + 8, 8))
+                assert flags & 0x04000000 and value in (1, 3)
+                queried.append((record, value))
 
         hook = cpu.hook_add(UC_HOOK_CODE, observe_handler, begin=handler, end=handler)
         try:
             cpu.emu_start(0x20001008, pc, count=4096)
             assert entries == [handler]
+            for record, value in queried:
+                assert cpu.mem_read(record + 12, 4) == bytes(4) and cpu.reg_read(UC_ARM_REG_R3) == value
             assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_CPSR) == status
             assert cpu.reg_read(UC_ARM_REG_SP) == sp and cpu.reg_read(UC_ARM_REG_LR) == lr
         finally:

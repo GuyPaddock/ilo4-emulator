@@ -258,11 +258,18 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 assert read(machine, last["destination"], 4) == last["r3"]
             if (call["handle"], call["operation"], call["argument"]) == (1, 56, 1) and "event" not in message:
                 message["event"] = child_association.complete_child_call(machine, child_association.wait_request)
-            elif (call["handle"], call["operation"], call["argument"]) == (276, 63, 2) and len(allocations) < 2:
+            elif (call["handle"], call["operation"], call["argument"]) == (276, 63, 2) and "allocation_error" not in message:
                 destination = read(machine, machine.reg_read(UC_ARM_REG_SP), 4)
                 reply = child_association.complete_child_call(machine, child_association.child_allocator)
-                assert reply["status"] == 0 and reply["r3"] == namespace.allocate()
-                allocations.append(dict(**reply, destination=destination))
+                if reply["status"]:
+                    message["allocation_error"] = dict(**reply, destination=destination)
+                else:
+                    assert reply["r3"] == namespace.allocate()
+                    allocations.append(dict(**reply, destination=destination))
+            elif call["operation"] == 188 and namespace.references.get(call["handle"]) == 4 and "reference_reply" not in message:
+                message["reference_reply"] = child_association.complete_child_call(machine, child_association.reference_query)
+            elif call["operation"] == 137 and namespace.references.get(call["handle"]) == 4 and "mask_reply" not in message:
+                message["mask_reply"] = child_association.complete_child_call(machine, child_association.mask_setter)
             else:
                 machine.emu_stop()
         elif trace.task == "AspaceErrorHandler":

@@ -955,6 +955,24 @@
           "operation": 63,
           "pc": 24644208,
           "argument": 2
+        },
+        {
+          "handle": 286,
+          "operation": 188,
+          "pc": 24644208,
+          "argument": 1405894
+        },
+        {
+          "handle": 286,
+          "operation": 137,
+          "pc": 24644136,
+          "argument": 0
+        },
+        {
+          "handle": 286,
+          "operation": 111,
+          "pc": 24644108,
+          "argument": 4294967295
         }
       ],
       "allocations": [
@@ -969,8 +987,24 @@
           "r3": 291,
           "r5": 0,
           "destination": 1405928
+        },
+        {
+          "status": 0,
+          "r3": 292,
+          "r5": 0,
+          "destination": 1405936
         }
-      ]
+      ],
+      "reference_reply": {
+        "status": 0,
+        "r3": 1,
+        "r5": 292
+      },
+      "mask_reply": {
+        "status": 0,
+        "r3": 0,
+        "r5": 32
+      }
     },
     {
       "selected_task": 68096,
@@ -1118,6 +1152,24 @@
           "operation": 63,
           "pc": 24644208,
           "argument": 2
+        },
+        {
+          "handle": 286,
+          "operation": 188,
+          "pc": 24644208,
+          "argument": 1405894
+        },
+        {
+          "handle": 286,
+          "operation": 137,
+          "pc": 24644136,
+          "argument": 0
+        },
+        {
+          "handle": 286,
+          "operation": 111,
+          "pc": 24644108,
+          "argument": 4294967295
         }
       ],
       "allocations": [
@@ -1132,15 +1184,196 @@
           "r3": 291,
           "r5": 0,
           "destination": 1405928
+        },
+        {
+          "status": 0,
+          "r3": 292,
+          "r5": 0,
+          "destination": 1405936
         }
       ],
       "event": {
         "status": 0,
         "r3": 0,
         "r5": 81
+      },
+      "reference_reply": {
+        "status": 0,
+        "r3": 3,
+        "r5": 292
+      },
+      "mask_reply": {
+        "status": 0,
+        "r3": 0,
+        "r5": 32
       }
     }
   ],
+  "exhausted_message": {
+    "selected_task": 68096,
+    "bindings": [
+      [
+        286,
+        4
+      ],
+      [
+        287,
+        1
+      ],
+      [
+        288,
+        282
+      ],
+      [
+        289,
+        284
+      ]
+    ],
+    "rows": [
+      [
+        0,
+        1,
+        0,
+        1
+      ],
+      [
+        3,
+        286,
+        0,
+        1
+      ],
+      [
+        3,
+        287,
+        0,
+        1
+      ],
+      [
+        3,
+        288,
+        0,
+        1
+      ],
+      [
+        3,
+        289,
+        0,
+        1
+      ],
+      [
+        67,
+        0,
+        0,
+        1
+      ],
+      [
+        128,
+        0,
+        0,
+        0
+      ]
+    ],
+    "threshold_stores": [
+      [
+        537651340,
+        190
+      ],
+      [
+        537651344,
+        0
+      ]
+    ],
+    "application_stores": [
+      1405452,
+      1405452,
+      1405460,
+      1405468,
+      1405468,
+      1405476,
+      1405484,
+      1405484,
+      1405492,
+      1405500,
+      1405500,
+      1405508,
+      1405516,
+      1405524
+    ],
+    "scheduler_pc": 537523072,
+    "suspensions": [
+      {
+        "task": 68096,
+        "operation": 56,
+        "saved_r0": 0,
+        "pc": 24644208,
+        "sp": 1405328,
+        "lr": 24650084
+      },
+      {
+        "task": 66560,
+        "operation": 152,
+        "saved_r0": 49,
+        "pc": 24644136,
+        "sp": 1404468,
+        "lr": 24646108
+      }
+    ],
+    "returned": {
+      "operation": 56,
+      "pc": 24644208,
+      "sp": 1405328,
+      "status": 0,
+      "r3": 0,
+      "r5": 81,
+      "r6": 1405392
+    },
+    "child_calls": [
+      {
+        "handle": 276,
+        "operation": 63,
+        "pc": 24644208,
+        "argument": 2
+      },
+      {
+        "handle": 276,
+        "operation": 63,
+        "pc": 24644208,
+        "argument": 2
+      },
+      {
+        "handle": 276,
+        "operation": 63,
+        "pc": 24644208,
+        "argument": 2
+      },
+      {
+        "handle": 1,
+        "operation": 0,
+        "pc": 24644208,
+        "argument": 3
+      }
+    ],
+    "allocations": [
+      {
+        "status": 0,
+        "r3": 290,
+        "r5": 0,
+        "destination": 1405932
+      },
+      {
+        "status": 0,
+        "r3": 291,
+        "r5": 0,
+        "destination": 1405928
+      }
+    ],
+    "allocation_error": {
+      "status": 3,
+      "r3": 2,
+      "r5": 0,
+      "destination": 1405936
+    }
+  },
   "matched_parent_instructions": 353,
   "alternate_parent": {
     "kernel": {
