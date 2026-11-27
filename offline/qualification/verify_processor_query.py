@@ -221,6 +221,85 @@ def verify_executable_query(kernel: bytes) -> None:
         assert bytes(cpu.mem_read(0x10000, 12)) == struct.pack("<III", 0, 0, expected)
 
 
+def verify_child_timer(kernel: bytes) -> None:
+    """Compare the whole child record after slot-zero conversion and rejected requests."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 46)
+    assert (target, adapter, kind) == (0x200ABB08, 20, 6)
+    for index, words, status in (
+        (0, (0, 23000), 0), (0, (0, 23001), 28), (0, (0, 0), 28),
+        (0, (0xFFFFFFFF, 0), 33), (1, (0, 997), 0), (5, (0, 23000), 32),
+    ):
+        cpu = make_service_machine(kernel, None)
+        cpu.mem_map(0x20128000, 4096, 3)  # Zero-initialized native conversion cache.
+        cpu.mem_write(0x10810, struct.pack("<I", 0x10900))
+        cpu.mem_write(0x104DC, struct.pack("<II", 0, 23000))
+        cpu.mem_write(0x10000, struct.pack("<II", *words))
+        expected = bytearray(cpu.mem_read(0x10900, 0x264))
+        if status == 0:
+            struct.pack_into("<II", expected, 0xDC + 8 * index, *words)
+            if index == 0:
+                struct.pack_into("<I", expected, 0xB0, 1)
+        cpu.reg_write(UC_ARM_REG_R1, index)
+        cpu.reg_write(UC_ARM_REG_R2, 0x10000)
+        cpu.emu_start(target, 0x11000, count=8000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        assert cpu.reg_read(UC_ARM_REG_R0) == status
+        assert cpu.mem_read(0x10900, len(expected)) == expected
+
+
+def verify_stack_bounds(kernel: bytes) -> None:
+    """Set ordered, equal and reversed bounds, then retrieve them through operation 104."""
+    setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 105)
+    getter, get_adapter, get_kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 104)
+    assert (setter, adapter, kind) == (0x200AC778, 2, 6)
+    assert (getter, get_adapter, get_kind) == (0x200AC7C0, 6, 6)
+    for lower, upper in ((1405060, 1405572), (32, 32), (32, 31)):
+        cpu = make_service_machine(kernel, None)
+        cpu.mem_write(0x10810, struct.pack("<I", 0x10900))
+        cpu.mem_write(0x10AEC, struct.pack("<II", 10, 20))
+        cpu.mem_write(0x10B44, struct.pack("<I", 19))
+        expected = bytearray(cpu.mem_read(0x10900, 0x264))
+        if lower <= upper:
+            struct.pack_into("<II", expected, 0x1EC, lower, upper)
+            struct.pack_into("<I", expected, 0x244, upper)
+        cpu.reg_write(UC_ARM_REG_R1, lower)
+        cpu.reg_write(UC_ARM_REG_R2, upper)
+        cpu.emu_start(setter, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        assert cpu.reg_read(UC_ARM_REG_R0) == int(lower > upper)
+        assert cpu.mem_read(0x10900, len(expected)) == expected
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        cpu.reg_write(UC_ARM_REG_R1, 0x10000)
+        cpu.reg_write(UC_ARM_REG_R2, 0x10004)
+        cpu.emu_start(getter, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(0x10000, 8) == expected[0x1EC:0x1F4]
+
+
+def verify_child_setup_packet(kernel: bytes) -> None:
+    """Execute the first observed libc request on free and already-linked records."""
+    target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
+    assert (target, adapter, kind) == (0x200ADF24, 5, 6)
+    for linked, status in ((0, 0), (0x10900, 78)):
+        cpu = make_service_machine(kernel, None)
+        cpu.mem_write(0x203B5B40, struct.pack("<I", 0x10600))
+        cpu.mem_write(0x10620, struct.pack("<I", 0x10400 >> 9))
+        cpu.mem_write(0x10628, struct.pack("<I", linked))
+        cpu.mem_write(0x10478, struct.pack("<I", 0x10300))
+        cpu.mem_write(0x10810, struct.pack("<I", 0x10900))
+        cpu.mem_write(0x10A58, struct.pack("<I", 4))
+        cpu.mem_write(0x10000, struct.pack("<4I", 384, 40, 0, 0))
+        expected = bytearray(cpu.mem_read(0x10000, 0x1000))
+        if status == 0:
+            struct.pack_into("<I", expected, 12, 1)
+            struct.pack_into("<I", expected, 0x61C, 0x80000000)
+            struct.pack_into("<I", expected, 0x624, 0x10000)
+        cpu.emu_start(target, 0x11000, count=8000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == status
+        assert cpu.mem_read(0x10000, len(expected)) == expected
+
+
 def main() -> None:
     """Check the stock image and report native results on three emulated processors."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -231,6 +310,11 @@ def main() -> None:
     size, stored = struct.unpack_from("<II", image, 0xEF1B1C + 44)
     kernel = decode_payload(image[0xEF1F60:0xEF1B1C + stored], size)
     assert hashlib.sha256(kernel).hexdigest() == "8a4e00f26408179d38e9f3c83572bc3953175c05e1e363af0f62053cccd8e17d"
+    verify_child_setup_packet(kernel)
+    print("Matched free and linked first child setup requests")
+    verify_child_timer(kernel)
+    verify_stack_bounds(kernel)
+    print("Matched six timer requests and three stack-bound round trips")
     verify_name_copy_completion(kernel)
     print("Matched two name-copy completion paths")
     verify_creation_storage(kernel)

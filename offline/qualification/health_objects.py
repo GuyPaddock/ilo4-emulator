@@ -12,6 +12,10 @@ class Task:
     scheduling: tuple[int, int] | None = None
     active_weight: int | None = None
     name_storage: bytearray | None = None
+    timer_zero: tuple[int, int] | None = None
+    timer_ticks: int | None = None
+    stack_bounds: tuple[int, int] | None = None
+    stack_cursor: int | None = None
     context: tuple[int, int] | None = None
 
 
@@ -24,6 +28,7 @@ class HealthObjects:
         self.tasks = {4: Task(None)}
         self.semaphores: dict[int, int | None] = {}
         self.allocators: dict[int, int] = {}
+        self.completed_request: tuple[int, int] | None = None
         self.next_handle = 272  # after the stock partition's 271 object records
 
     def allocate(self) -> int:

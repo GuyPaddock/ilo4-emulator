@@ -31,6 +31,19 @@ def check_child_request(image: bytes) -> None:
             "child": (scheduling[0], 1), "parent": (scheduling[0], scheduling[1] - 1)}
         assert bytes.fromhex(continued["child_backing_request"]["bytes_hex"]) == b"AspaceErrorHandler"
         assert (continued["r0"], continued["r1"]) == (allocation["created"], 92)
+    prepared = startup(image, Trace(StringIO(), set(), 100000), explore=True,
+                       reject_region=True, probe_clocks=True, missing_file=True, parent_scheduling=(255, 1),
+                       transfer_first_child=True, write_child_name=True, apply_child_priority=True,
+                       set_child_timer=True, complete_first_packet=True)["boundary"]
+    request, allocation = prepared["constructor_events"]
+    context = prepared["prepared_context"]
+    lower, upper = prepared["child_bounds"]["stored"]
+    assert prepared["child_timer"]["task"] == context["task"] == allocation["created"]
+    assert context["entry"] == request["requested_entry"]
+    assert upper - lower == request["requested_stack"] and lower <= context["initial_sp"] <= upper
+    assert context["initial_sp"] == upper & ~7
+    assert context["frame"] == prepared["operation_179"]["argument"]
+    assert prepared["operation_179"]["words"] == (257, 40, 0, 0)
     print("Matched child creation and transfer operands for four parent scheduling pairs")
 
 

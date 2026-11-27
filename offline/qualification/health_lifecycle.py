@@ -82,7 +82,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             accept_region: bool = False, missing_file: bool = False,
             parent_scheduling: tuple[int, int] | None = None, transfer_first_child: bool = False,
             write_child_name: bool = False, omit_name_storage: bool = False,
-            apply_child_priority: bool = False) -> dict:
+            apply_child_priority: bool = False, set_child_timer: bool = False, complete_first_packet: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -134,6 +134,17 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
 
         cpu.hook_add(unicorn.UC_HOOK_CODE, observe_creation, begin=0x9334D8 + LIBC_BIAS,
                      end=0x9334D8 + LIBC_BIAS)
+
+    if complete_first_packet:
+        def observe_context(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Record the child entry and SP at libc's shared context submission site."""
+            child = machine.reg_read(UC_ARM_REG_R0)
+            frame = machine.reg_read(UC_ARM_REG_R1)
+            boundary["prepared_context"] = dict(task=child, frame=frame, entry=read(machine, frame + 24, 4),
+                                                initial_sp=read(machine, frame + 40, 4))
+
+        cpu.hook_add(unicorn.UC_HOOK_CODE, observe_context, begin=0x931E14 + LIBC_BIAS,
+                     end=0x931E14 + LIBC_BIAS)
 
     if error_probe:
         def output_pointer(machine: Uc, pc: int, size: int, data: object) -> None:
@@ -194,6 +205,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
         elif missing_file and namespace and (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 45):
             timer = machine.reg_read(UC_ARM_REG_R3)
             assert read(machine, timer, 4) == 0
+            namespace.tasks[namespace.current].timer_zero = (0, 23000)
             store(machine, timer, 0, 4)
             store(machine, timer + 4, 23000, 4)
             machine.reg_write(UC_ARM_REG_R0, 0)
@@ -288,6 +300,45 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 boundary["applied_priority_request"] = [requested, weight, flag]
                 boundary["priority_status"] = status
                 machine.reg_write(UC_ARM_REG_R0, status)
+            else:
+                machine.emu_stop()
+        elif set_child_timer and namespace and number == 2 and boundary["r1"] == 46:
+            task = namespace.tasks.get(boundary["r0"])
+            args = machine.reg_read(UC_ARM_REG_R3)
+            words = struct.unpack("<2I", machine.mem_read(args, 8))
+            index = read(machine, args + 12, 4)
+            if (task and task.parent == namespace.current and task.priority == 190 and index == 0
+                    and words == namespace.tasks[namespace.current].timer_zero == (0, 23000)):
+                task.timer_zero = words
+                task.timer_ticks = 1
+                boundary["child_timer"] = dict(task=boundary["r0"], index=index, words=words, ticks=task.timer_ticks)
+                machine.reg_write(UC_ARM_REG_R0, 0)
+            else:
+                machine.emu_stop()
+        elif set_child_timer and namespace and number == 2 and boundary["r1"] == 105:
+            task = namespace.tasks.get(boundary["r0"])
+            lower = machine.reg_read(UC_ARM_REG_R3)
+            upper = machine.reg_read(UC_ARM_REG_R5)
+            if task and task.parent == namespace.current and task.timer_zero is not None:
+                if lower <= upper:
+                    task.stack_bounds = lower, upper
+                    task.stack_cursor = upper
+                boundary["child_bounds"] = dict(lower=lower, upper=upper, stored=task.stack_bounds)
+                machine.reg_write(UC_ARM_REG_R0, int(lower > upper))
+            else:
+                machine.emu_stop()
+        elif set_child_timer and namespace and number == 2 and boundary["r1"] == 179:
+            block = machine.reg_read(UC_ARM_REG_R3)
+            words = struct.unpack("<4I", machine.mem_read(block, 16))
+            boundary["operation_179"] = dict(argument=block, words=words)
+            if (complete_first_packet and words == (384, 40, 0, 0) and namespace.completed_request is None
+                    and namespace.tasks[boundary["r0"]].stack_bounds is not None):
+                assumptions.append("operation 179 uses a free request record and direct caller buffer")
+                store(machine, block + 12, 1, 4)
+                namespace.completed_request = (block, 0x80000000)
+                boundary["first_packet"] = dict(task=boundary["r0"], address=block, result=(384, 40, 0, 1),
+                                                request_word_1c=namespace.completed_request[1])
+                machine.reg_write(UC_ARM_REG_R0, 0)
             else:
                 machine.emu_stop()
         elif error_probe:
@@ -481,7 +532,7 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
 def main() -> None:
     """Write a deterministic stock run summary and optional event stream."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "startup-transfer", "startup-name", "startup-name-absent", "startup-priority-127", "startup-priority-255", "constructor", "sync-child", "workers"))
+    parser.add_argument("mode", choices=("startup", "startup-tags", "startup-error", "startup-cpu", "startup-region-accepted", "startup-region-error", "startup-clocks", "startup-file-absent", "startup-child", "startup-transfer", "startup-name", "startup-name-absent", "startup-priority-127", "startup-priority-255", "startup-timer", "startup-first-packet", "constructor", "sync-child", "workers"))
     parser.add_argument("--elf", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
@@ -499,7 +550,8 @@ def main() -> None:
         elif args.mode in ("constructor", "sync-child"):
             result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:
-            apply_priority = args.mode in ("startup-priority-127", "startup-priority-255")
+            set_timer = args.mode in ("startup-timer", "startup-first-packet")
+            apply_priority = set_timer or args.mode in ("startup-priority-127", "startup-priority-255")
             write_name = apply_priority or args.mode in ("startup-name", "startup-name-absent")
             child_creation = write_name or args.mode in ("startup-child", "startup-transfer")
             absent_file = child_creation or args.mode == "startup-file-absent"
@@ -509,8 +561,9 @@ def main() -> None:
                              reject_region=clocks or args.mode == "startup-region-error",
                              probe_clocks=clocks, missing_file=absent_file, transfer_first_child=write_name or args.mode == "startup-transfer",
                              write_child_name=write_name, omit_name_storage=args.mode == "startup-name-absent",
-                             apply_child_priority=apply_priority,
-                             parent_scheduling=((255 if args.mode == "startup-priority-255" else 127), 1) if child_creation else None, accept_region=args.mode == "startup-region-accepted")
+                             apply_child_priority=apply_priority, set_child_timer=set_timer,
+                             complete_first_packet=args.mode == "startup-first-packet",
+                             parent_scheduling=((255 if set_timer or args.mode == "startup-priority-255" else 127), 1) if child_creation else None, accept_region=args.mode == "startup-region-accepted")
     result.update(mode=args.mode, instructions=trace.count, sha256=IMAGE_HASH, unicorn=unicorn.__version__)
     (args.out / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 
