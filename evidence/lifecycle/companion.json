@@ -177,9 +177,9 @@
         "launch_sp": 1404928
       },
       "interrupt": 2,
-      "r0": 276,
-      "r1": 54,
-      "lr": 24650172,
+      "r0": 4,
+      "r1": 116,
+      "lr": 24647532,
       "creation_sizes": [
         18,
         0
@@ -308,7 +308,217 @@
       ],
       "child_activation": {
         "state": 0,
-        "scheduler_entry": 537508728
+        "parent_priority": 255,
+        "selected_record": 66560,
+        "reschedule": false
+      },
+      "allocated_semaphores": {
+        "272": null,
+        "273": null,
+        "274": null,
+        "275": null,
+        "280": null
+      },
+      "constructor_events": [
+        {
+          "name": "AspaceErrorHandler",
+          "requested_priority": 190,
+          "requested_entry": 732900,
+          "requested_stack": 512,
+          "caller": 733336
+        },
+        {
+          "created": 276,
+          "companion": 277,
+          "parent": 4
+        }
+      ],
+      "processor_query": {
+        "task": 4,
+        "modeled_midr": 1093648625,
+        "result": 6155
+      },
+      "exploratory_assumptions": [
+        "cross-partition region query returns synthetic error 1",
+        "clock object 3: successful query with synthetic class zero",
+        "clock object 6: successful query with synthetic class zero",
+        "initial task has no executable-file backing",
+        "initial task timer uses fixture words (0, 23000)",
+        "task bound fields span the complete boot-declared initial stack",
+        "initial scheduling fields use fixture values 255 and 1",
+        "first transfer uses two unqueued task records and zero child scheduling fields",
+        "caller-to-task copy completes in full",
+        "operation 179 uses a free request record and five modeled current-space stack pages",
+        "operation 137 uses a pre-dispatch child with zero initial flags and queue link",
+        "local object 1 backs the current address space with two free records",
+        "initial task is the sole runnable task before child activation with effective weight one"
+      ]
+    },
+    "stop": "kernel interface",
+    "pc": 24644208,
+    "instruction_events": 58588
+  },
+  "child-selected": {
+    "kernel": {
+      "request": "01010000280000000000000000000000010100000f000000e42e0b0000000000010100000d0000008072150000000000010100000b0000000000000000000000010100000e000000e43e7a01000000000101000005000000882c7a010000000003010000c86d1500040000000000000087010000001000000000000000000000",
+      "reply": "01010000280000000000000001000000010100000f000000e42e0b0001000000010100000d0000008072150001000000010100000b0000000000000001000000010100000e000000e43e7a01010000000101000005000000882c7a010100000003010000cc6d1500000000000100000087010000001000000000000001000000",
+      "indirect_word": "00000000",
+      "saved_entry": 732900,
+      "saved_sp": 1405568,
+      "initialized": true
+    },
+    "application": {
+      "initial_stack": {
+        "section": ".health.Initial.stack",
+        "lower": 1384448,
+        "upper": 1404928,
+        "launch_sp": 1404928
+      },
+      "interrupt": 2,
+      "r0": 276,
+      "r1": 63,
+      "lr": 24649700,
+      "creation_sizes": [
+        18,
+        0
+      ],
+      "scheduling_transfer": {
+        "source": 4,
+        "first": 255,
+        "second": 1
+      },
+      "transfer_result": {
+        "child": [
+          255,
+          1
+        ],
+        "parent": [
+          255,
+          0
+        ]
+      },
+      "child_backing_request": {
+        "r3": 729392,
+        "r5": 18,
+        "r6": 0,
+        "bytes_hex": "4173706163654572726f7248616e646c6572"
+      },
+      "name_result": {
+        "status": 0,
+        "storage": "4173706163654572726f7248616e646c657200"
+      },
+      "priority_request": [
+        190,
+        1,
+        0
+      ],
+      "applied_priority_request": [
+        190,
+        1,
+        0
+      ],
+      "priority_status": 0,
+      "child_timer": {
+        "task": 276,
+        "index": 0,
+        "words": [
+          0,
+          23000
+        ],
+        "ticks": 1
+      },
+      "child_bounds": {
+        "lower": 1405060,
+        "upper": 1405572,
+        "stored": [
+          1405060,
+          1405572
+        ]
+      },
+      "operation_179": {
+        "argument": 1404084,
+        "words": [
+          257,
+          40,
+          0,
+          0
+        ]
+      },
+      "first_packet": {
+        "task": 276,
+        "address": 1404212,
+        "result": [
+          384,
+          40,
+          0,
+          1
+        ],
+        "request_word_1c": 2147483648
+      },
+      "prepared_context": {
+        "task": 276,
+        "frame": 1404084,
+        "entry": 732900,
+        "initial_sp": 1405568
+      },
+      "accepted_frame": {
+        "task": 276,
+        "entry": 732900,
+        "sp": 1405568
+      },
+      "stack_register_operands": [
+        4,
+        1405572,
+        1
+      ],
+      "child_stack_register": 1405572,
+      "companion_query": {
+        "task": 276,
+        "status": 0,
+        "handle": 277
+      },
+      "child_operation_57": 24788740,
+      "companion_value": 1,
+      "child_operation_141": [
+        24653628,
+        24653640
+      ],
+      "child_mask_request": [
+        256,
+        0
+      ],
+      "object_1_request": [
+        0,
+        0,
+        1404600
+      ],
+      "peer_destinations": [
+        1378424,
+        1378444
+      ],
+      "peer_handles": [
+        278,
+        279
+      ],
+      "published_peers": [
+        278,
+        279
+      ],
+      "child_activation": {
+        "state": 0,
+        "parent_priority": 127,
+        "selected_record": 68096,
+        "reschedule": true
+      },
+      "child_service_inputs": [
+        2,
+        0,
+        0
+      ],
+      "suspended_parent": {
+        "pc": 24644108,
+        "sp": 1404588,
+        "status": 0
       },
       "allocated_semaphores": {
         "272": null,
@@ -347,11 +557,13 @@
         "caller-to-task copy completes in full",
         "operation 179 uses a free request record and five modeled current-space stack pages",
         "operation 137 uses a pre-dispatch child with zero initial flags and queue link",
-        "local object 1 backs the current address space with two free records"
+        "local object 1 backs the current address space with two free records",
+        "initial task is the sole runnable task before child activation with effective weight one",
+        "modeled context switch restores submitted child registers; other registers use launch defaults"
       ]
     },
     "stop": "kernel interface",
-    "pc": 24644108,
-    "instruction_events": 58487
+    "pc": 24644208,
+    "instruction_events": 58522
   }
 }

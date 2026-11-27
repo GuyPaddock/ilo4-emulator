@@ -16,7 +16,7 @@ from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel, make_service_machine
 
 
-def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None) -> dict:
+def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -102,7 +102,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
         assert cpu.mem_read(child, len(expected)) == expected
 
-    association = ChildAssociation(cpu, kernel, child, linked) if linked is not None else None
+    association = ChildAssociation(cpu, kernel, child, linked, parent_priority) if linked is not None else None
     if association:
         # Model HEALTH as the current space in slot zero, with its five initial stack pages.
         stack_pages = 0x18000
@@ -144,12 +144,14 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     if args.companion:
         results = {}
-        for linked, name in ((False, "missing"), (True, "linked")):
+        for linked, name, priority, stop in ((False, "missing", 255, (4, 162)),
+                                             (True, "linked", 255, (4, 116)),
+                                             (True, "child-selected", 127, (276, 63))):
             with gzip.open(args.output / f"companion-{name}.ndjson.gz", "wt") as stream:
                 result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
-                                   True, linked)
+                                   True, linked, priority)
             boundary = result["application"]
-            assert (boundary["r0"], boundary["r1"]) == ((276, 54) if linked else (4, 162))
+            assert (boundary["r0"], boundary["r1"]) == stop
             results[name] = result
         print(json.dumps(results, indent=2))
         return

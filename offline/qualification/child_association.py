@@ -10,9 +10,10 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 class ChildAssociation:
     """Retain the modeled allocation and stock list state for one libc child."""
 
-    def __init__(self, cpu: Uc, kernel: bytes, child: int, linked: bool) -> None:
+    def __init__(self, cpu: Uc, kernel: bytes, child: int, linked: bool, parent_priority: int = 255) -> None:
         """Use the existing child machine and select the missing-link control when requested."""
         self.cpu = cpu
+        self.parent_priority = parent_priority
         self.child = child
         self.linked = linked
         self.handle = 0
@@ -195,8 +196,8 @@ class ChildAssociation:
         assert result == handles
         return result
 
-    def trace_child_activation(self) -> int:
-        """Follow operation 54 up to the first scheduler helper, before acknowledging the syscall."""
+    def activate_child(self) -> tuple[int, bool]:
+        """Activate the child and return the ready-queue head and reschedule flag."""
         cpu = self.cpu
         task_object = 0x10800
         assert cpu.mem_read(task_object + 16, 4) == struct.pack("<I", self.child)
@@ -205,11 +206,44 @@ class ChildAssociation:
         for offset in (0x118, 0x124):
             assert cpu.mem_read(self.child + offset, 4) == struct.pack("<I", self.companion)
         assert cpu.mem_read(self.child + 0x158, 4) == struct.pack("<I", 4)
+        parent = struct.unpack("<I", cpu.mem_read(0x203B5B4C, 4))[0]
+        assert parent == 0x10400 and self.parent_priority in (127, 255)
+        cpu.mem_map(0x203B3000, 0x2000, 3)
+
+        def invoke(entry: int) -> None:
+            """Run an admitted kernel routine through its ordinary return."""
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(entry, 0x11000, count=8192)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+
+        invoke(0x2009C0FC)
+        buckets = struct.unpack("<I", cpu.mem_read(0x200C2E24, 4))[0]
+        parent_queue = buckets + self.parent_priority * 16
+        cpu.mem_write(parent + 0xac, struct.pack("<I", self.parent_priority))
+        cpu.mem_write(parent + 0xbc, struct.pack("<I", 1))
+        cpu.reg_write(UC_ARM_REG_R0, parent)
+        cpu.reg_write(UC_ARM_REG_R1, 0)
+        invoke(0x2009BB78)
+        assert cpu.mem_read(parent_queue, 8) == struct.pack("<II", parent, parent)
+        assert cpu.mem_read(0x203B5B48, 4) == struct.pack("<I", parent_queue)
+        # Model the point after the parent has been selected and is executing.
+        cpu.mem_write(0x203B5B34, bytes(4))
         cpu.reg_write(UC_ARM_REG_R0, task_object)
-        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-        scheduler = 0x2009BB78
-        cpu.emu_start(self.activate, scheduler, count=1024)
-        assert cpu.reg_read(UC_ARM_REG_PC) == scheduler
-        assert cpu.reg_read(UC_ARM_REG_R0) == self.child and cpu.reg_read(UC_ARM_REG_R1) == 0
-        assert cpu.mem_read(self.child + 0x158, 4) == bytes(4)
-        return scheduler
+        invoke(self.activate)
+        assert cpu.reg_read(UC_ARM_REG_R0) == 0 and cpu.mem_read(self.child + 0x158, 4) == bytes(4)
+        child_queue = buckets + 190 * 16
+        assert cpu.mem_read(child_queue, 8) == struct.pack("<II", self.child, self.child)
+        bitmap = struct.unpack("<8I", cpu.mem_read(0x203B361C, 32))
+        ready = {word * 32 + bit for word, value in enumerate(bitmap) for bit in range(32) if value & (1 << bit)}
+        assert ready == {190, self.parent_priority}
+        assert cpu.mem_read(0x203B3618, 4) == struct.pack("<I", (1 << (190 // 32)) | (1 << (self.parent_priority // 32)))
+        selected = struct.unpack("<I", cpu.mem_read(0x203B5B48, 4))[0]
+        pending = struct.unpack("<I", cpu.mem_read(0x203B5B34, 4))[0]
+        assert (selected, pending) == ((child_queue, 1) if self.parent_priority < 190 else (parent_queue, 0))
+        return struct.unpack("<I", cpu.mem_read(selected, 4))[0], bool(pending)
+
+    def child_registers(self) -> tuple[int, int, int, int, int]:
+        """Read the PC, SP, LR, R4 and R5 written by the child-frame services."""
+        lr, sp, entry = struct.unpack("<III", self.cpu.mem_read(self.child + 0x14, 12))
+        r4, r5 = struct.unpack("<II", self.cpu.mem_read(self.child + 0x38, 8))
+        return entry, sp, lr, r4, r5

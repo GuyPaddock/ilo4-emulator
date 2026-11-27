@@ -97,7 +97,20 @@ At instruction 58,461 the linked path requests operation 58 on local object 1. T
 
 The fixture supplies object 1’s binding, a two-slot free list, and the supervisor argument/return adapter. It models the initial task in the same address space used for indexed object handles. This matters earlier in startup: operation 179 now executes the kernel’s page lookup for the five boot-declared initial stack pages in the companion runs. The fixture supplies page entries, the current space and translation slot zero. The physical kernel’s chosen page entries and slot remain unknown.
 
-The application wrapper publishes handles 278 and 279. At instruction 58,487 both still occupy their respective caller destinations. The parent then requests operation 54 on child 276, AspaceErrorHandler. The emulator follows the stock handler until its first call into the scheduler. The companion created earlier is present at both child offsets 0x118 and 0x124. This matters to the activation decision: the handler changes child state 4 to 0 and calls 0x2009bb78 with the child record and argument zero. The helper indexes a table in 16-byte units using the child’s scheduling field. Queue insertion, scheduler selection and the syscall return remain unexecuted. The fixture supplies the reciprocal class-six task-object link as written by the stock constructor. The earlier missing-link control still takes the parent error path.
+The application wrapper publishes handles 278 and 279. At instruction 58,487 both still occupy their respective caller destinations. The parent then requests operation 54 on child 276, AspaceErrorHandler. Stock operation 54 changes the child's state from 4 to 0 and returns success. Its companion appears at both child offsets 0x118 and 0x124. The fixture supplies the reciprocal class-six task-object link as written by the stock constructor.
+
+### First scheduling decision
+
+The replay runs the stock queue initializer. It clears the priority bitmaps, initializes both sets of 256 queues and selects the initial empty queue. The fixture admits just the executing parent to the ready queue with effective weight one, then consumes its initial reschedule notification. The child enters through its own operation-54 activation. The native queue links, both bitmap levels, selected queue and reschedule flag are checked independently. The parent scheduling ceiling remains 255 in both runs. Its assumed effective priority is the only changed input.
+
+| Parent effective priority | Stock decision after child activation | Next observed application request |
+| --- | --- | --- |
+| 255 | Both tasks queued. Parent remains selected, no new reschedule request. | Parent requests operation 116 on itself at instruction 58,588. |
+| 127 | Both tasks queued. Priority-190 child selected, reschedule requested. | Child requests operation 63 on itself with first operand 2 at instruction 58,522. |
+
+The child-selected run saves the parent at its syscall continuation with status zero. A modeled switch loads the child's saved PC, SP, LR, R4 and R5 from the persistent kernel record on the same application machine. Other registers use the launch defaults. The child executes 35 ARM instructions from its constructor-supplied entry before the next kernel boundary. The replay stops before answering that call. It has not executed the kernel exception-return assembly, completed the child's service, or reached the fan constructor from startup.
+
+Both runs assume the parent's effective weight remains one after the earlier allocation transfer and that no other partition competes for the CPU. The archived HEALTH initial-task record has several words equal to 255, but their relationship to the initial effective priority has not been verified. Neither trace establishes elapsed time or the scheduling order on HoloShed. [Child-selected trace](evidence/lifecycle/companion-child-selected.ndjson.gz)
 
 The two-input lifecycle verifier replays and compares both cases. [Kernel and application results](evidence/lifecycle/companion.json) · [Linked trace](evidence/lifecycle/companion-linked.ndjson.gz) · [Missing-link trace](evidence/lifecycle/companion-missing.ndjson.gz)
 

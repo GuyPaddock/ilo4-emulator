@@ -12,7 +12,7 @@ from collections.abc import Callable
 import unicorn
 from unicorn import Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0,
-                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)
+                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6)
 
 from child_association import ChildAssociation
 from curve_output import ZONE_RECORDS, captured_pieces
@@ -195,15 +195,27 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
 
         cpu.hook_add(unicorn.UC_HOOK_CODE, output_pointer, begin=0x1782554, end=0x1782554)
 
+    cold_context = cpu.context_save() if child_association else None
+    suspended_parent = None
+
     def kernel(machine: Uc, number: int, data: object) -> None:
         """Stop at the first unmodeled kernel operation with caller evidence."""
+        nonlocal suspended_parent
         boundary.update(interrupt=number, r0=machine.reg_read(UC_ARM_REG_R0),
                         r1=machine.reg_read(UC_ARM_REG_R1), lr=machine.reg_read(UC_ARM_REG_LR))
         if tagged_launch:
             boundary["launch_r0_r1_r2"] = [17, 34, 51]
         trace.record("kernel", machine.reg_read(UC_ARM_REG_PC), boundary["r0"], boundary["r1"],
                      machine.reg_read(UC_ARM_REG_R2), machine.reg_read(UC_ARM_REG_R3))
-        if (namespace and not processor_result and (number, boundary["r0"], boundary["r1"], boundary["lr"])
+        if trace.task == "AspaceErrorHandler":
+            assert suspended_parent is not None
+            boundary["child_service_inputs"] = [machine.reg_read(reg) for reg in
+                                                (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)]
+            boundary["suspended_parent"] = dict(pc=suspended_parent.reg_read(UC_ARM_REG_PC),
+                                                sp=suspended_parent.reg_read(UC_ARM_REG_SP),
+                                                status=suspended_parent.reg_read(UC_ARM_REG_R0))
+            machine.emu_stop()
+        elif (namespace and not processor_result and (number, boundary["r0"], boundary["r1"], boundary["lr"])
                 == (2, namespace.current, 30, 0x1782578)):
             midr = machine.cpr_read(15, 0, 0, 0, 0, 0, False)
             processor_result.update(task=namespace.current, modeled_midr=midr, result=processor_class(midr))
@@ -471,8 +483,24 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                               for address in boundary["peer_destinations"])
             assert published == boundary["peer_handles"]
             boundary["published_peers"] = published
-            boundary["child_activation"] = dict(state=0, scheduler_entry=child_association.trace_child_activation())
-            machine.emu_stop()
+            selected, pending = child_association.activate_child()
+            boundary["child_activation"] = dict(state=0, parent_priority=child_association.parent_priority,
+                                                selected_record=selected, reschedule=pending)
+            assumptions.append("initial task is the sole runnable task before child activation with effective weight one")
+            machine.reg_write(UC_ARM_REG_R0, 0)
+            if pending:
+                assert selected == child_association.child and cold_context is not None
+                suspended_parent = machine.context_save()
+                entry, sp, lr, r4, r5 = child_association.child_registers()
+                task_id = boundary["accepted_frame"]["task"]
+                namespace.dispatch(task_id, entry, sp)
+                machine.context_restore(cold_context)
+                for reg, value in ((UC_ARM_REG_LR, lr), (UC_ARM_REG_R4, r4), (UC_ARM_REG_R5, r5),
+                                   (UC_ARM_REG_SP, sp), (UC_ARM_REG_PC, entry)):
+                    machine.reg_write(reg, value)
+                trace.task = "AspaceErrorHandler"
+                trace.record("task", task_id, entry, sp)
+                assumptions.append("modeled context switch restores submitted child registers; other registers use launch defaults")
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.

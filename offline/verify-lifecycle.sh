@@ -22,11 +22,11 @@ if [[ -n $firmware ]]; then
     echo "Matched stock child frame submission"
     "$python_bin" -B offline/qualification/check_child_frame.py "$elf" "$firmware" "$scratch/frame" --companion > "$scratch/companion.json"
     diff -u evidence/lifecycle/companion.json "$scratch/companion.json"
-    for path in linked missing; do
+    for path in linked missing child-selected; do
         gzip -dc "evidence/lifecycle/companion-$path.ndjson.gz" > "$scratch/expected.ndjson"
         gzip -dc "$scratch/frame/companion-$path.ndjson.gz" | cmp - "$scratch/expected.ndjson"
     done
-    echo "Matched linked and missing child companion paths"
+    echo "Matched parent and child scheduling paths and the missing companion control"
 fi
 for scenario in startup startup-error startup-tags startup-cpu startup-region-accepted startup-region-error startup-clocks startup-file-absent startup-child startup-transfer startup-name startup-name-absent startup-priority-127 startup-priority-255 startup-timer startup-first-packet startup-boot-stack constructor sync-child workers fault; do
     mode=$scenario
