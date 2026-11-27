@@ -82,7 +82,7 @@ def prepare_elf_source(cpu: Uc, image: bytes, base: int) -> int:
 
 def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | None = None,
                     prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64, translation_tables: bool = False,
-                    copy_stacks: bool = False) -> None:
+                    copy_stacks: bool = False, boot_clocks: bool = False) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -133,6 +133,20 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.mem_read(0xa0008468, 4) == struct.pack("<I", 128)
         assert cpu.mem_read(0x203b5be4, 4) == struct.pack("<I", 16)
         cpu.context_restore(saved)
+    if boot_clocks:
+        saved = cpu.context_save()
+        cpu.mem_map(0x200ef000, 4096, 3)
+        cpu.mem_protect(0xc0000000, 4096, 3)
+        cpu.reg_write(UC_ARM_REG_R5, 0)
+        cpu.emu_start(0x2001e93c, 0x2001e960, count=50000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2001e960
+        assert cpu.mem_read(0x203b5b14, 4) == struct.pack("<I", 1)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(0x200b6b3c, 0x11000, count=50000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+        cpu.context_restore(saved)
+    clocks = int.from_bytes(cpu.mem_read(0x203b5b14, 4), "little")
+    assert clocks == (2 if boot_clocks else 0)
     growth: list[int] = []
 
     def record_growth(machine: Uc, address: int, size: int, data: object) -> None:
@@ -146,7 +160,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     assert (space, table, count) == (0x221bd000, 0x20127f74, 126)
     assert cpu.mem_read(space + 0x14, 8) == bytes(8)
     slots, inline, inline_count, directory = struct.unpack("<4I", cpu.mem_read(space + 0x38, 16))
-    assert (slots, inline, inline_count, directory) == (139, space + 448, 57, space + 3 * 4096)
+    assert (slots, inline, inline_count, directory) == (139 + clocks, space + 448, 57, space + 3 * 4096)
     leaves = struct.unpack("<II", cpu.mem_read(directory, 8))
     assert leaves == (space + 4096, space + 8192)
 
@@ -175,24 +189,24 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     assert slot == 125
 
     for slot, name, entry, lower, upper, priority in (
-        (126, b"Initial", 0x2009d6e0, 0x206b6b50, 0x206bab50, 255),
-        (128, b"Idle", 0x200b72fc, 0x203b56ac, 0x203b5aac, 0),
+        (126 + clocks, b"Initial", 0x2009d6e0, 0x206b6b50, 0x206bab50, 255),
+        (128 + clocks, b"Idle", 0x200b72fc, 0x203b56ac, 0x203b5aac, 0),
     ):
         obj = record(slot)
         assert cpu.mem_read(obj, 4) == struct.pack("<I", slot << 6 | 6)
         task = int.from_bytes(cpu.mem_read(obj + 16, 4), "little")
-        assert cpu.mem_read(task + 24, 8) == struct.pack("<II", upper - (4 if slot == 128 else 0), entry)
+        assert cpu.mem_read(task + 24, 8) == struct.pack("<II", upper - (4 if name == b"Idle" else 0), entry)
         assert cpu.mem_read(task + 0x78, 4) == struct.pack("<I", space)
         assert cpu.mem_read(task + 0x88, 4) == struct.pack("<I", obj)
         assert cpu.mem_read(task + 0x90, 4) == struct.pack("<I", priority)
         assert cpu.mem_read(task + 0x1ec, 8) == struct.pack("<II", lower, upper)
         pointer, length = struct.unpack("<II", cpu.mem_read(task + 0xc4, 8))
         assert length == len(name) and cpu.mem_read(pointer, length + 1) == name + b"\0"
-    free_head = struct.pack("<I", record(130))
+    free_head = struct.pack("<I", record(130 + clocks))
     assert cpu.mem_read(space + 0x34, 4) == free_head
 
     # Select the constructed Initial context explicitly. Scheduling is outside this test.
-    initial = int.from_bytes(cpu.mem_read(record(126) + 16, 4), "little")
+    initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
     cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
     cpu.mem_write(0x203b5b34, bytes(4))  # Model completion of the dispatch into Initial.
@@ -303,7 +317,10 @@ if __name__ == "__main__":
     parser.add_argument("--board-mib", type=int, choices=(64, 128), default=64)
     parser.add_argument("--translation-tables", action="store_true", help="run the native mapping initializer before root creation")
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
+    parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
     args = parser.parse_args()
+    if args.boot_clocks and not args.copy_stacks:
+        parser.error("--boot-clocks requires --copy-stacks")
     if args.copy_stacks and not args.translation_tables:
         parser.error("--copy-stacks requires --translation-tables")
     if args.translation_tables and args.board_mib != 128:
@@ -316,7 +333,7 @@ if __name__ == "__main__":
         parser.error("--elf-source requires --prepare-regions")
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
-    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks)
+    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks)
     if args.iterate:
         print(f"Matched native partition iteration on the {args.board_mib} MiB board fixture")
         raise SystemExit(0)

@@ -8,11 +8,12 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_AR
 
 
 from health_lifecycle import map_partition
+from initial_task_services import check_startup_services
 
 
 def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp: int,
                      local_pages: dict[int, int], dram: ctypes.Array[ctypes.c_char],
-                     dram_base: int) -> dict[str, int | str]:
+                     dram_base: int) -> tuple[Uc, dict[str, int | str]]:
     """Enter the saved PC/SP in a separate application machine backed by the constructed stack."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     guest.ctl_set_cpu_model(UC_CPU_ARM_926)
@@ -40,7 +41,7 @@ def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp:
     for local, physical in local_pages.items():
         offset = local - lower
         assert after[offset:offset + 4096] == ctypes.string_at(ctypes.addressof(dram) + physical - dram_base, 4096)
-    return dict(event="initial application request", partition=partition, entry=pc, initial_sp=sp,
+    return guest, dict(event="initial application request", partition=partition, entry=pc, initial_sp=sp,
                 pc=guest.reg_read(UC_ARM_REG_PC), sp=guest.reg_read(UC_ARM_REG_SP),
                 object=requests[0][0], operation=requests[0][1], changed_stack_bytes=changed)
 
@@ -134,8 +135,10 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         if partition in (8, 12):
             launches.append((partition, pc, sp, local_pages))
     events.append(dict(event="task loader return", status=0, copies=calls, physical_pages=len(pages)))
+    guests: dict[int, Uc] = {}
     for partition, pc, sp, local_pages in launches:
-        events.append(check_task_entry(image, partition, partitions, pc, sp, local_pages, dram, dram_base))
+        guests[partition], event = check_task_entry(image, partition, partitions, pc, sp, local_pages, dram, dram_base)
+        events.append(event)
     # On the kernel machine, continue at the caller's next object-binding pass.
     names: list[bytes] = []
 
@@ -144,7 +147,8 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         pointer = machine.reg_read(UC_ARM_REG_R5)
         names.append(bytes(machine.mem_read(pointer, 32)).split(b"\0", 1)[0])
 
-    assert word(0x203b5b14) == 0
+    clocks = word(0x203b5b14)
+    assert clocks in (0, 2)
     hook = cpu.hook_add(UC_HOOK_CODE, failed_name, begin=0x200b7254, end=0x200b7254)
     cpu.reg_write(UC_ARM_REG_R0, metadata)
     cpu.reg_write(UC_ARM_REG_R1, partitions)
@@ -154,7 +158,28 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         cpu.emu_start(0x2008c5cc, 0x11000, count=80000000)
     finally:
         cpu.hook_del(hook)
-    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 182
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+    if clocks:
+        assert cpu.reg_read(UC_ARM_REG_R0) == 0 and names == []
+        events.append(dict(event="object binding return", status=0, clock_count=clocks))
+        cpu.mem_map(0xa0003000, 4096, 3)
+        for partition, _, _, _ in launches:
+            namespace = word(word(partitions + 64 * partition + 24) + 16)
+            inline = word(namespace + 0x3c)
+            slots = word(namespace + 0x38)
+            assert slots == {8: 291, 12: 288}[partition]
+            assert word(inline + 64) & 63 == word(inline + 4 * 64) & 63 == 0
+            assert word(inline + 3 * 64) == 4 << 6 | 1
+            target = word(inline + 3 * 64 + 32)
+            assert word(target) & 63 == 6 and word(word(target + 16) + 0x78) == namespace
+            assert word(tasks + (partition - 1) * 64 + 40) == target
+            tick, high_res = (word(inline + (slot - 1) * 64 + 0x30) for slot in (3, 6))
+            assert (tick, high_res) == (0x203b65b4, 0x200ef33c)
+            events.append(dict(event="bound task namespace", partition=partition, slots=slots,
+                               task_reference=target, standard_tick=tick, high_res_timer=high_res))
+            events.extend(check_startup_services(cpu, guests[partition], partition, word(target + 16), namespace))
+        return events
+    assert cpu.reg_read(UC_ARM_REG_R0) == 182
     assert names == [b"StandardTick"]
     for partition, _, _, _ in launches:
         owner = word(partitions + 64 * partition + 24)
