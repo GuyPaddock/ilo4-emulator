@@ -77,7 +77,7 @@ def simulate_log_outage(cpu: Uc, image: bytes, calls: list[str]) -> None:
 
 def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None = None,
               after_scan: Callable[[OutputPasses, Scan], None] | None = None,
-              *, is_log_unavailable: bool = False) -> list[Scan]:
+              *, is_log_unavailable: bool = False, observe_cpu: Callable[[Uc], None] | None = None) -> list[Scan]:
     """Supply fan samples at acquisition and run the native scan through reporting.
 
     Args:
@@ -86,6 +86,7 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
         sampled_duty: Initial cache value observed by the stock type-3 fan monitor.
             The producer cache returns to 86 before the first status scan.
         after_scan: Optional fan-worker schedule after health releases its semaphore.
+        observe_cpu: Install tracing on the persistent machine before its first scan.
         is_log_unavailable: Reject requests at the event-log transport and execute
             native open and recovery wrappers through their error paths.
 
@@ -95,6 +96,8 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
     """
     run = make_reaction_fixture(image, False)
     cpu = run.cpu
+    if observe_cpu is not None:
+        observe_cpu(cpu)
     state = read(cpu, 0xDF4558, 4)
     changed = read(cpu, 0xDECD7C, 4)
     worker = read(cpu, 0xDEC348, 4)
