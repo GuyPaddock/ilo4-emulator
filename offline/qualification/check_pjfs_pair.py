@@ -17,6 +17,7 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 from check_child_frame import run_frame
 from filesystem_reply import FilesystemReply, transfer_endpoint
 from health_lifecycle import Trace, map_partition, startup
+from pjfs_worker_creation import probe_worker_creation
 from stock_tail import IMAGE_HASH
 from verify_processor_query import initialize_service_directory, load_kernel, lookup_service, make_service_machine
 
@@ -88,7 +89,8 @@ def allocate_pair(cpu: Uc, kernel: bytes, first_handle: int, limit: int, is_init
 
 
 def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query: bytes, broker_stream: TextIO,
-           replies: list[FilesystemReply], setup_limit: int | None = None, boot_prefix: bool = False) -> dict:
+           replies: list[FilesystemReply], setup_limit: int | None = None, boot_prefix: bool = False,
+           worker_backing: bytes | None = None) -> dict:
     """Follow the provider from its connection-table initializer through server-reference publication."""
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     offset = 0x16596fc
@@ -274,6 +276,9 @@ def replay(image: bytes, kernel: bytes, first_handle: int, stream: TextIO, query
                 cpu.emu_start(return_pc, 0xffffffff, count=20000)
                 assert constructor_calls == [(4, 94)]
                 boot_evidence.update(next_service=constructor_calls[0], next_pc=cpu.reg_read(UC_ARM_REG_PC))
+                if worker_backing is not None:
+                    boot_evidence["creation_probe"] = probe_worker_creation(
+                        cpu, broker_cpu, kernel, worker_backing, boundary["initial_stack"], constructor_calls)
             return dict(semaphores=semaphores, priority=priority, entry=entry, name=worker_name,
                                             stack_bytes=stack_size, allocation_bytes=stack_size + 316,
                                             endpoint_slot=record + 64, boundary_pc=cpu.reg_read(UC_ARM_REG_PC))
@@ -480,6 +485,19 @@ def main() -> None:
         assert request["argument"] == state["filesystem_request"]["packet"]
         results[-1]["consumer"] = dict(delivery=state["filesystem_delivery"], next_call=request,
                                        dispatch=state["filesystem_request"])
+    # Compare two bindings at the same boot-derived handle numbers.
+    _, tasks = struct.unpack_from("<II", image, offset + 8)
+    translate = offset - 0x3d85000
+    path_pointer = struct.unpack_from("<I", image, translate + tasks + 11 * 64 + 36)[0]
+    path = image[translate + path_pointer:translate + path_pointer + 128].split(bytes(1))[0]
+    assert path == rb"C:\ilo4\r277\pjfs\bin\pjfs.elf"
+    probes = []
+    for label, backing in (("absent", b""), ("path", path)):
+        with (gzip.open(args.output / f"pjfs-worker-{label}.ndjson.gz", "wt") as stream,
+              gzip.open(args.output / f"kernel-worker-{label}.ndjson.gz", "wt") as kernel_stream):
+            trial = replay(image, kernel, static + 6, stream, queries[0], kernel_stream, [], limit, True, backing)
+        probes.append(trial["broker"]["boot_prefix"]["creation_probe"])
+    (args.output / "worker-creation.json").write_text(json.dumps(probes, indent=2) + "\n")
     print(json.dumps(results, indent=2))
 
 

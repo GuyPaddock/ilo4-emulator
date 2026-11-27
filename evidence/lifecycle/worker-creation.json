@@ -1,0 +1,166 @@
+[
+  {
+    "backing": "",
+    "child": 282,
+    "companion": 283,
+    "exchanges": [
+      {
+        "handle": 4,
+        "operation": 94,
+        "arguments": [
+          0,
+          0,
+          0
+        ],
+        "status": 135
+      },
+      {
+        "handle": 4,
+        "operation": 45,
+        "arguments": [
+          314368,
+          314368,
+          314616
+        ],
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "arguments": [
+          284164,
+          315396,
+          314484
+        ],
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 34,
+        "arguments": [
+          0,
+          135,
+          315396
+        ],
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 24,
+        "arguments": [
+          10,
+          0,
+          4352
+        ],
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 35,
+        "arguments": [
+          4,
+          255,
+          1
+        ],
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 92,
+        "arguments": [
+          314704,
+          10,
+          0
+        ],
+        "payload": "Worker_0_0"
+      }
+    ]
+  },
+  {
+    "backing": "C:\\ilo4\\r277\\pjfs\\bin\\pjfs.elf",
+    "child": 282,
+    "companion": 283,
+    "exchanges": [
+      {
+        "handle": 4,
+        "operation": 94,
+        "arguments": [
+          0,
+          0,
+          0
+        ],
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 94,
+        "arguments": [
+          319812,
+          30,
+          0
+        ],
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 45,
+        "arguments": [
+          314368,
+          314368,
+          314616
+        ],
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 104,
+        "arguments": [
+          0,
+          315396,
+          314484
+        ],
+        "status": 0
+      },
+      {
+        "handle": 4,
+        "operation": 34,
+        "arguments": [
+          319812,
+          0,
+          315396
+        ],
+        "status": 0
+      },
+      {
+        "handle": 1,
+        "operation": 24,
+        "arguments": [
+          10,
+          30,
+          4352
+        ],
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 35,
+        "arguments": [
+          4,
+          255,
+          1
+        ],
+        "status": 0
+      },
+      {
+        "handle": 282,
+        "operation": 95,
+        "arguments": [
+          319812,
+          30,
+          0
+        ],
+        "payload": "C:\\ilo4\\r277\\pjfs\\bin\\pjfs.elf"
+      }
+    ]
+  }
+]
