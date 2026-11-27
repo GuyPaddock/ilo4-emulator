@@ -14,13 +14,15 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 
 from partition_iterator import check_partition_iteration
 from pjfs_board_memory import initialize_cache_geometry
+from board_record_producer import BoardHandoff, produce_board_page
 from root_board_data import compare_board_copy
 from root_timer import check_repeated_root_waits, check_root_timer_delivery
 from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel, make_service_machine
 
 
-BOARD_PROBES = ("board-zero", "board-pattern")
+HEADER_STAGES = {"board-outer": 0x1b1c, "board-kernel": 0xef1b1c}
+BOARD_PROBES = ("board-zero", "board-pattern", *HEADER_STAGES)
 TIMER_STAGES = ("timer-stepped", "timer-delayed", "timer-repeated", *BOARD_PROBES)
 WAIT_STAGES = ("root-timer-wait", *TIMER_STAGES)
 MANAGER_STAGES = ("manager-console", "manager-dispatch", "manager-resume", *WAIT_STAGES)
@@ -156,7 +158,7 @@ def check_root_timer_wait(cpu: Uc, initial: int, manager: int, idle: int,
     events.append(dict(phase="Idle entry", task=idle, pc=cpu.reg_read(UC_ARM_REG_PC)))
 
 
-def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, stage: str) -> None:
+def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, stage: str, board_page: BoardHandoff | None) -> None:
     """Follow the dispatched Initial task through its first suspension on this fixture."""
     for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, 0x2000),
                        (0x20121000, 4096), (0x20124000, 4096), (0x20126000, 4096), (0x203b2000, 4096)):
@@ -218,7 +220,7 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
                     if stage in ("timer-repeated", *BOARD_PROBES):
                         check_repeated_root_waits(cpu, initial, idle, events)
                         if stage in BOARD_PROBES:
-                            compare_board_copy(cpu, stage == "board-pattern", events)
+                            compare_board_copy(cpu, stage, events, board_page)
             if trace is not None:
                 trace.write_text("".join(json.dumps(event) + "\n" for event in events))
             return
@@ -253,7 +255,7 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
 def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | None = None,
                     prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64, translation_tables: bool = False,
                     copy_stacks: bool = False, boot_clocks: bool = False, publish_request: bool = False,
-                    startup_stage: str | None = None) -> None:
+                    startup_stage: str | None = None, board_page: BoardHandoff | None = None) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -391,7 +393,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", 0x1803fa4, 0x2009f428)
         if startup_stage in ROOT_STAGES:
             idle = int.from_bytes(cpu.mem_read(record(128 + clocks) + 16, 4), "little")
-            check_root_handoff(cpu, initial, idle, trace, startup_stage)
+            check_root_handoff(cpu, initial, idle, trace, startup_stage, board_page)
             return
     else:
         cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
@@ -526,7 +528,8 @@ if __name__ == "__main__":
         parser.error("--elf-source requires --prepare-regions")
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
-    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage)
+    board_page = produce_board_page(args.firmware, HEADER_STAGES[args.startup_stage]) if args.startup_stage in HEADER_STAGES else None
+    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage, board_page)
     if args.startup_stage in MANAGER_STAGES:
         print(f"Matched {args.startup_stage} after native ResourceManager creation")
         raise SystemExit(0)
