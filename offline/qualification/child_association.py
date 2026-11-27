@@ -3,7 +3,7 @@
 import struct
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, Uc
-from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
+from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_SPSR, UC_ARM_REG_R4, UC_ARM_REG_R11, UC_ARM_REG_R12, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
 
@@ -14,10 +14,12 @@ class ChildAssociation:
                  initial_handle: int = 7, map_child_stack: bool = True) -> None:
         """Use the existing child machine and select the missing-link control when requested."""
         self.cpu = cpu
+        self.suspensions: list[dict[str, int]] = []
         self.parent_request: bytes | None = None
         self.parent_priority = parent_priority
         self.child = child
         self.linked = linked
+        self.task_object = 0
         self.handle = 0
         self.companion = 0
         assert initial_handle in (7, 8)
@@ -92,6 +94,20 @@ class ChildAssociation:
         """Construct the child's companion in the same namespace as its parent."""
         assert (task, handle) == (276, 277) and self.handle == 0
         self.handle = handle
+        self.task_object = self.supply_free_slot(task)
+        cpu = self.cpu
+        saved = cpu.context_save()
+        cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+        cpu.reg_write(UC_ARM_REG_R5, self.child)
+        cpu.reg_write(UC_ARM_REG_R9, self.space)
+        cpu.reg_write(UC_ARM_REG_R0, self.space)
+        cpu.reg_write(UC_ARM_REG_R2, 0x10100)
+        cpu.emu_start(0x200ab1d0, 0x200ab1e8, count=512)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200ab1e8
+        assert cpu.mem_read(0x10100, 4) == struct.pack("<I", task)
+        assert cpu.mem_read(self.child + 0x88, 4) == struct.pack("<I", self.task_object)
+        assert cpu.mem_read(self.task_object + 16, 4) == struct.pack("<I", self.child)
+        cpu.context_restore(saved)
         self.companion = self.construct_companion(self.child, handle)
         # Keep one free list for allocations made after the first child exists.
         free = [self.companion + i * 64 for i in range(1, 291 - handle + 1)]
@@ -101,8 +117,8 @@ class ChildAssociation:
             cpu.mem_write(record + 16, struct.pack("<II", free[(i + 1) % len(free)], free[i - 1]))
         self.cpu.mem_write(self.space + 0x34, struct.pack("<I", free[0]))
 
-    def construct_companion(self, task: int, handle: int) -> int:
-        """Execute the native allocation and linking tail with one modeled free slot."""
+    def supply_free_slot(self, handle: int) -> int:
+        """Make the next modeled allocation slot available to the native constructor."""
         cpu = self.cpu
         index = handle - 1
         if index < self.direct_count:
@@ -113,6 +129,12 @@ class ChildAssociation:
         cpu.mem_write(record, struct.pack("<I", handle << 6))
         cpu.mem_write(record + 16, struct.pack("<II", record, record))
         cpu.mem_write(self.space + 0x34, struct.pack("<I", record))
+        return record
+
+    def construct_companion(self, task: int, handle: int) -> int:
+        """Execute the native allocation and linking tail with one modeled free slot."""
+        cpu = self.cpu
+        record = self.supply_free_slot(handle)
         saved = cpu.context_save()
         stack = 0x11F00
         cpu.reg_write(UC_ARM_REG_SP, stack)
@@ -159,7 +181,7 @@ class ChildAssociation:
             cpu.mem_write(self.child + 0x124, bytes(4))
         for initial in (0xCAD0CAFE, 0):
             cpu.mem_write(0x10104, struct.pack("<I", initial))
-            cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+            cpu.reg_write(UC_ARM_REG_R0, self.task_object)
             cpu.reg_write(UC_ARM_REG_R1, 0)
             cpu.reg_write(UC_ARM_REG_R2, 0x10104)
             cpu.reg_write(UC_ARM_REG_LR, 0x11000)
@@ -175,7 +197,7 @@ class ChildAssociation:
         cpu = self.cpu
         expected = bytearray(cpu.mem_read(self.child, 0x264))
         struct.pack_into("<II", expected, 0x13C, value, 1)
-        cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        cpu.reg_write(UC_ARM_REG_R0, self.task_object)
         cpu.reg_write(UC_ARM_REG_R1, value)
         cpu.reg_write(UC_ARM_REG_LR, 0x11000)
         cpu.emu_start(self.setter, 0x11000, count=128)
@@ -205,7 +227,7 @@ class ChildAssociation:
     def apply_child_request(self, target: int, first: int, second: int, expected: bytearray) -> None:
         """Check the complete child record and return status after a two-input task service."""
         cpu = self.cpu
-        cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        cpu.reg_write(UC_ARM_REG_R0, self.task_object)
         cpu.reg_write(UC_ARM_REG_R1, first)
         cpu.reg_write(UC_ARM_REG_R2, second)
         cpu.reg_write(UC_ARM_REG_LR, 0x11000)
@@ -283,10 +305,10 @@ class ChildAssociation:
     def activate_child(self) -> tuple[int, bool]:
         """Activate the child and return the ready-queue head and reschedule flag."""
         cpu = self.cpu
-        task_object = 0x10800
+        task_object = self.task_object
         assert cpu.mem_read(task_object + 16, 4) == struct.pack("<I", self.child)
         # The stock class-six constructor sets the reciprocal pointer at 0x200ab1e4.
-        cpu.mem_write(self.child + 0x88, struct.pack("<I", task_object))
+        assert cpu.mem_read(self.child + 0x88, 4) == struct.pack("<I", task_object)
         for offset in (0x118, 0x124):
             assert cpu.mem_read(self.child + offset, 4) == struct.pack("<I", self.companion)
         assert cpu.mem_read(self.child + 0x158, 4) == struct.pack("<I", 4)
@@ -358,7 +380,7 @@ class ChildAssociation:
         cpu.mem_write(stack, struct.pack("<I", output))
         cpu.mem_write(output, bytes.fromhex("cccccccc"))
         cpu.reg_write(UC_ARM_REG_SP, stack)
-        cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        cpu.reg_write(UC_ARM_REG_R0, self.task_object)
         cpu.reg_write(UC_ARM_REG_R1, 2)
         cpu.reg_write(UC_ARM_REG_R2, 0)
         cpu.reg_write(UC_ARM_REG_R3, 0)
@@ -393,7 +415,54 @@ class ChildAssociation:
         assert cpu.mem_read(request + 0x24, 8) == struct.pack("<II", argument, 190)
         assert cpu.mem_read(request + 0x3c, 4) == struct.pack("<I", (peer + 12) | 1)
 
-    def wait_for_child_event(self) -> int:
+    def enter_supervisor(self, guest: Uc) -> tuple[int, int, int, int, int]:
+        """Supply architectural exception entry using the stopped HEALTH register file."""
+        cpu = self.cpu
+        if not self.suspensions:
+            cpu.mem_map(0xa0003000, 4096, 3)
+        task = struct.unpack("<I", cpu.mem_read(0x203b5b4c, 4))[0]
+        user_pc = guest.reg_read(UC_ARM_REG_PC)
+        user_sp = guest.reg_read(UC_ARM_REG_SP)
+        user_lr = guest.reg_read(UC_ARM_REG_LR)
+        # The application fixture runs ARM code with supervisor defaults. Model user entry.
+        status = guest.reg_read(UC_ARM_REG_CPSR)
+        if status & 31 != 16:
+            status = (status & 0xf0000000) | 0x10
+        cpu.reg_write(UC_ARM_REG_CPSR, 0x1f)
+        for reg in (*range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1), UC_ARM_REG_SP, UC_ARM_REG_LR):
+            cpu.reg_write(reg, guest.reg_read(reg))
+        cpu.reg_write(UC_ARM_REG_CPSR, 0x93)
+        cpu.reg_write(UC_ARM_REG_SPSR, status)
+        cpu.reg_write(UC_ARM_REG_LR, user_pc)
+        cpu.mem_write(0x200c2eb4, struct.pack("<I", task))
+        cpu.mem_protect(0x200c2000, 4096, 3)
+        return task, user_pc, user_sp, user_lr, status
+
+    def suspend_call(self, guest: Uc, handler: int) -> int:
+        """Enter the normal SVC vector and preserve the stock reschedule frame."""
+        cpu = self.cpu
+        saved = cpu.context_save()
+        task, user_pc, user_sp, user_lr, status = self.enter_supervisor(guest)
+        try:
+            cpu.emu_start(0x20001008, handler, count=1024)
+            assert cpu.reg_read(UC_ARM_REG_PC) == handler
+            assert cpu.mem_read(task + 0x14, 16) == struct.pack("<4I", user_lr, user_sp, user_pc, status)
+            cpu.emu_start(handler, 0x200b0a00, count=4096)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0a00
+            assert cpu.mem_read(0x203b5b34, 4) == struct.pack("<I", 1)
+            saved_r0 = struct.unpack("<I", cpu.mem_read(task, 4))[0]
+            for reg in range(UC_ARM_REG_R4, UC_ARM_REG_R11 + 1):
+                if reg not in (UC_ARM_REG_R5, UC_ARM_REG_R6):
+                    assert cpu.mem_read(task + 0x38 + 4 * (reg - UC_ARM_REG_R4), 4) == struct.pack(
+                        "<I", guest.reg_read(reg))
+            self.suspensions.append(dict(task=task, operation=guest.reg_read(UC_ARM_REG_R1),
+                                         saved_r0=saved_r0, pc=user_pc, sp=user_sp, lr=user_lr))
+        finally:
+            cpu.mem_protect(0x200c2000, 4096, 5)
+            cpu.context_restore(saved)
+        return saved_r0
+
+    def wait_for_child_event(self, guest: Uc | None = None) -> int:
         """Execute the empty-event wait and identify the next task from the native queue."""
         cpu = self.cpu
         assert cpu.mem_read(0x203B5B34, 4) == bytes(4)
@@ -402,13 +471,16 @@ class ChildAssociation:
         output = 0x10120
         sentinel = bytes.fromhex("ccccccccdddddddd")
         cpu.mem_write(output, sentinel)
-        cpu.reg_write(UC_ARM_REG_R0, self.space + 0x200)
-        cpu.reg_write(UC_ARM_REG_R1, 1)
-        cpu.reg_write(UC_ARM_REG_R2, output)
-        cpu.reg_write(UC_ARM_REG_R3, output + 4)
-        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-        cpu.emu_start(self.wait_request, 0x11000, count=2048)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        if guest is None:
+            cpu.reg_write(UC_ARM_REG_R0, self.space + 0x200)
+            cpu.reg_write(UC_ARM_REG_R1, 1)
+            cpu.reg_write(UC_ARM_REG_R2, output)
+            cpu.reg_write(UC_ARM_REG_R3, output + 4)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(self.wait_request, 0x11000, count=2048)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        else:
+            assert self.suspend_call(guest, self.wait_request) == 0
         assert cpu.mem_read(output, 8) == sentinel
         assert cpu.mem_read(self.child + 0x158, 4) == struct.pack("<I", 21)
         queue = struct.unpack("<I", cpu.mem_read(0x203B5B48, 4))[0]
@@ -421,7 +493,7 @@ class ChildAssociation:
         cpu.mem_write(0x203B5B34, bytes(4))
         return parent
 
-    def trace_parent_message(self, packet: int, option: int, child_waiting: bool) -> dict[str, int]:
+    def trace_parent_message(self, packet: int, option: int, child_waiting: bool, guest: Uc | None = None) -> dict[str, int]:
         """Execute message selection up to the queued-recipient or empty-peer branch."""
         cpu = self.cpu
         sender = self.companion + 64
@@ -429,31 +501,34 @@ class ChildAssociation:
         queued = peer + 64 if child_waiting else 0
         assert cpu.mem_read(sender + 16, 4) == struct.pack("<I", peer)
         assert cpu.mem_read(peer + 12, 4) == struct.pack("<I", queued)
-        cpu.reg_write(UC_ARM_REG_R0, sender)
-        cpu.reg_write(UC_ARM_REG_R1, packet)
-        cpu.reg_write(UC_ARM_REG_R2, option)
-        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
         branch = 0x200A4DDC if child_waiting else 0x200A4D14
-        cpu.emu_start(self.submit_message, branch, count=256)
-        assert cpu.reg_read(UC_ARM_REG_PC) == branch and cpu.reg_read(UC_ARM_REG_R7) == peer
         active = struct.unpack("<I", cpu.mem_read(0x10400 + 0x124, 4))[0]
-        assert cpu.mem_read(active + 0x24, 4) == struct.pack("<I", packet)
-        if child_waiting:
-            assert cpu.reg_read(UC_ARM_REG_R6) == queued
-            assert cpu.mem_read(peer + 12, 4) == cpu.mem_read(queued + 0x3c, 4) == bytes(4)
-        # Caller buffers are on the application machine. Stop if this schedule tries
-        # to transfer them synchronously before a shared packet model is available.
-        def stop_at_transfer(machine: Uc, pc: int, size: int, data: object) -> None:
-            """Leave any unexpected synchronous transfer at its entry."""
-            machine.emu_stop()
+        if guest is None:
+            cpu.reg_write(UC_ARM_REG_R0, sender)
+            cpu.reg_write(UC_ARM_REG_R1, packet)
+            cpu.reg_write(UC_ARM_REG_R2, option)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(self.submit_message, branch, count=256)
+            assert cpu.reg_read(UC_ARM_REG_PC) == branch and cpu.reg_read(UC_ARM_REG_R7) == peer
+            assert cpu.mem_read(active + 0x24, 4) == struct.pack("<I", packet)
+            if child_waiting:
+                assert cpu.reg_read(UC_ARM_REG_R6) == queued
+                assert cpu.mem_read(peer + 12, 4) == cpu.mem_read(queued + 0x3c, 4) == bytes(4)
+            # Caller buffers are on the application machine. Stop if this schedule tries
+            # to transfer them synchronously before a shared packet model is available.
+            def stop_at_transfer(machine: Uc, pc: int, size: int, data: object) -> None:
+                """Leave any unexpected synchronous transfer at its entry."""
+                machine.emu_stop()
 
-        hook = cpu.hook_add(UC_HOOK_CODE, stop_at_transfer, begin=0x200A3524, end=0x200A3524)
-        try:
-            cpu.emu_start(branch, 0x11000, count=2048)
-        finally:
-            cpu.hook_del(hook)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
-        status = cpu.reg_read(UC_ARM_REG_R0)
+            hook = cpu.hook_add(UC_HOOK_CODE, stop_at_transfer, begin=0x200A3524, end=0x200A3524)
+            try:
+                cpu.emu_start(branch, 0x11000, count=2048)
+            finally:
+                cpu.hook_del(hook)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+            status = cpu.reg_read(UC_ARM_REG_R0)
+        else:
+            status = self.suspend_call(guest, self.submit_message)
         if child_waiting:
             assert status == 49
             assert cpu.mem_read(queued + 0x28, 4) == struct.pack("<I", active)
@@ -647,7 +722,58 @@ class ChildAssociation:
         return dict(selected_task=self.child, bindings=bindings, rows=rows, threshold_stores=thresholds,
                     application_stores=stores, scheduler_pc=cpu.reg_read(UC_ARM_REG_PC))
 
-    def match_pending_parent(self, handle: int, peer_handle: int, argument: int) -> dict[str, int]:
+    def complete_child_call(self, guest: Uc, handler: int) -> dict[str, int]:
+        """Run a returned child's next synchronous service to its user continuation."""
+        cpu = self.cpu
+        task, pc, sp, lr, status = self.enter_supervisor(guest)
+        assert task == self.child and status & 31 == 16
+        entries: list[int] = []
+
+        def observe_handler(machine: Uc, address: int, size: int, data: object) -> None:
+            """Verify the supervisor dispatch reaches the requested service once."""
+            entries.append(address)
+
+        hook = cpu.hook_add(UC_HOOK_CODE, observe_handler, begin=handler, end=handler)
+        try:
+            cpu.emu_start(0x20001008, pc, count=4096)
+            assert entries == [handler]
+            assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_CPSR) == status
+            assert cpu.reg_read(UC_ARM_REG_SP) == sp and cpu.reg_read(UC_ARM_REG_LR) == lr
+        finally:
+            cpu.hook_del(hook)
+            cpu.mem_protect(0x200c2000, 4096, 5)
+        for reg in range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1):
+            guest.reg_write(reg, cpu.reg_read(reg))
+        return dict(status=cpu.reg_read(UC_ARM_REG_R0), r3=cpu.reg_read(UC_ARM_REG_R3),
+                    r5=cpu.reg_read(UC_ARM_REG_R5))
+
+    def resume_message_child(self, guest: Uc) -> dict[str, int]:
+        """Execute dispatcher restore and transfer its user registers to HEALTH."""
+        cpu = self.cpu
+        assert cpu.reg_read(UC_ARM_REG_R7) == self.child
+        [call] = [call for call in self.suspensions if call["task"] == self.child]
+        pc = call["pc"]
+        assert cpu.mem_read(self.child + 0x18, 8) == struct.pack("<II", call["sp"], pc)
+        cpu.mem_protect(0x200c2000, 4096, 3)
+        stack = cpu.reg_read(UC_ARM_REG_SP)
+        # The supervisor handoff reaches the native scheduler in system mode.
+        cpu.reg_write(UC_ARM_REG_CPSR, (cpu.reg_read(UC_ARM_REG_CPSR) & ~31) | 31)
+        cpu.reg_write(UC_ARM_REG_SP, stack)
+        try:
+            cpu.emu_start(0x2009f380, pc, count=4096)
+        finally:
+            cpu.mem_protect(0x200c2000, 4096, 5)
+        assert cpu.reg_read(UC_ARM_REG_PC) == pc
+        status = cpu.reg_read(UC_ARM_REG_CPSR)
+        assert status & 31 == 16 and cpu.reg_read(UC_ARM_REG_SP) == call["sp"]
+        assert cpu.reg_read(UC_ARM_REG_LR) == call["lr"]
+        guest.reg_write(UC_ARM_REG_CPSR, status)
+        for reg in (*range(UC_ARM_REG_R0, UC_ARM_REG_R12 + 1), UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC):
+            guest.reg_write(reg, cpu.reg_read(reg))
+        return dict(operation=call["operation"], pc=pc, sp=call["sp"], status=cpu.reg_read(UC_ARM_REG_R0),
+                    r3=cpu.reg_read(UC_ARM_REG_R3), r5=cpu.reg_read(UC_ARM_REG_R5), r6=cpu.reg_read(UC_ARM_REG_R6))
+
+    def match_pending_parent(self, handle: int, peer_handle: int, argument: int, guest: Uc | None = None) -> dict[str, int]:
         """Follow the child's receive submission when the parent message was queued first."""
         cpu = self.cpu
         assert peer_handle == self.handle + 2
@@ -655,20 +781,23 @@ class ChildAssociation:
         request = self.companion + (handle - self.handle) * 64
         parent = struct.unpack("<I", cpu.mem_read(peer + 12, 4))[0]
         assert parent == struct.unpack("<I", cpu.mem_read(0x10400 + 0x124, 4))[0]
-        cpu.reg_write(UC_ARM_REG_R0, request)
-        cpu.reg_write(UC_ARM_REG_R1, peer_handle)
-        cpu.reg_write(UC_ARM_REG_R2, argument)
-        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-        def stop_at_transfer(machine: Uc, pc: int, size: int, data: object) -> None:
-            """Stop before accessing caller message buffers on another machine."""
-            machine.emu_stop()
+        if guest is None:
+            cpu.reg_write(UC_ARM_REG_R0, request)
+            cpu.reg_write(UC_ARM_REG_R1, peer_handle)
+            cpu.reg_write(UC_ARM_REG_R2, argument)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            def stop_at_transfer(machine: Uc, pc: int, size: int, data: object) -> None:
+                """Stop before accessing caller message buffers on another machine."""
+                machine.emu_stop()
 
-        hook = cpu.hook_add(UC_HOOK_CODE, stop_at_transfer, begin=0x200A3524, end=0x200A3524)
-        try:
-            cpu.emu_start(self.peer_request, 0x11000, count=2048)
-        finally:
-            cpu.hook_del(hook)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+            hook = cpu.hook_add(UC_HOOK_CODE, stop_at_transfer, begin=0x200A3524, end=0x200A3524)
+            try:
+                cpu.emu_start(self.peer_request, 0x11000, count=2048)
+            finally:
+                cpu.hook_del(hook)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        else:
+            assert self.suspend_call(guest, self.peer_request) == 0
         assert cpu.mem_read(peer + 12, 4) == bytes(4)
         assert cpu.mem_read(request + 0x28, 4) == struct.pack("<I", parent)
         assert cpu.mem_read(parent + 0x28, 4) == struct.pack("<I", request)

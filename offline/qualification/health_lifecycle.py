@@ -227,7 +227,16 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             boundary["exploratory_message"] = child_association.transfer_remaining_descriptors(
                 machine, first["source"], first["destination"], (stack["lower"], stack["upper"]),
                 tuple(boundary["child_bounds"]["stored"]))
-        machine.emu_stop()
+            message = boundary["exploratory_message"]
+            for handle, source in message["bindings"]:
+                namespace.receive_reference(handle, source)
+            message["suspensions"] = child_association.suspensions
+            message["returned"] = child_association.resume_message_child(machine)
+            namespace.current = boundary["accepted_frame"]["task"]
+            trace.task = "returned-child"
+            trace.record("task", namespace.current, machine.reg_read(UC_ARM_REG_PC), machine.reg_read(UC_ARM_REG_SP))
+        else:
+            machine.emu_stop()
 
     def kernel(machine: Uc, number: int, data: object) -> None:
         """Stop at the first unmodeled kernel operation with caller evidence."""
@@ -238,7 +247,25 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             boundary["launch_r0_r1_r2"] = [17, 34, 51]
         trace.record("kernel", machine.reg_read(UC_ARM_REG_PC), boundary["r0"], boundary["r1"],
                      machine.reg_read(UC_ARM_REG_R2), machine.reg_read(UC_ARM_REG_R3))
-        if trace.task == "AspaceErrorHandler":
+        if trace.task == "returned-child":
+            message = boundary["exploratory_message"]
+            call = dict(handle=boundary["r0"], operation=boundary["r1"],
+                        pc=machine.reg_read(UC_ARM_REG_PC), argument=machine.reg_read(UC_ARM_REG_R3))
+            message.setdefault("child_calls", []).append(call)
+            allocations = message.setdefault("allocations", [])
+            if allocations:
+                last = allocations[-1]
+                assert read(machine, last["destination"], 4) == last["r3"]
+            if (call["handle"], call["operation"], call["argument"]) == (1, 56, 1) and "event" not in message:
+                message["event"] = child_association.complete_child_call(machine, child_association.wait_request)
+            elif (call["handle"], call["operation"], call["argument"]) == (276, 63, 2) and len(allocations) < 2:
+                destination = read(machine, machine.reg_read(UC_ARM_REG_SP), 4)
+                reply = child_association.complete_child_call(machine, child_association.child_allocator)
+                assert reply["status"] == 0 and reply["r3"] == namespace.allocate()
+                allocations.append(dict(**reply, destination=destination))
+            else:
+                machine.emu_stop()
+        elif trace.task == "AspaceErrorHandler":
             assert suspended_parent is not None
             boundary["child_service_inputs"] = [machine.reg_read(reg) for reg in
                                                 (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)]
@@ -261,7 +288,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                     lower, upper = namespace.tasks[namespace.current].stack_bounds
                     assert lower <= argument < upper
                     if "parent_peer_request" in boundary:
-                        boundary["late_receive"] = child_association.match_pending_parent(allocation["handle"], peer, argument)
+                        boundary["late_receive"] = child_association.match_pending_parent(
+                            allocation["handle"], peer, argument, machine if explore_message else None)
                         dispatch_message(machine, boundary["late_receive"]["receiver_record"])
                         return
                     child_association.submit_peer_request(peer, argument)
@@ -269,7 +297,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                     machine.reg_write(UC_ARM_REG_R0, 0)
                 elif (number, boundary["r0"], boundary["r1"]) == (2, 1, 56) and "late_receive" not in boundary:
                     assert boundary["child_service_inputs"][0] == 1
-                    parent_record = child_association.wait_for_child_event()
+                    parent_record = child_association.wait_for_child_event(machine if explore_message else None)
                     waiting_child = machine.context_save()
                     task = namespace.tasks[namespace.current]
                     boundary["child_wait"] = dict(state=21, selected_record=parent_record,
@@ -590,7 +618,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                                                   words=struct.unpack("<28I", machine.mem_read(packet, 112)),
                                                   option=machine.reg_read(UC_ARM_REG_R5))
             boundary["peer_selection"] = child_association.trace_parent_message(
-                packet, machine.reg_read(UC_ARM_REG_R5), waiting_child is not None)
+                packet, machine.reg_read(UC_ARM_REG_R5), waiting_child is not None, machine if explore_message else None)
             if waiting_child is None:
                 dispatch_first_child(machine)
             else:
@@ -623,7 +651,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     for pair in boundary.get("initial_pairs", []):
         assert tuple(read(cpu, address, 4) for address in pair["destinations"]) == pair["handles"]
     if waiting_child is not None:
-        assert trace.task == "resumed-parent" and namespace.current == 4
+        assert (trace.task, namespace.current) == (("returned-child", 276) if explore_message else ("resumed-parent", 4))
         assert waiting_child.reg_read(UC_ARM_REG_PC) == boundary["child_wait"]["child_pc"]
     if explore:
         if probe_clocks and namespace:

@@ -29,6 +29,7 @@ class HealthObjects:
         self.tasks = {4: Task(None)}
         self.semaphores: dict[int, int | None] = {}
         self.allocators: dict[int, int] = {}
+        self.references: dict[int, int] = {}
         self.completed_request: tuple[int, int] | None = None
         self.next_handle = 272  # after the stock partition's 271 object records
 
@@ -38,6 +39,12 @@ class HealthObjects:
         self.next_handle += 1
         self.allocators[handle] = self.current
         return handle
+
+    def receive_reference(self, handle: int, source: int) -> None:
+        """Reserve a partition-local handle published by the kernel message transfer."""
+        assert handle == self.next_handle
+        self.references[handle] = source
+        self.next_handle += 1
 
     def create_semaphore(self) -> int:
         """Model one unowned semaphore in response to an allocation call."""

@@ -55,7 +55,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert lower <= rows[6][1] <= upper - 4 and rows[6][2] == 4
         saved_input = bytes(guest.mem_read(rows[6][1], 4))
         for address in (first, frame):
-            cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+            cpu.reg_write(UC_ARM_REG_R0, association.task_object if association else 0x10800)
             cpu.reg_write(UC_ARM_REG_R1, address)
             cpu.reg_write(UC_ARM_REG_LR, 0x11000)
             cpu.emu_start(target, 0x11000, count=8000)
@@ -95,7 +95,7 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
         assert initialize and upper == 1405572
         expected = bytearray(cpu.mem_read(child, 0x264))
         struct.pack_into("<I", expected, 14 * 4, upper)
-        cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        cpu.reg_write(UC_ARM_REG_R0, association.task_object if association else 0x10800)
         cpu.reg_write(UC_ARM_REG_R1, 4)
         cpu.reg_write(UC_ARM_REG_R2, upper)
         cpu.reg_write(UC_ARM_REG_R3, 1)
@@ -183,10 +183,16 @@ def main() -> None:
         messages = []
         for priority in (127, 255):
             with gzip.open(args.output / f"message-{priority}.ndjson.gz", "wt") as stream:
-                result = run_frame(image, kernel, Trace(stream, {"task", "kernel"}, 100000),
+                result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
                                    True, True, priority, explore_message=True)
-            messages.append(result["application"]["exploratory_message"])
+            assert result["stop"] == "kernel interface"
+            message = result["application"]["exploratory_message"]
+            assert [item["r3"] for item in message["allocations"]] == [290, 291]
+            assert (message["child_calls"][-1]["handle"], message["child_calls"][-1]["operation"]) == (276, 63)
+            messages.append(message)
         assert messages[0]["rows"] == messages[1]["rows"]
+        assert messages[0]["returned"]["r5"] == messages[1]["event"]["r5"] == 81
+        assert messages[0]["allocations"] == messages[1]["allocations"]
         results["exploratory_messages"] = messages
         resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
         uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)

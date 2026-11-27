@@ -909,7 +909,68 @@
         1405516,
         1405524
       ],
-      "scheduler_pc": 537523072
+      "scheduler_pc": 537523072,
+      "suspensions": [
+        {
+          "task": 68096,
+          "operation": 56,
+          "saved_r0": 0,
+          "pc": 24644208,
+          "sp": 1405328,
+          "lr": 24650084
+        },
+        {
+          "task": 66560,
+          "operation": 152,
+          "saved_r0": 49,
+          "pc": 24644136,
+          "sp": 1404468,
+          "lr": 24646108
+        }
+      ],
+      "returned": {
+        "operation": 56,
+        "pc": 24644208,
+        "sp": 1405328,
+        "status": 0,
+        "r3": 0,
+        "r5": 81,
+        "r6": 1405392
+      },
+      "child_calls": [
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        }
+      ],
+      "allocations": [
+        {
+          "status": 0,
+          "r3": 290,
+          "r5": 0,
+          "destination": 1405932
+        },
+        {
+          "status": 0,
+          "r3": 291,
+          "r5": 0,
+          "destination": 1405928
+        }
+      ]
     },
     {
       "selected_task": 68096,
@@ -1005,7 +1066,79 @@
         1405516,
         1405524
       ],
-      "scheduler_pc": 537523072
+      "scheduler_pc": 537523072,
+      "suspensions": [
+        {
+          "task": 66560,
+          "operation": 152,
+          "saved_r0": 58,
+          "pc": 24644136,
+          "sp": 1404468,
+          "lr": 24646108
+        },
+        {
+          "task": 68096,
+          "operation": 59,
+          "saved_r0": 0,
+          "pc": 24644136,
+          "sp": 1405336,
+          "lr": 24649916
+        }
+      ],
+      "returned": {
+        "operation": 59,
+        "pc": 24644136,
+        "sp": 1405336,
+        "status": 0,
+        "r3": 279,
+        "r5": 1405432,
+        "r6": 1405392
+      },
+      "child_calls": [
+        {
+          "handle": 1,
+          "operation": 56,
+          "pc": 24644208,
+          "argument": 1
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        },
+        {
+          "handle": 276,
+          "operation": 63,
+          "pc": 24644208,
+          "argument": 2
+        }
+      ],
+      "allocations": [
+        {
+          "status": 0,
+          "r3": 290,
+          "r5": 0,
+          "destination": 1405932
+        },
+        {
+          "status": 0,
+          "r3": 291,
+          "r5": 0,
+          "destination": 1405928
+        }
+      ],
+      "event": {
+        "status": 0,
+        "r3": 0,
+        "r5": 81
+      }
     }
   ],
   "matched_parent_instructions": 353,
