@@ -1974,7 +1974,7 @@
           "task": 4,
           "handle": 257,
           "operation": 8,
-          "argument": 61440,
+          "argument": 65535,
           "pc": 24644208
         }
       ],
@@ -2044,7 +2044,7 @@
           "index": 0,
           "status": 0,
           "r3": 4096,
-          "r5": 61440
+          "r5": 65535
         }
       ]
     },
@@ -2362,7 +2362,7 @@
           "task": 4,
           "handle": 257,
           "operation": 8,
-          "argument": 61440,
+          "argument": 65535,
           "pc": 24644208
         }
       ],
@@ -2406,11 +2406,623 @@
           "index": 0,
           "status": 0,
           "r3": 4096,
-          "r5": 61440
+          "r5": 65535
         }
       ]
     }
   ],
+  "exploratory_regions": [
+    {
+      "attributes": 0,
+      "priority": 127,
+      "region_queries": [
+        {
+          "handle": 257,
+          "index": 0,
+          "status": 0,
+          "r3": 4096,
+          "r5": 65535
+        },
+        {
+          "handle": 258,
+          "index": 3,
+          "status": 0,
+          "r3": 782336,
+          "r5": 786431
+        },
+        {
+          "handle": 259,
+          "index": 10,
+          "status": 0,
+          "r3": 1847296,
+          "r5": 6291455
+        },
+        {
+          "handle": 260,
+          "index": 12,
+          "status": 0,
+          "r3": 23068672,
+          "r5": 24641535
+        },
+        {
+          "handle": 261,
+          "index": 14,
+          "status": 0,
+          "r3": 24662016,
+          "r5": 24674303
+        },
+        {
+          "handle": 262,
+          "index": 16,
+          "status": 0,
+          "r3": 24678400,
+          "r5": 24772607
+        },
+        {
+          "handle": 263,
+          "index": 19,
+          "status": 0,
+          "r3": 24989696,
+          "r5": 25001983
+        },
+        {
+          "handle": 264,
+          "index": 21,
+          "status": 0,
+          "r3": 25010176,
+          "r5": 25690111
+        },
+        {
+          "handle": 265,
+          "index": 23,
+          "status": 0,
+          "r3": 25718784,
+          "r5": 25722879
+        },
+        {
+          "handle": 266,
+          "index": 25,
+          "status": 0,
+          "r3": 25726976,
+          "r5": 25739263
+        },
+        {
+          "handle": 267,
+          "index": 27,
+          "status": 0,
+          "r3": 25743360,
+          "r5": 29360127
+        },
+        {
+          "handle": 268,
+          "index": 29,
+          "status": 0,
+          "r3": 29609984,
+          "r5": 29622271
+        },
+        {
+          "handle": 269,
+          "index": 31,
+          "status": 0,
+          "r3": 29634560,
+          "r5": 29638655
+        },
+        {
+          "handle": 270,
+          "index": 33,
+          "status": 0,
+          "r3": 29679616,
+          "r5": 32505855
+        },
+        {
+          "handle": 271,
+          "index": 63,
+          "status": 0,
+          "r3": 32636928,
+          "r5": 33554431
+        }
+      ],
+      "space_fields": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          796968
+        ],
+        [
+          2,
+          64
+        ],
+        [
+          1,
+          7
+        ]
+      ],
+      "service_request": {
+        "address": 1404320,
+        "verb": "procure",
+        "name": "PJFSClientConnection",
+        "first_words": [
+          65,
+          1404412,
+          57,
+          0
+        ],
+        "boot_record": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "attributes": 0,
+      "priority": 255,
+      "region_queries": [
+        {
+          "handle": 257,
+          "index": 0,
+          "status": 0,
+          "r3": 4096,
+          "r5": 65535
+        },
+        {
+          "handle": 258,
+          "index": 3,
+          "status": 0,
+          "r3": 782336,
+          "r5": 786431
+        },
+        {
+          "handle": 259,
+          "index": 10,
+          "status": 0,
+          "r3": 1847296,
+          "r5": 6291455
+        },
+        {
+          "handle": 260,
+          "index": 12,
+          "status": 0,
+          "r3": 23068672,
+          "r5": 24641535
+        },
+        {
+          "handle": 261,
+          "index": 14,
+          "status": 0,
+          "r3": 24662016,
+          "r5": 24674303
+        },
+        {
+          "handle": 262,
+          "index": 16,
+          "status": 0,
+          "r3": 24678400,
+          "r5": 24772607
+        },
+        {
+          "handle": 263,
+          "index": 19,
+          "status": 0,
+          "r3": 24989696,
+          "r5": 25001983
+        },
+        {
+          "handle": 264,
+          "index": 21,
+          "status": 0,
+          "r3": 25010176,
+          "r5": 25690111
+        },
+        {
+          "handle": 265,
+          "index": 23,
+          "status": 0,
+          "r3": 25718784,
+          "r5": 25722879
+        },
+        {
+          "handle": 266,
+          "index": 25,
+          "status": 0,
+          "r3": 25726976,
+          "r5": 25739263
+        },
+        {
+          "handle": 267,
+          "index": 27,
+          "status": 0,
+          "r3": 25743360,
+          "r5": 29360127
+        },
+        {
+          "handle": 268,
+          "index": 29,
+          "status": 0,
+          "r3": 29609984,
+          "r5": 29622271
+        },
+        {
+          "handle": 269,
+          "index": 31,
+          "status": 0,
+          "r3": 29634560,
+          "r5": 29638655
+        },
+        {
+          "handle": 270,
+          "index": 33,
+          "status": 0,
+          "r3": 29679616,
+          "r5": 32505855
+        },
+        {
+          "handle": 271,
+          "index": 63,
+          "status": 0,
+          "r3": 32636928,
+          "r5": 33554431
+        }
+      ],
+      "space_fields": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          796968
+        ],
+        [
+          2,
+          64
+        ],
+        [
+          1,
+          7
+        ]
+      ],
+      "service_request": {
+        "address": 1404320,
+        "verb": "procure",
+        "name": "PJFSClientConnection",
+        "first_words": [
+          65,
+          1404412,
+          57,
+          0
+        ],
+        "boot_record": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "attributes": 7,
+      "priority": 127,
+      "region_queries": [
+        {
+          "handle": 257,
+          "index": 0,
+          "status": 0,
+          "r3": 4096,
+          "r5": 65535
+        },
+        {
+          "handle": 258,
+          "index": 3,
+          "status": 0,
+          "r3": 782336,
+          "r5": 786431
+        },
+        {
+          "handle": 259,
+          "index": 10,
+          "status": 0,
+          "r3": 1847296,
+          "r5": 6291455
+        },
+        {
+          "handle": 260,
+          "index": 12,
+          "status": 0,
+          "r3": 23068672,
+          "r5": 24641535
+        },
+        {
+          "handle": 261,
+          "index": 14,
+          "status": 0,
+          "r3": 24662016,
+          "r5": 24674303
+        },
+        {
+          "handle": 262,
+          "index": 16,
+          "status": 0,
+          "r3": 24678400,
+          "r5": 24772607
+        },
+        {
+          "handle": 263,
+          "index": 19,
+          "status": 0,
+          "r3": 24989696,
+          "r5": 25001983
+        },
+        {
+          "handle": 264,
+          "index": 21,
+          "status": 0,
+          "r3": 25010176,
+          "r5": 25690111
+        },
+        {
+          "handle": 265,
+          "index": 23,
+          "status": 0,
+          "r3": 25718784,
+          "r5": 25722879
+        },
+        {
+          "handle": 266,
+          "index": 25,
+          "status": 0,
+          "r3": 25726976,
+          "r5": 25739263
+        },
+        {
+          "handle": 267,
+          "index": 27,
+          "status": 0,
+          "r3": 25743360,
+          "r5": 29360127
+        },
+        {
+          "handle": 268,
+          "index": 29,
+          "status": 0,
+          "r3": 29609984,
+          "r5": 29622271
+        },
+        {
+          "handle": 269,
+          "index": 31,
+          "status": 0,
+          "r3": 29634560,
+          "r5": 29638655
+        },
+        {
+          "handle": 270,
+          "index": 33,
+          "status": 0,
+          "r3": 29679616,
+          "r5": 32505855
+        },
+        {
+          "handle": 271,
+          "index": 63,
+          "status": 0,
+          "r3": 32636928,
+          "r5": 33554431
+        }
+      ],
+      "space_fields": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          796968
+        ],
+        [
+          2,
+          64
+        ],
+        [
+          1,
+          7
+        ]
+      ],
+      "service_request": {
+        "address": 1404320,
+        "verb": "procure",
+        "name": "PJFSClientConnection",
+        "first_words": [
+          65,
+          1404412,
+          57,
+          0
+        ],
+        "boot_record": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "attributes": 7,
+      "priority": 255,
+      "region_queries": [
+        {
+          "handle": 257,
+          "index": 0,
+          "status": 0,
+          "r3": 4096,
+          "r5": 65535
+        },
+        {
+          "handle": 258,
+          "index": 3,
+          "status": 0,
+          "r3": 782336,
+          "r5": 786431
+        },
+        {
+          "handle": 259,
+          "index": 10,
+          "status": 0,
+          "r3": 1847296,
+          "r5": 6291455
+        },
+        {
+          "handle": 260,
+          "index": 12,
+          "status": 0,
+          "r3": 23068672,
+          "r5": 24641535
+        },
+        {
+          "handle": 261,
+          "index": 14,
+          "status": 0,
+          "r3": 24662016,
+          "r5": 24674303
+        },
+        {
+          "handle": 262,
+          "index": 16,
+          "status": 0,
+          "r3": 24678400,
+          "r5": 24772607
+        },
+        {
+          "handle": 263,
+          "index": 19,
+          "status": 0,
+          "r3": 24989696,
+          "r5": 25001983
+        },
+        {
+          "handle": 264,
+          "index": 21,
+          "status": 0,
+          "r3": 25010176,
+          "r5": 25690111
+        },
+        {
+          "handle": 265,
+          "index": 23,
+          "status": 0,
+          "r3": 25718784,
+          "r5": 25722879
+        },
+        {
+          "handle": 266,
+          "index": 25,
+          "status": 0,
+          "r3": 25726976,
+          "r5": 25739263
+        },
+        {
+          "handle": 267,
+          "index": 27,
+          "status": 0,
+          "r3": 25743360,
+          "r5": 29360127
+        },
+        {
+          "handle": 268,
+          "index": 29,
+          "status": 0,
+          "r3": 29609984,
+          "r5": 29622271
+        },
+        {
+          "handle": 269,
+          "index": 31,
+          "status": 0,
+          "r3": 29634560,
+          "r5": 29638655
+        },
+        {
+          "handle": 270,
+          "index": 33,
+          "status": 0,
+          "r3": 29679616,
+          "r5": 32505855
+        },
+        {
+          "handle": 271,
+          "index": 63,
+          "status": 0,
+          "r3": 32636928,
+          "r5": 33554431
+        }
+      ],
+      "space_fields": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          796968
+        ],
+        [
+          2,
+          64
+        ],
+        [
+          1,
+          7
+        ]
+      ],
+      "service_request": {
+        "address": 1404320,
+        "verb": "procure",
+        "name": "PJFSClientConnection",
+        "first_words": [
+          65,
+          1404412,
+          57,
+          0
+        ],
+        "boot_record": [
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "unbound_service": {
+    "status": 5,
+    "next_request": {
+      "task": 4,
+      "handle": 4,
+      "operation": 162,
+      "argument": 1404032,
+      "pc": 24644108
+    }
+  },
   "matched_parent_instructions": 353,
   "alternate_parent": {
     "kernel": {

@@ -114,7 +114,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             submit_child_frame: Callable[[Uc, int, int], tuple[int, int]] | None = None,
             set_child_stack_register: Callable[[int], None] | None = None,
             child_association: ChildAssociation | None = None, explore_message: bool = False,
-            model_space_owner: bool = False) -> dict:
+            model_space_owner: bool = False, region_attributes: int | None = None,
+            unbound_service: bool = False) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -315,8 +316,47 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 kind, owner, index = struct.unpack_from("<3I", image, translate + objects + 32 * (handle - 1))
                 assert (kind, owner) == (3, 8) and index < count
                 region = regions[index]
-                reply = child_association.query_local_region(machine, handle, region["base"], region["length"])
+                reply = child_association.query_local_region(machine, handle, region["base"], region["length"], region_attributes)
                 message.setdefault("region_queries", []).append(dict(handle=handle, index=index, **reply))
+            elif trace.task == "completed-parent" and region_attributes is not None and service[1] == 8 and 257 <= service[0] <= 271:
+                reply = child_association.complete_task_call(machine, 0x200A8C30)
+                assert reply["status"] == 0 and reply["r3"] == region_attributes
+                message.setdefault("attribute_queries", []).append(dict(handle=service[0], attributes=reply["r3"]))
+            elif trace.task == "completed-parent" and region_attributes is not None and service[1] == 6 and 257 <= service[0] <= 271:
+                peer = machine.reg_read(UC_ARM_REG_R3)
+                known = {item["handle"]: item for item in message["region_queries"]}
+                assert known[peer]["r5"] + 1 != known[service[0]]["r3"]
+                reply = child_association.complete_task_call(machine, 0x200A8920)
+                assert reply["status"] == 39
+                message.setdefault("noncontiguous_pairs", []).append([service[0], peer, reply["status"]])
+            elif trace.task == "completed-parent" and region_attributes is not None and service == (0, 6):
+                peer = machine.reg_read(UC_ARM_REG_R3)
+                reply = child_association.complete_task_call(machine, 0x200A8920, admitted=False)
+                assert reply["status"] == 16
+                message.setdefault("null_region_pairs", []).append([0, peer, reply["status"]])
+            elif trace.task == "completed-parent" and region_attributes is not None and service == (1, 172):
+                selector, index, value = (machine.reg_read(reg) for reg in (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6))
+                assert selector == 3 and index in (0, 1, 2)
+                reply = child_association.complete_task_call(machine, 0x200B0484)
+                assert reply["status"] == 0
+                assert child_association.cpu.mem_read(child_association.space + 0x194 + index * 4, 4) == struct.pack("<I", value)
+                message.setdefault("space_fields", []).append([index, value])
+            elif trace.task == "completed-parent" and service == (5, 152):
+                address = machine.reg_read(UC_ARM_REG_R3)
+                kind, buffer, size, flags = struct.unpack("<4I", machine.mem_read(address, 16))
+                assert kind == 65 and 0 < size <= 256 and stack_base <= buffer <= stack_top - size
+                verb, name, _ = bytes(machine.mem_read(buffer, size)).split(b" ", 2)
+                message["initial_service_message"] = dict(address=address, verb=verb.decode("ascii"),
+                    name=name.removeprefix(b"name=").decode("ascii"),
+                    first_words=[kind, buffer, size, flags],
+                    boot_record=list(struct.unpack_from("<8I", image, translate + objects + 4 * 32)))
+                if unbound_service:
+                    assert child_association.cpu.mem_read(child_association.direct_base + 4 * 64, 64) == bytes(64)
+                    reply = child_association.complete_task_call(machine, child_association.submit_message, admitted=False)
+                    assert reply["status"] == 5
+                    message["unbound_service_status"] = reply["status"]
+                else:
+                    machine.emu_stop()
             elif trace.task == "completed-parent" and service == (4, 104):
                 reply = child_association.complete_task_call(machine, child_association.stack_getter)
                 assert (reply["r3"], reply["r5"]) == (stack_base, stack_top)
@@ -390,9 +430,9 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             assert index < region_count
             base, length = struct.unpack_from("<2I", image, translate + region_table + 32 * index + 8)
             assumptions.append("region query succeeds with partition-zero descriptor bounds")
-            boundary.update(region_base=base, region_length=length)
+            boundary.update(region_base=base, region_length=length, region_end=base + length - 1)
             machine.reg_write(UC_ARM_REG_R3, base)
-            machine.reg_write(UC_ARM_REG_R5, length)
+            machine.reg_write(UC_ARM_REG_R5, boundary["region_end"])
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif (reject_region and processor_result and not assumptions and
               (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 2, 7, 0x17829C8)):

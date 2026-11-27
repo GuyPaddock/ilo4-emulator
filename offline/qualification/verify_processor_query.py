@@ -99,7 +99,7 @@ def verify_region_query(kernel: bytes, address: int, length: int) -> None:
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 7)
     assert (target, adapter, kind) == (0x200A8BEC, 6, 4)
     cpu = make_service_machine(kernel, None)
-    fields = struct.pack("<II", address, length)
+    fields = struct.pack("<II", address, address + length - 1)
     cpu.mem_write(0x10818, fields)
     cpu.mem_write(0x10000, b"X" * 12)
     cpu.reg_write(UC_ARM_REG_R2, 0x10008)

@@ -18,7 +18,7 @@ from verify_processor_query import load_kernel, make_service_machine
 
 def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None, parent_priority: int = 255,
               initial_handle: int = 7, map_child_stack: bool = True, explore_message: bool = False, object_limit: int = 291,
-              model_space_owner: bool = False) -> dict:
+              model_space_owner: bool = False, region_attributes: int | None = None, unbound_service: bool = False) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -129,7 +129,8 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linke
                          missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True,
                          write_child_name=True, apply_child_priority=True, set_child_timer=True,
                          complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register,
-                         child_association=association, explore_message=explore_message, model_space_owner=model_space_owner)
+                         child_association=association, explore_message=explore_message, model_space_owner=model_space_owner,
+                         region_attributes=region_attributes, unbound_service=unbound_service)
     except MissingChildContext:
         assert not initialize and evidence
         return evidence
@@ -225,10 +226,38 @@ def main() -> None:
             message = growth["application"]["exploratory_message"]
             assert [item["handle"] for item in message["parent_semaphores"]] == [293, 294, 295]
             assert [item["r3"] for item in message["allocations"]] == [290, 291, 292]
-            assert message["region_queries"] == [dict(handle=257, index=0, status=0, r3=4096, r5=61440)]
+            assert message["region_queries"] == [dict(handle=257, index=0, status=0, r3=4096, r5=65535)]
             stop = message["after_completion"][-1]
             assert (stop["task"], stop["handle"], stop["operation"]) == (4, 257, 8)
             results.setdefault("modeled_growth", []).append(message)
+        region_runs = []
+        for attributes in (0, 7):
+            for priority in (127, 255):
+                with gzip.open(args.output / f"regions-{attributes}-{priority}.ndjson.gz", "wt") as stream:
+                    result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
+                                       True, True, priority, explore_message=True, model_space_owner=True,
+                                       region_attributes=attributes)
+                message = result["application"]["exploratory_message"]
+                handles = list(range(257, 272))
+                assert [query["handle"] for query in message["region_queries"]] == handles
+                assert message["attribute_queries"] == [dict(handle=h, attributes=attributes) for h in handles]
+                assert message["noncontiguous_pairs"] == [[h, h - 1, 39] for h in handles[1:]]
+                assert message["null_region_pairs"] == [[0, h, 16] for h in handles[1:]]
+                assert [item["handle"] for item in message["parent_semaphores"]] == list(range(293, 298))
+                assert message["space_fields"] == [[1, 0], [0, 796968], [2, 64], [1, 7]]
+                request = message["initial_service_message"]
+                assert (request["verb"], request["name"]) == ("procure", "PJFSClientConnection")
+                region_runs.append(dict(attributes=attributes, priority=priority, region_queries=message["region_queries"],
+                                        space_fields=message["space_fields"], service_request=request))
+        results["exploratory_regions"] = region_runs
+        with gzip.open(args.output / "service-unbound.ndjson.gz", "wt") as stream:
+            result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
+                               True, True, 255, explore_message=True, model_space_owner=True,
+                               region_attributes=7, unbound_service=True)
+        message = result["application"]["exploratory_message"]
+        stop = message["after_completion"][-1]
+        assert (stop["handle"], stop["operation"]) == (4, 162)
+        results["unbound_service"] = dict(status=message["unbound_service_status"], next_request=stop)
         resumed = parent_continuation(args.output / "companion-child-selected.ndjson.gz", True)
         uninterrupted = parent_continuation(args.output / "companion-linked.ndjson.gz", False)
         assert resumed == uninterrupted and len(resumed) == 353

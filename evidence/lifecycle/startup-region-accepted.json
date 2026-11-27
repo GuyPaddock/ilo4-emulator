@@ -490,6 +490,7 @@
     "lr": 24645800,
     "region_base": 798720,
     "region_length": 524288,
+    "region_end": 1323007,
     "libc_error": 1,
     "processor_query": {
       "task": 4,

@@ -749,7 +749,7 @@ class ChildAssociation:
         return dict(selected_task=self.child, bindings=bindings, rows=rows, threshold_stores=thresholds,
                     application_stores=stores, scheduler_pc=cpu.reg_read(UC_ARM_REG_PC))
 
-    def complete_task_call(self, guest: Uc, handler: int) -> dict[str, int]:
+    def complete_task_call(self, guest: Uc, handler: int, *, admitted: bool = True) -> dict[str, int]:
         """Run the current task's synchronous service through return to its user continuation."""
         cpu = self.cpu
         task, pc, sp, lr, status = self.enter_supervisor(guest)
@@ -770,7 +770,7 @@ class ChildAssociation:
         hook = cpu.hook_add(UC_HOOK_CODE, observe_handler, begin=handler, end=handler)
         try:
             cpu.emu_start(0x20001008, pc, count=4096)
-            assert entries == [handler]
+            assert entries == ([handler] if admitted else [])
             for record, value in queried:
                 assert cpu.mem_read(record + 12, 4) == bytes(4) and cpu.reg_read(UC_ARM_REG_R3) == value
             assert cpu.reg_read(UC_ARM_REG_PC) == pc and cpu.reg_read(UC_ARM_REG_CPSR) == status
@@ -783,16 +783,21 @@ class ChildAssociation:
         return dict(status=cpu.reg_read(UC_ARM_REG_R0), r3=cpu.reg_read(UC_ARM_REG_R3),
                     r5=cpu.reg_read(UC_ARM_REG_R5))
 
-    def query_local_region(self, guest: Uc, handle: int, base: int, length: int) -> dict[str, int]:
+    def query_local_region(self, guest: Uc, handle: int, base: int, length: int,
+                           attributes: int | None = None) -> dict[str, int]:
         """Supply the boot-described region binding and execute the stock bounds query."""
         record = self.page + (handle - 1 - self.direct_count) * 64
-        fields = struct.pack("<II", base, length)
+        end = base + length - 1
+        fields = struct.pack("<II", base, end)
         if self.cpu.mem_read(record, 64) == bytes(64):
             self.cpu.mem_write(record, struct.pack("<I", handle << 6 | 4))
             self.cpu.mem_write(record + 24, fields)
+            if attributes is not None:
+                # Match the indexed virtual-region constructor with modeled attribute input.
+                self.cpu.mem_write(record + 16, struct.pack("<II", (attributes << 12) | 11, self.space))
         assert self.cpu.mem_read(record + 24, 8) == fields
         reply = self.complete_task_call(guest, 0x200A8BEC)
-        assert (reply["status"], reply["r3"], reply["r5"]) == (0, base, length)
+        assert (reply["status"], reply["r3"], reply["r5"]) == (0, base, end)
         return reply
 
     def finish_message(self, guest: Uc, child_request: int) -> dict:
