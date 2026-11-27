@@ -199,6 +199,22 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
     suspended_parent = None
     waiting_child = None
 
+    def dispatch_first_child(machine: Uc) -> None:
+        """Suspend the parent and dispatch the selected child from the prepared register frame."""
+        nonlocal suspended_parent
+        assert child_association and cold_context is not None and namespace and suspended_parent is None
+        suspended_parent = machine.context_save()
+        entry, sp, lr, r4, r5 = child_association.child_registers()
+        task_id = boundary["accepted_frame"]["task"]
+        namespace.dispatch(task_id, entry, sp)
+        machine.context_restore(cold_context)
+        for reg, value in ((UC_ARM_REG_LR, lr), (UC_ARM_REG_R4, r4), (UC_ARM_REG_R5, r5),
+                           (UC_ARM_REG_SP, sp), (UC_ARM_REG_PC, entry)):
+            machine.reg_write(reg, value)
+        trace.task = "AspaceErrorHandler"
+        trace.record("task", task_id, entry, sp)
+        assumptions.append("modeled context switch restores submitted child registers; other registers use launch defaults")
+
     def kernel(machine: Uc, number: int, data: object) -> None:
         """Stop at the first unmodeled kernel operation with caller evidence."""
         nonlocal suspended_parent, waiting_child
@@ -214,7 +230,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                                                 (UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)]
             boundary["suspended_parent"] = dict(pc=suspended_parent.reg_read(UC_ARM_REG_PC),
                                                 sp=suspended_parent.reg_read(UC_ARM_REG_SP),
-                                                status=suspended_parent.reg_read(UC_ARM_REG_R0))
+                                                saved_r0=suspended_parent.reg_read(UC_ARM_REG_R0))
             if (number, boundary["r0"], boundary["r1"]) == (2, namespace.current, 63) and "child_allocation" not in boundary:
                 assert boundary["child_service_inputs"] == [2, 0, 0]
                 destination = read(machine, machine.reg_read(UC_ARM_REG_SP), 4)
@@ -230,10 +246,14 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                     assert peer == boundary["published_peers"][1]
                     lower, upper = namespace.tasks[namespace.current].stack_bounds
                     assert lower <= argument < upper
+                    if "parent_peer_request" in boundary:
+                        boundary["late_receive"] = child_association.match_pending_parent(allocation["handle"], peer, argument)
+                        machine.reg_write(UC_ARM_REG_R0, 0)
+                        return
                     child_association.submit_peer_request(peer, argument)
                     boundary["peer_request"] = dict(source=allocation["handle"], peer=peer, argument=argument)
                     machine.reg_write(UC_ARM_REG_R0, 0)
-                elif (number, boundary["r0"], boundary["r1"]) == (2, 1, 56):
+                elif (number, boundary["r0"], boundary["r1"]) == (2, 1, 56) and "late_receive" not in boundary:
                     assert boundary["child_service_inputs"][0] == 1
                     parent_record = child_association.wait_for_child_event()
                     waiting_child = machine.context_save()
@@ -526,17 +546,7 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R0, 0)
             if pending:
                 assert selected == child_association.child and cold_context is not None
-                suspended_parent = machine.context_save()
-                entry, sp, lr, r4, r5 = child_association.child_registers()
-                task_id = boundary["accepted_frame"]["task"]
-                namespace.dispatch(task_id, entry, sp)
-                machine.context_restore(cold_context)
-                for reg, value in ((UC_ARM_REG_LR, lr), (UC_ARM_REG_R4, r4), (UC_ARM_REG_R5, r5),
-                                   (UC_ARM_REG_SP, sp), (UC_ARM_REG_PC, entry)):
-                    machine.reg_write(reg, value)
-                trace.task = "AspaceErrorHandler"
-                trace.record("task", task_id, entry, sp)
-                assumptions.append("modeled context switch restores submitted child registers; other registers use launch defaults")
+                dispatch_first_child(machine)
         elif (child_association and "child_activation" in boundary and number == 2
               and (boundary["r0"], boundary["r1"]) == (4, 116) and machine.reg_read(UC_ARM_REG_R3) == 0
               and "initial_companion" not in boundary):
@@ -567,7 +577,12 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                                                   option=machine.reg_read(UC_ARM_REG_R5))
             boundary["peer_selection"] = child_association.trace_parent_message(
                 packet, machine.reg_read(UC_ARM_REG_R5), waiting_child is not None)
-            machine.emu_stop()
+            if waiting_child is None:
+                dispatch_first_child(machine)
+            else:
+                boundary["dispatch_transfer"] = child_association.dispatch_matched_request(
+                    boundary["peer_selection"]["queued_record"])
+                machine.emu_stop()
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.

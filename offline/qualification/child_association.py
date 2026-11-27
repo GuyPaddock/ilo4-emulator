@@ -331,8 +331,8 @@ class ChildAssociation:
     def allocate_child_object(self, handle: int) -> int:
         """Run the child’s observed operation 63 on the remaining slot in its address space."""
         cpu = self.cpu
-        assert handle == self.handle + 3
-        record = self.companion + 192
+        assert self.handle < handle < 291
+        record = self.companion + (handle - self.handle) * 64
         assert cpu.mem_read(self.space + 0x34, 4) == struct.pack("<I", record)
         assert cpu.mem_read(self.child + 0x12c, 4) == bytes(4)
         output = 0x10118
@@ -448,3 +448,52 @@ class ChildAssociation:
         assert cpu.mem_read(0x203B5B34, 4) == struct.pack("<I", 1)
         assert cpu.mem_read(queue, 4) == struct.pack("<I", self.child)
         return dict(branch=branch, queued_record=queued, handler_status=status, selected_task=self.child)
+
+    def dispatch_matched_request(self, receiver: int) -> dict[str, int]:
+        """Follow the selected child's dispatch to the message-copy boundary."""
+        cpu = self.cpu
+        queue = struct.unpack("<I", cpu.mem_read(0x203B5B48, 4))[0]
+        selected = struct.unpack("<I", cpu.mem_read(queue, 4))[0]
+        assert selected == self.child
+        sender = struct.unpack("<I", cpu.mem_read(receiver + 0x28, 4))[0]
+        assert sender and cpu.mem_read(sender + 0x28, 4) == struct.pack("<I", receiver)
+        # Model the outer scheduler's selected-task publication and inactive trace option.
+        cpu.mem_write(0x203B5B4C, struct.pack("<I", selected))
+        cpu.reg_write(UC_ARM_REG_R7, selected)
+        cpu.reg_write(UC_ARM_REG_R6, 0x203B5B30)
+        cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+        cpu.mem_write(0x11f08, bytes(4))
+        cpu.emu_start(0x2009F05C, 0x200A3524, count=160)
+        target = cpu.reg_read(UC_ARM_REG_PC)
+        assert target == 0x200A3524
+        assert cpu.reg_read(UC_ARM_REG_R0) == sender and cpu.reg_read(UC_ARM_REG_R1) == receiver
+        assert cpu.mem_read(0x203B5B40, 4) == struct.pack("<I", receiver)
+        return dict(entry=target, caller=cpu.reg_read(UC_ARM_REG_LR) - 4,
+                    sender_record=sender, receiver_record=receiver)
+
+    def match_pending_parent(self, handle: int, peer_handle: int, argument: int) -> dict[str, int]:
+        """Follow the child's receive submission when the parent message was queued first."""
+        cpu = self.cpu
+        assert peer_handle == self.handle + 2
+        peer = self.companion + 128
+        request = self.companion + (handle - self.handle) * 64
+        parent = struct.unpack("<I", cpu.mem_read(peer + 12, 4))[0]
+        assert parent == struct.unpack("<I", cpu.mem_read(0x10400 + 0x124, 4))[0]
+        cpu.reg_write(UC_ARM_REG_R0, request)
+        cpu.reg_write(UC_ARM_REG_R1, peer_handle)
+        cpu.reg_write(UC_ARM_REG_R2, argument)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        def stop_at_transfer(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Stop before accessing caller message buffers on another machine."""
+            machine.emu_stop()
+
+        hook = cpu.hook_add(UC_HOOK_CODE, stop_at_transfer, begin=0x200A3524, end=0x200A3524)
+        try:
+            cpu.emu_start(self.peer_request, 0x11000, count=2048)
+        finally:
+            cpu.hook_del(hook)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(peer + 12, 4) == bytes(4)
+        assert cpu.mem_read(request + 0x28, 4) == struct.pack("<I", parent)
+        assert cpu.mem_read(parent + 0x28, 4) == struct.pack("<I", request)
+        return dict(handler_status=0, sender_record=parent, receiver_record=request)

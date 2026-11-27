@@ -142,7 +142,7 @@ def parent_continuation(trace: Path, interrupted: bool) -> list[int]:
                 recording = task == "resumed-parent"
             elif kind == "kernel" and fields[1:3] == [276, 54]:
                 recording = True
-            if recording and kind == "instruction":
+            if recording and kind == "instruction" and task in ("startup", "resumed-parent"):
                 addresses.append(fields[0])
     return addresses
 
@@ -163,7 +163,7 @@ def main() -> None:
     if args.companion:
         results = {}
         for linked, name, priority, stop in ((False, "missing", 255, (4, 162)),
-                                             (True, "linked", 255, (278, 152)),
+                                             (True, "linked", 255, (1, 56)),
                                              (True, "child-selected", 127, (278, 152))):
             with gzip.open(args.output / f"companion-{name}.ndjson.gz", "wt") as stream:
                 result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),

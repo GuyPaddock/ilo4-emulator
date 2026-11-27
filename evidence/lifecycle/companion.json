@@ -177,9 +177,9 @@
         "launch_sp": 1404928
       },
       "interrupt": 2,
-      "r0": 278,
-      "r1": 152,
-      "lr": 24646108,
+      "r0": 1,
+      "r1": 56,
+      "lr": 24650084,
       "creation_sizes": [
         18,
         0
@@ -376,6 +376,26 @@
         "handler_status": 58,
         "selected_task": 68096
       },
+      "child_service_inputs": [
+        1,
+        1405432,
+        1405392
+      ],
+      "suspended_parent": {
+        "pc": 24644136,
+        "sp": 1404468,
+        "saved_r0": 278
+      },
+      "child_allocation": {
+        "owner": 276,
+        "handle": 285,
+        "destination": 1405404
+      },
+      "late_receive": {
+        "handler_status": 0,
+        "sender_record": 74624,
+        "receiver_record": 94656
+      },
       "allocated_semaphores": {
         "272": null,
         "273": null,
@@ -416,12 +436,13 @@
         "operation 137 uses a pre-dispatch child with zero initial flags and queue link",
         "local object 1 backs the current address space with modeled free records through handle 291",
         "initial task is the sole runnable task before child activation with effective weight one",
-        "initial companion receives modeled local slot 7 during initial task construction"
+        "initial companion receives modeled local slot 7 during initial task construction",
+        "modeled context switch restores submitted child registers; other registers use launch defaults"
       ]
     },
     "stop": "kernel interface",
-    "pc": 24644136,
-    "instruction_events": 58840
+    "pc": 24644208,
+    "instruction_events": 58970
   },
   "child-selected": {
     "kernel": {
@@ -583,7 +604,7 @@
       "suspended_parent": {
         "pc": 24644108,
         "sp": 1404588,
-        "status": 0
+        "saved_r0": 0
       },
       "child_allocation": {
         "owner": 276,
@@ -665,6 +686,12 @@
         "handler_status": 49,
         "selected_task": 68096
       },
+      "dispatch_transfer": {
+        "entry": 537539876,
+        "caller": 537522832,
+        "sender_record": 74624,
+        "receiver_record": 94336
+      },
       "allocated_semaphores": {
         "272": null,
         "273": null,
@@ -731,9 +758,9 @@
         "launch_sp": 1404928
       },
       "interrupt": 2,
-      "r0": 278,
-      "r1": 152,
-      "lr": 24646108,
+      "r0": 1,
+      "r1": 56,
+      "lr": 24650084,
       "creation_sizes": [
         18,
         0
@@ -930,6 +957,26 @@
         "handler_status": 58,
         "selected_task": 68096
       },
+      "child_service_inputs": [
+        1,
+        1405432,
+        1405392
+      ],
+      "suspended_parent": {
+        "pc": 24644136,
+        "sp": 1404468,
+        "saved_r0": 278
+      },
+      "child_allocation": {
+        "owner": 276,
+        "handle": 285,
+        "destination": 1405404
+      },
+      "late_receive": {
+        "handler_status": 0,
+        "sender_record": 74688,
+        "receiver_record": 94656
+      },
       "allocated_semaphores": {
         "272": null,
         "273": null,
@@ -970,11 +1017,12 @@
         "operation 137 uses a pre-dispatch child with zero initial flags and queue link",
         "local object 1 backs the current address space with modeled free records through handle 291",
         "initial task is the sole runnable task before child activation with effective weight one",
-        "initial companion receives modeled local slot 8 during initial task construction"
+        "initial companion receives modeled local slot 8 during initial task construction",
+        "modeled context switch restores submitted child registers; other registers use launch defaults"
       ]
     },
     "stop": "kernel interface",
-    "pc": 24644136,
-    "instruction_events": 58840
+    "pc": 24644208,
+    "instruction_events": 58970
   }
 }
