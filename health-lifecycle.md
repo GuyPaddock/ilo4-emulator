@@ -1,5 +1,7 @@
 # HEALTH application emulation, stock CP046020
 
+**Current continuous-boot coverage.** The stock scheduler runs HEALTH’s libc error-handler child and returns execution to its waiting parent. The parent requests PJFSClientConnection and then waits on timer 66. The fan worker still has separate constructor and 25-pass lifecycle coverage. [Scheduler evidence](#healths-first-child-runs-and-returns-control-to-its-parent)
+
 ## Startup boundary
 
 The startup probe joins all 64 HEALTH region descriptors to their backing information. It maps the 17 segment-backed entries at their partition-local addresses, including five RX segments. It loads file bytes, zero-fills the remainder and leaves the 47 entries without segment backing inaccessible. The RW model strips execute permission from data. This is a single-address-space experiment. Cross-partition alias coherence and effective kernel permissions remain unverified.
@@ -661,3 +663,15 @@ python -B offline/qualification/check_root_boot.py /path/to/firmware.bin /path/t
   --trace /tmp/health-image-buffer.ndjson
 cmp /tmp/health-image-buffer.ndjson evidence/lifecycle/partition-image-buffer.ndjson
 ```
+
+### DVI and the remote console
+
+In the pinned stock application ELF, section 50 (`.dvi.elf.text`) starts at file offset 0x4e74 and spans 0x36318 bytes. Within that section, offset 0x4f7c contains “Connection succeeded, diverting video stream.” and offset 0x501c contains “Success, beginning remote console session”. These strings tie the DVI component to remote-console video. The expansion of “DVI” remains unverified. Separately, at the first DVI send on handle 5, its 57-byte payload contains the name PJFSClientConnection at offset 13. STACKVAS and the resumed HEALTH parent send the same name. This identifies a shared startup dependency. The trace exercises no remote console session. The ELF also contains other partitions, so section ownership matters when reproducing the string search.
+
+### HEALTH's first child runs and returns control to its parent
+
+The continuous image-buffer replay now follows the DVI reply and 33 more ResourceManager replies. For each queued sender, the emulator captures the descriptor and physical stack page when the sender blocks. The native request pair identifies the sender again at receipt. The active translation and full page must match that snapshot. The reply advances the cursor, clears the pairing, changes the expected reply words, and restores the same sender at its saved PC. STACKVAS is the first queued sender. Its first descriptor has kind 65 and a 57-byte payload on the same stack page. The payload’s contents are unnecessary for the comparison.
+
+Once the final sender waits on its timer, the scheduler dispatches the priority-190 task that HEALTH created earlier at 0xb2ee4. The child calls operation 63 on handle 44 and then operation 59 on the returned handle 53. During this exchange the kernel accesses the parent's and child's stacks in the same HEALTH namespace. The verifier checks both request owners, reciprocal links, stack bounds and page translations. The child's later operation 66 on handle 53 returns execution to the parent at its saved operation-152 return address with status zero.
+
+The parent continues through its own initialization, makes a successful operation-152 call on handle 5 and arms timer 66. Its timer record is in the namespace directory beyond the inline slots. The recorded deadline is (70, 0x1147ae14) on the emulated clock. The parent's wait returns control to the error-handler child. The checked run ends there. The fan constructor remains covered by a separate staged run. PJFS (partition 12) is still runnable at priority 127. Both ready-task execution and clock delivery matter before attributing the wait to a missing provider. A separate exploratory continuation ran the HEALTH child to its next wait, followed several other runnable tasks, and stopped when partition 3 and ResourceManager needed another shared request page. That continuation is outside the checked trace. The deadline describes this boot fixture. Physical fan update timing remains unmeasured here. [Dispatch and service trace](evidence/lifecycle/partition-image-buffer.ndjson)

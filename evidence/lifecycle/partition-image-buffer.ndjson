@@ -185,6 +185,7 @@
 {"event": "initial task supervisor reply", "partition": 1, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 1, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 1, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "named ResourceManager request", "partition": 1, "task": 575262720, "handle": 5, "descriptor": 380320, "name": "PJFSClientConnection"}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 1, "task": 575262720, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 575778816, "pc": 65536, "sp": 262144, "pages": 61}
 {"event": "dispatched entry mapping", "partition": 2, "task": 575778816, "prefix": 201326592, "entry": 65536, "physical": 575270912, "sha256": "d84674ed97567f652ad181c958fb2294c4b065d06c7b055fd5492f3b3222eaf9"}
 {"event": "initial task supervisor reply", "partition": 2, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -278,6 +279,8 @@
 {"event": "initial task supervisor reply", "partition": 2, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 2, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 2, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "named ResourceManager request", "partition": 2, "task": 575778816, "handle": 5, "descriptor": 261536, "name": "PJFSClientConnection"}
+{"event": "queued send", "partition": 2, "task": 575778816, "request": 575267584, "local": 261536, "physical": 575463424, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 2, "task": 575778816, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 576151552, "pc": 65536, "sp": 241664, "pages": 49}
 {"event": "dispatched entry mapping", "partition": 3, "task": 576151552, "prefix": 234881024, "entry": 65536, "physical": 575787008, "sha256": "955c288405588dcff5fc94c4a3099627dead09323cef939290181f1ff8bef2d8"}
 {"event": "initial task supervisor reply", "partition": 3, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -746,6 +749,7 @@
 {"event": "initial task supervisor reply", "partition": 9, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 9, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 9, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 9, "task": 581828608, "request": 581067520, "local": 495008, "physical": 581517312, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 9, "task": 581828608, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 582295552, "pc": 65536, "sp": 274432, "pages": 77}
 {"event": "dispatched entry mapping", "partition": 10, "task": 582295552, "prefix": 469762048, "entry": 65536, "physical": 581836800, "sha256": "48f2274a11dc203ac7eccaaa80eab51da2cfcb5bd5bb1b236652894f518ba72c"}
 {"event": "initial task supervisor reply", "partition": 10, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -829,6 +833,7 @@
 {"event": "initial task supervisor reply", "partition": 10, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 10, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 10, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 10, "task": 582295552, "request": 581833472, "local": 273824, "physical": 582037504, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 10, "task": 582295552, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 583901184, "pc": 65536, "sp": 995328, "pages": 59}
 {"event": "dispatched entry mapping", "partition": 11, "task": 583901184, "prefix": 503316480, "entry": 65536, "physical": 582303744, "sha256": "151b9711a2009c0d7248c0d43762692be06986f852148ef3ff357b2f3de4787c"}
 {"event": "initial task supervisor reply", "partition": 11, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1020,6 +1025,7 @@
 {"event": "initial task supervisor reply", "partition": 13, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 13, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 13, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 13, "task": 589389824, "request": 584348416, "local": 867744, "physical": 585170944, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 13, "task": 589389824, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 589549568, "pc": 65536, "sp": 114688, "pages": 127}
 {"event": "dispatched entry mapping", "partition": 14, "task": 589549568, "prefix": 100663296, "entry": 65536, "physical": 589398016, "sha256": "6f384c987cd14e6a31533847bafdacf556fd39ef8bf5afe7086b5749f5cd89a0"}
 {"event": "initial task supervisor reply", "partition": 14, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1205,6 +1211,7 @@
 {"event": "initial task supervisor reply", "partition": 16, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 16, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 16, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 16, "task": 592859136, "request": 592147200, "local": 310688, "physical": 592404480, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 16, "task": 592859136, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 593604608, "pc": 65536, "sp": 339968, "pages": 64}
 {"event": "dispatched entry mapping", "partition": 17, "task": 593604608, "prefix": 201326592, "entry": 65536, "physical": 592867328, "sha256": "5d6cf85991f87d2a64d82de1578e43e169da43f0b3988e3cdfbed015490df515"}
 {"event": "initial task supervisor reply", "partition": 17, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1288,6 +1295,7 @@
 {"event": "initial task supervisor reply", "partition": 17, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 17, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 17, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 17, "task": 593604608, "request": 592864000, "local": 339360, "physical": 593149952, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 17, "task": 593604608, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 593940480, "pc": 65536, "sp": 290816, "pages": 49}
 {"event": "dispatched entry mapping", "partition": 18, "task": 593940480, "prefix": 234881024, "entry": 65536, "physical": 593612800, "sha256": "3b5f923e397ec77d26c9ea9228c2793904c2137ed49665115ed412ffedd6c36c"}
 {"event": "initial task supervisor reply", "partition": 18, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1445,6 +1453,7 @@
 {"event": "initial task supervisor reply", "partition": 19, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 19, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 19, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 19, "task": 595935232, "request": 593945344, "local": 1031584, "physical": 594948096, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 19, "task": 595935232, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 597217280, "pc": 65536, "sp": 782336, "pages": 69}
 {"event": "dispatched entry mapping", "partition": 20, "task": 597217280, "prefix": 301989888, "entry": 65536, "physical": 595943424, "sha256": "e40b2ecb76872140d5a0651db8c15d92206559d3482d1682f463712fcb81fa48"}
 {"event": "initial task supervisor reply", "partition": 20, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1524,6 +1533,7 @@
 {"event": "initial task supervisor reply", "partition": 20, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 20, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 20, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 20, "task": 597217280, "request": 595940096, "local": 781728, "physical": 596680704, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 20, "task": 597217280, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 598999040, "pc": 65536, "sp": 1261568, "pages": 94}
 {"event": "dispatched entry mapping", "partition": 21, "task": 598999040, "prefix": 335544320, "entry": 65536, "physical": 597225472, "sha256": "f5feb78abda480cae4d7c00c97e56fc8eee267b56c207cba43b91edd91564d36"}
 {"event": "initial task supervisor reply", "partition": 21, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1615,6 +1625,7 @@
 {"event": "initial task supervisor reply", "partition": 21, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 21, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 21, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 21, "task": 598999040, "request": 597222144, "local": 1260960, "physical": 598458368, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 21, "task": 598999040, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 599605248, "pc": 65536, "sp": 245760, "pages": 105}
 {"event": "dispatched entry mapping", "partition": 22, "task": 599605248, "prefix": 369098752, "entry": 65536, "physical": 599007232, "sha256": "5685722e28d5d991486a0df6ea3268d7ed47e328eea79f92c4408364789b9930"}
 {"event": "initial task supervisor reply", "partition": 22, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1682,6 +1693,7 @@
 {"event": "initial task supervisor reply", "partition": 22, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 22, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 22, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 22, "task": 599605248, "request": 599003904, "local": 245152, "physical": 599187456, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 22, "task": 599605248, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 601370624, "pc": 65536, "sp": 311296, "pages": 68}
 {"event": "dispatched entry mapping", "partition": 23, "task": 601370624, "prefix": 402653184, "entry": 65536, "physical": 599613440, "sha256": "9348279882b2ee08840cdbc51f064029f2e18f79a88b747bf3125c67c58f175a"}
 {"event": "initial task supervisor reply", "partition": 23, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1773,6 +1785,7 @@
 {"event": "initial task supervisor reply", "partition": 23, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 23, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 23, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 23, "task": 601370624, "request": 599610112, "local": 310688, "physical": 599867392, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 23, "task": 601370624, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 603680768, "pc": 65536, "sp": 819200, "pages": 249}
 {"event": "dispatched entry mapping", "partition": 24, "task": 603680768, "prefix": 436207616, "entry": 65536, "physical": 601378816, "sha256": "da8f932fc30d69bd50c045ce12afd4e7fb060873bcb49700f3baaeb604844f4a"}
 {"event": "initial task supervisor reply", "partition": 24, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1864,6 +1877,7 @@
 {"event": "initial task supervisor reply", "partition": 24, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 24, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 24, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 24, "task": 603680768, "request": 601375488, "local": 818592, "physical": 602152960, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 24, "task": 603680768, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 604733440, "pc": 65536, "sp": 376832, "pages": 213}
 {"event": "dispatched entry mapping", "partition": 25, "task": 604733440, "prefix": 469762048, "entry": 65536, "physical": 603688960, "sha256": "28dbf7dbcfbbf5bee6ffd82378026998ae43e94b0fcc2d48a62a99eff449bd52"}
 {"event": "initial task supervisor reply", "partition": 25, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -1955,6 +1969,7 @@
 {"event": "initial task supervisor reply", "partition": 25, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 25, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 47}
 {"event": "initial task supervisor reply", "partition": 25, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 48}
+{"event": "queued send", "partition": 25, "task": 604733440, "request": 603685632, "local": 376224, "physical": 604008448, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 25, "task": 604733440, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 605196288, "pc": 65536, "sp": 253952, "pages": 72}
 {"event": "dispatched entry mapping", "partition": 26, "task": 605196288, "prefix": 503316480, "entry": 65536, "physical": 604745728, "sha256": "a8bfbd4373853383cf25884077d83909ae113218e74b2179d9b7bec03faff7e2"}
 {"event": "initial task supervisor reply", "partition": 26, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2036,6 +2051,7 @@
 {"event": "initial task supervisor reply", "partition": 26, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 26, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 26, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "queued send", "partition": 26, "task": 605196288, "request": 604738304, "local": 253344, "physical": 604925952, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 26, "task": 605196288, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 606498816, "pc": 65536, "sp": 704512, "pages": 48}
 {"event": "dispatched entry mapping", "partition": 27, "task": 606498816, "prefix": 33554432, "entry": 65536, "physical": 605204480, "sha256": "6bd1d2b416718bd8644a4d05d638d92167ebc58a241a373dad9dd34a813f9c5d"}
 {"event": "initial task supervisor reply", "partition": 27, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2155,6 +2171,7 @@
 {"event": "initial task supervisor reply", "partition": 28, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 28, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 28, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 28, "task": 607039488, "request": 606503680, "local": 224672, "physical": 606666752, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 28, "task": 607039488, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 610529280, "pc": 65536, "sp": 901120, "pages": 59}
 {"event": "dispatched entry mapping", "partition": 29, "task": 610529280, "prefix": 100663296, "entry": 65536, "physical": 607047680, "sha256": "a92e753cfd8e0bc2035e662a7346e6303f0fb7dfb530e058e18716dba01a7bbe"}
 {"event": "initial task supervisor reply", "partition": 29, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2234,6 +2251,7 @@
 {"event": "initial task supervisor reply", "partition": 29, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 29, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 29, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 29, "task": 610529280, "request": 607044352, "local": 900512, "physical": 607911936, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 29, "task": 610529280, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 611414016, "pc": 65536, "sp": 475136, "pages": 98}
 {"event": "dispatched entry mapping", "partition": 30, "task": 611414016, "prefix": 134217728, "entry": 65536, "physical": 610537472, "sha256": "3e784b5f5e0f3c188c7064ebb41c99187b2423fe1e7ac41f1af3a4d3cf2b3518"}
 {"event": "initial task supervisor reply", "partition": 30, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2329,6 +2347,7 @@
 {"event": "initial task supervisor reply", "partition": 30, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 30, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 30, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 30, "task": 611414016, "request": 610534144, "local": 474528, "physical": 610947072, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 30, "task": 611414016, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 611885056, "pc": 65536, "sp": 262144, "pages": 61}
 {"event": "dispatched entry mapping", "partition": 31, "task": 611885056, "prefix": 167772160, "entry": 65536, "physical": 611422208, "sha256": "7b94a9d438351d69b64d3c672e233d26f6d710f227651d0a828a633909375fe2"}
 {"event": "initial task supervisor reply", "partition": 31, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2408,6 +2427,7 @@
 {"event": "initial task supervisor reply", "partition": 31, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 31, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 31, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 31, "task": 611885056, "request": 611418880, "local": 261536, "physical": 611622912, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 31, "task": 611885056, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 612204544, "pc": 65536, "sp": 114688, "pages": 51}
 {"event": "dispatched entry mapping", "partition": 32, "task": 612204544, "prefix": 201326592, "entry": 65536, "physical": 611893248, "sha256": "6333e2db73357e5fc521a3803a819370e531d9745b8ed318416ca3be227586b8"}
 {"event": "initial task supervisor reply", "partition": 32, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2581,6 +2601,7 @@
 {"event": "initial task supervisor reply", "partition": 33, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 33, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 33, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 33, "task": 614412288, "request": 612209408, "local": 1043872, "physical": 613216256, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 33, "task": 614412288, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 616624128, "pc": 65536, "sp": 1437696, "pages": 211}
 {"event": "dispatched entry mapping", "partition": 34, "task": 616624128, "prefix": 268435456, "entry": 65536, "physical": 614420480, "sha256": "7cf6dbd0cf86a68be43f0fe9f6ec6fda1993f2d598f4fbdc0515916e0e25080a"}
 {"event": "initial task supervisor reply", "partition": 34, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2720,6 +2741,7 @@
 {"event": "initial task supervisor reply", "partition": 35, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 35, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 35, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 35, "task": 620068864, "request": 616628992, "local": 2092448, "physical": 618721280, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 35, "task": 620068864, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 620560384, "pc": 65536, "sp": 315392, "pages": 310}
 {"event": "dispatched entry mapping", "partition": 36, "task": 620560384, "prefix": 335544320, "entry": 65536, "physical": 620077056, "sha256": "a9f757f59039c2df4c52945964c0e214e5e7759bd9474c6d37f9e3ec10be3de6"}
 {"event": "initial task supervisor reply", "partition": 36, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2799,6 +2821,7 @@
 {"event": "initial task supervisor reply", "partition": 36, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 36, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 36, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 36, "task": 620560384, "request": 620073728, "local": 314784, "physical": 620335104, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 36, "task": 620560384, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 621035520, "pc": 65536, "sp": 229376, "pages": 58}
 {"event": "dispatched entry mapping", "partition": 37, "task": 621035520, "prefix": 369098752, "entry": 65536, "physical": 620568576, "sha256": "b5f5ee910a69b3057675276642ac0f42f904166857d294caafedf19602b1b2fa"}
 {"event": "initial task supervisor reply", "partition": 37, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2878,6 +2901,7 @@
 {"event": "initial task supervisor reply", "partition": 37, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 37, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 37, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 37, "task": 621035520, "request": 620565248, "local": 228768, "physical": 620736512, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 37, "task": 621035520, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 621387776, "pc": 65536, "sp": 229376, "pages": 58}
 {"event": "dispatched entry mapping", "partition": 38, "task": 621387776, "prefix": 402653184, "entry": 65536, "physical": 621043712, "sha256": "a20d65a1b8faf5df0ad04f305dc359f022c2971436bc8e131427f37cff806e07"}
 {"event": "initial task supervisor reply", "partition": 38, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -2945,6 +2969,7 @@
 {"event": "initial task supervisor reply", "partition": 38, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 38, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 38, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 38, "task": 621387776, "request": 621040384, "local": 228768, "physical": 621207552, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 38, "task": 621387776, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 622370816, "pc": 65536, "sp": 475136, "pages": 48}
 {"event": "dispatched entry mapping", "partition": 39, "task": 622370816, "prefix": 436207616, "entry": 65536, "physical": 621395968, "sha256": "0c81bc8731063d46ada0778c27c8399b28778135c98cab1bb58815730ba5b3d2"}
 {"event": "initial task supervisor reply", "partition": 39, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3040,6 +3065,7 @@
 {"event": "initial task supervisor reply", "partition": 39, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 39, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 39, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 39, "task": 622370816, "request": 621392640, "local": 474528, "physical": 621805568, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 39, "task": 622370816, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 628490240, "pc": 65536, "sp": 2670592, "pages": 60}
 {"event": "dispatched entry mapping", "partition": 40, "task": 628490240, "prefix": 469762048, "entry": 65536, "physical": 622379008, "sha256": "a5e64e80188ec3a04c782a59620baa0b1e5af09adb4161d1ac2ef7821ca35744"}
 {"event": "initial task supervisor reply", "partition": 40, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3143,6 +3169,7 @@
 {"event": "initial task supervisor reply", "partition": 40, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 40, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 40, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 40, "task": 628490240, "request": 622375680, "local": 2669984, "physical": 625065984, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 40, "task": 628490240, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 632721408, "pc": 65536, "sp": 2334720, "pages": 331}
 {"event": "dispatched entry mapping", "partition": 41, "task": 632721408, "prefix": 503316480, "entry": 65536, "physical": 628498432, "sha256": "c28f1a0f9c4b92f1f55d0e8486a142aaa1c557ee280871327b320957062057ce"}
 {"event": "initial task supervisor reply", "partition": 41, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3238,6 +3265,7 @@
 {"event": "initial task supervisor reply", "partition": 41, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 41, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 41, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 41, "task": 632721408, "request": 628495104, "local": 2334112, "physical": 630833152, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 41, "task": 632721408, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 634208256, "pc": 65536, "sp": 417792, "pages": 136}
 {"event": "dispatched entry mapping", "partition": 42, "task": 634208256, "prefix": 33554432, "entry": 65536, "physical": 632729600, "sha256": "e3cb0bbadd21d1d680f51d4455130e458e57d38d59323e2781db4ee87a7309de"}
 {"event": "initial task supervisor reply", "partition": 42, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3341,6 +3369,7 @@
 {"event": "initial task supervisor reply", "partition": 42, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 42, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 42, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 42, "task": 634208256, "request": 632726272, "local": 417184, "physical": 633094144, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 42, "task": 634208256, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 634900480, "pc": 65536, "sp": 413696, "pages": 68}
 {"event": "dispatched entry mapping", "partition": 43, "task": 634900480, "prefix": 67108864, "entry": 65536, "physical": 634216448, "sha256": "66dc6b54b31909556452b1c7a775dd316ed00e8f27e79f0af351f04e03e54876"}
 {"event": "initial task supervisor reply", "partition": 43, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3436,6 +3465,7 @@
 {"event": "initial task supervisor reply", "partition": 43, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 43, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 43, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 43, "task": 634900480, "request": 634213120, "local": 413088, "physical": 634572800, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 43, "task": 634900480, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 636346368, "pc": 65536, "sp": 446464, "pages": 78}
 {"event": "dispatched entry mapping", "partition": 44, "task": 636346368, "prefix": 100663296, "entry": 65536, "physical": 634908672, "sha256": "740a4a2d6fbf82bcaeb1ff635ab6da7d50f9f64f2343e618b20a5b9e86141d31"}
 {"event": "initial task supervisor reply", "partition": 44, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3539,6 +3569,7 @@
 {"event": "initial task supervisor reply", "partition": 44, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 44, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 44, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 44, "task": 636346368, "request": 634905344, "local": 445856, "physical": 635301888, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 44, "task": 636346368, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 638984192, "pc": 65536, "sp": 1310720, "pages": 67}
 {"event": "dispatched entry mapping", "partition": 45, "task": 638984192, "prefix": 134217728, "entry": 65536, "physical": 636354560, "sha256": "7efce28fc10ba72f5e96af00f95c00e45ae2d5a7fcb061760e2829d82bb9ce00"}
 {"event": "initial task supervisor reply", "partition": 45, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3642,6 +3673,7 @@
 {"event": "initial task supervisor reply", "partition": 45, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 45, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 45, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 45, "task": 638984192, "request": 636351232, "local": 1310112, "physical": 637636608, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 45, "task": 638984192, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 639467520, "pc": 65536, "sp": 233472, "pages": 188}
 {"event": "dispatched entry mapping", "partition": 46, "task": 639467520, "prefix": 167772160, "entry": 65536, "physical": 638992384, "sha256": "8d23488609d173c655185db78369ab4063982767ae9ff972186422b189baf67c"}
 {"event": "initial task supervisor reply", "partition": 46, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3721,6 +3753,7 @@
 {"event": "initial task supervisor reply", "partition": 46, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 46, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 46, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
+{"event": "queued send", "partition": 46, "task": 639467520, "request": 638989056, "local": 232864, "physical": 639164416, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 46, "task": 639467520, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 639823872, "pc": 65536, "sp": 200704, "pages": 49}
 {"event": "dispatched entry mapping", "partition": 47, "task": 639823872, "prefix": 201326592, "entry": 65536, "physical": 639475712, "sha256": "3095fde59af08fe91c645f9a226809841f8976b394e3a25278dc600a995e8556"}
 {"event": "initial task supervisor reply", "partition": 47, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3802,6 +3835,7 @@
 {"event": "initial task supervisor reply", "partition": 47, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 47, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
 {"event": "initial task supervisor reply", "partition": 47, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "queued send", "partition": 47, "task": 639823872, "request": 639472384, "local": 200096, "physical": 639606784, "payload_length": 57}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 47, "task": 639823872, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 640225280, "pc": 65536, "sp": 217088, "pages": 40}
 {"event": "dispatched entry mapping", "partition": 48, "task": 640225280, "prefix": 234881024, "entry": 65536, "physical": 639832064, "sha256": "2f1f11dd850f18fa6aa93d3a54c0e9be3934cf90d35f00079d161fc5ea6f3142"}
 {"event": "initial task supervisor reply", "partition": 48, "handle": 4, "operation": 30, "resume": 24644208, "status": 0, "r3": 6159}
@@ -3968,10 +4002,405 @@
 {"event": "initial task supervisor reply", "partition": 49, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 45}
 {"event": "initial task supervisor reply", "partition": 49, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 46}
 {"event": "paired reply stack mapping", "sender": 575262720, "responder": 671039488, "request": 670991104, "peer": 572257152, "address": 302370224, "physical": 572362752, "source": 541029248, "pc": 537540776}
-{"event": "DVI reply complete", "task": 575262720, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "queued send", "partition": 49, "task": 641150976, "request": 640230144, "local": 634272, "physical": 640815104, "payload_length": 57}
+{"event": "DVI reply complete", "sender_partition": 1, "task": 575262720, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 49, "task": 641150976, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 575262720, "pc": 24644136, "sp": 380252, "pages": 87}
-{"event": "DVI resumed with verified initial mapping", "partition": 1, "task": 575262720, "prefix": 301989888, "entry": 24644136, "physical": 670994432, "sha256": "e5e7737dbcc37dee5c36a968724b72ab26a26365146979409a0d3f7c12c3ed98"}
+{"event": "partition resumed with verified initial mapping", "partition": 1, "task": 575262720, "prefix": 301989888, "entry": 24644136, "physical": 670994432, "sha256": "e5e7737dbcc37dee5c36a968724b72ab26a26365146979409a0d3f7c12c3ed98"}
 {"event": "initial task supervisor reply", "partition": 1, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
 {"event": "initial task supervisor reply", "partition": 1, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
 {"event": "initial task supervisor reply", "partition": 1, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 380416}
-{"event": "DVI timer wait requested", "task": 575262720, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "timer wait requested", "partition": 1, "task": 575262720, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 2, "task": 575778816, "request": 575267584, "receiver": 671039488, "peer_request": 572257152, "local": 261536, "physical": 575463424, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 575778816, "responder": 671039488, "request": 575267584, "peer": 572257152, "address": 335805872, "physical": 575463424, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 2, "task": 575778816, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 1, "task": 575262720, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 575778816, "pc": 24644136, "sp": 261468, "pages": 8, "next_partition": 2}
+{"event": "partition resumed with verified initial mapping", "partition": 2, "task": 575778816, "prefix": 335544320, "entry": 24644136, "physical": 575270912, "sha256": "d84674ed97567f652ad181c958fb2294c4b065d06c7b055fd5492f3b3222eaf9"}
+{"event": "initial task supervisor reply", "partition": 2, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 2, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 45}
+{"event": "initial task supervisor reply", "partition": 2, "handle": 45, "operation": 70, "resume": 24644108, "status": 0, "r3": 261632}
+{"event": "timer wait requested", "partition": 2, "task": 575778816, "timer": 45, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 9, "task": 581828608, "request": 581067520, "receiver": 671039488, "peer_request": 572257152, "local": 495008, "physical": 581517312, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 581828608, "responder": 671039488, "request": 581067520, "peer": 572257152, "address": 369593776, "physical": 581517312, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 9, "task": 581828608, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 2, "task": 575778816, "handle": 45, "operation": 153, "resume": 24644136, "next_task": 581828608, "pc": 24644136, "sp": 494940, "pages": 8, "next_partition": 9}
+{"event": "partition resumed with verified initial mapping", "partition": 9, "task": 581828608, "prefix": 369098752, "entry": 24644136, "physical": 581070848, "sha256": "12c42791e6651aef55b10a0be1309392cb655205ec4346101317d84fcaddcdc9"}
+{"event": "initial task supervisor reply", "partition": 9, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 9, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 9, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 495104}
+{"event": "timer wait requested", "partition": 9, "task": 581828608, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 10, "task": 582295552, "request": 581833472, "receiver": 671039488, "peer_request": 572257152, "local": 273824, "physical": 582037504, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 582295552, "responder": 671039488, "request": 581833472, "peer": 572257152, "address": 402927024, "physical": 582037504, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 10, "task": 582295552, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 9, "task": 581828608, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 582295552, "pc": 24644136, "sp": 273756, "pages": 8, "next_partition": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 10, "task": 582295552, "prefix": 402653184, "entry": 24644136, "physical": 581836800, "sha256": "48f2274a11dc203ac7eccaaa80eab51da2cfcb5bd5bb1b236652894f518ba72c"}
+{"event": "initial task supervisor reply", "partition": 10, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 10, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 10, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 273920}
+{"event": "timer wait requested", "partition": 10, "task": 582295552, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 13, "task": 589389824, "request": 584348416, "receiver": 671039488, "peer_request": 572257152, "local": 867744, "physical": 585170944, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 589389824, "responder": 671039488, "request": 584348416, "peer": 572257152, "address": 437075376, "physical": 585170944, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 13, "task": 589389824, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 10, "task": 582295552, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 589389824, "pc": 24644136, "sp": 867676, "pages": 8, "next_partition": 13}
+{"event": "partition resumed with verified initial mapping", "partition": 13, "task": 589389824, "prefix": 436207616, "entry": 24644136, "physical": 584351744, "sha256": "1a52cc4c9da79b8b5a49224870970fb5a86c9932aa9c98f447f99dee3c326ff7"}
+{"event": "initial task supervisor reply", "partition": 13, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 13, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 13, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 867840}
+{"event": "timer wait requested", "partition": 13, "task": 589389824, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 16, "task": 592859136, "request": 592147200, "receiver": 671039488, "peer_request": 572257152, "local": 310688, "physical": 592404480, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 592859136, "responder": 671039488, "request": 592147200, "peer": 572257152, "address": 470072752, "physical": 592404480, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 16, "task": 592859136, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 13, "task": 589389824, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 592859136, "pc": 24644136, "sp": 310620, "pages": 8, "next_partition": 16}
+{"event": "partition resumed with verified initial mapping", "partition": 16, "task": 592859136, "prefix": 469762048, "entry": 24644136, "physical": 592150528, "sha256": "92bab92ac36b1cd50ec4e117a2b0d6e44d2783b8f2ab668f34f2228642c8b52c"}
+{"event": "initial task supervisor reply", "partition": 16, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 16, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 16, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 310784}
+{"event": "timer wait requested", "partition": 16, "task": 592859136, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 17, "task": 593604608, "request": 592864000, "receiver": 671039488, "peer_request": 572257152, "local": 339360, "physical": 593149952, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 593604608, "responder": 671039488, "request": 592864000, "peer": 572257152, "address": 503655856, "physical": 593149952, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 17, "task": 593604608, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 16, "task": 592859136, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 593604608, "pc": 24644136, "sp": 339292, "pages": 8, "next_partition": 17}
+{"event": "partition resumed with verified initial mapping", "partition": 17, "task": 593604608, "prefix": 503316480, "entry": 24644136, "physical": 592867328, "sha256": "5d6cf85991f87d2a64d82de1578e43e169da43f0b3988e3cdfbed015490df515"}
+{"event": "initial task supervisor reply", "partition": 17, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 17, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 17, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 339456}
+{"event": "timer wait requested", "partition": 17, "task": 593604608, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 19, "task": 595935232, "request": 593945344, "receiver": 671039488, "peer_request": 572257152, "local": 1031584, "physical": 594948096, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 595935232, "responder": 671039488, "request": 593945344, "peer": 572257152, "address": 34586032, "physical": 594948096, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 19, "task": 595935232, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 17, "task": 593604608, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 595935232, "pc": 24644136, "sp": 1031516, "pages": 8, "next_partition": 19}
+{"event": "partition resumed with verified initial mapping", "partition": 19, "task": 595935232, "prefix": 33554432, "entry": 24644136, "physical": 593948672, "sha256": "8b9c9d1cc409f875e1427d5401d6a5b450ef749412d00480d5ec1942b863d59b"}
+{"event": "initial task supervisor reply", "partition": 19, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 19, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 19, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 1031680}
+{"event": "timer wait requested", "partition": 19, "task": 595935232, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 20, "task": 597217280, "request": 595940096, "receiver": 671039488, "peer_request": 572257152, "local": 781728, "physical": 596680704, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 597217280, "responder": 671039488, "request": 595940096, "peer": 572257152, "address": 67890608, "physical": 596680704, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 20, "task": 597217280, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 19, "task": 595935232, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 597217280, "pc": 24644136, "sp": 781660, "pages": 8, "next_partition": 20}
+{"event": "partition resumed with verified initial mapping", "partition": 20, "task": 597217280, "prefix": 67108864, "entry": 24644136, "physical": 595943424, "sha256": "e40b2ecb76872140d5a0651db8c15d92206559d3482d1682f463712fcb81fa48"}
+{"event": "initial task supervisor reply", "partition": 20, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 20, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 20, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 781824}
+{"event": "timer wait requested", "partition": 20, "task": 597217280, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 21, "task": 598999040, "request": 597222144, "receiver": 671039488, "peer_request": 572257152, "local": 1260960, "physical": 598458368, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 598999040, "responder": 671039488, "request": 597222144, "peer": 572257152, "address": 101924272, "physical": 598458368, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 21, "task": 598999040, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 20, "task": 597217280, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 598999040, "pc": 24644136, "sp": 1260892, "pages": 8, "next_partition": 21}
+{"event": "partition resumed with verified initial mapping", "partition": 21, "task": 598999040, "prefix": 100663296, "entry": 24644136, "physical": 597225472, "sha256": "f5feb78abda480cae4d7c00c97e56fc8eee267b56c207cba43b91edd91564d36"}
+{"event": "initial task supervisor reply", "partition": 21, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 21, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 21, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 1261056}
+{"event": "timer wait requested", "partition": 21, "task": 598999040, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 22, "task": 599605248, "request": 599003904, "receiver": 671039488, "peer_request": 572257152, "local": 245152, "physical": 599187456, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 599605248, "responder": 671039488, "request": 599003904, "peer": 572257152, "address": 134462896, "physical": 599187456, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 22, "task": 599605248, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 21, "task": 598999040, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 599605248, "pc": 24644136, "sp": 245084, "pages": 8, "next_partition": 22}
+{"event": "partition resumed with verified initial mapping", "partition": 22, "task": 599605248, "prefix": 134217728, "entry": 24644136, "physical": 599007232, "sha256": "5685722e28d5d991486a0df6ea3268d7ed47e328eea79f92c4408364789b9930"}
+{"event": "initial task supervisor reply", "partition": 22, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 22, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 22, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 245248}
+{"event": "timer wait requested", "partition": 22, "task": 599605248, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 23, "task": 601370624, "request": 599610112, "receiver": 671039488, "peer_request": 572257152, "local": 310688, "physical": 599867392, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 601370624, "responder": 671039488, "request": 599610112, "peer": 572257152, "address": 168082864, "physical": 599867392, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 23, "task": 601370624, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 22, "task": 599605248, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 601370624, "pc": 24644136, "sp": 310620, "pages": 8, "next_partition": 23}
+{"event": "partition resumed with verified initial mapping", "partition": 23, "task": 601370624, "prefix": 167772160, "entry": 24644136, "physical": 599613440, "sha256": "9348279882b2ee08840cdbc51f064029f2e18f79a88b747bf3125c67c58f175a"}
+{"event": "initial task supervisor reply", "partition": 23, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 23, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 23, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 310784}
+{"event": "timer wait requested", "partition": 23, "task": 601370624, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 24, "task": 603680768, "request": 601375488, "receiver": 671039488, "peer_request": 572257152, "local": 818592, "physical": 602152960, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 603680768, "responder": 671039488, "request": 601375488, "peer": 572257152, "address": 202145200, "physical": 602152960, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 24, "task": 603680768, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 23, "task": 601370624, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 603680768, "pc": 24644136, "sp": 818524, "pages": 8, "next_partition": 24}
+{"event": "partition resumed with verified initial mapping", "partition": 24, "task": 603680768, "prefix": 201326592, "entry": 24644136, "physical": 601378816, "sha256": "da8f932fc30d69bd50c045ce12afd4e7fb060873bcb49700f3baaeb604844f4a"}
+{"event": "initial task supervisor reply", "partition": 24, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 24, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 24, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 818688}
+{"event": "timer wait requested", "partition": 24, "task": 603680768, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 25, "task": 604733440, "request": 603685632, "receiver": 671039488, "peer_request": 572257152, "local": 376224, "physical": 604008448, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 604733440, "responder": 671039488, "request": 603685632, "peer": 572257152, "address": 235257264, "physical": 604008448, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 25, "task": 604733440, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 24, "task": 603680768, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 604733440, "pc": 24644136, "sp": 376156, "pages": 8, "next_partition": 25}
+{"event": "partition resumed with verified initial mapping", "partition": 25, "task": 604733440, "prefix": 234881024, "entry": 24644136, "physical": 603688960, "sha256": "28dbf7dbcfbbf5bee6ffd82378026998ae43e94b0fcc2d48a62a99eff449bd52"}
+{"event": "initial task supervisor reply", "partition": 25, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 25, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 49}
+{"event": "initial task supervisor reply", "partition": 25, "handle": 49, "operation": 70, "resume": 24644108, "status": 0, "r3": 376320}
+{"event": "timer wait requested", "partition": 25, "task": 604733440, "timer": 49, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 26, "task": 605196288, "request": 604738304, "receiver": 671039488, "peer_request": 572257152, "local": 253344, "physical": 604925952, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 605196288, "responder": 671039488, "request": 604738304, "peer": 572257152, "address": 268688816, "physical": 604925952, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 26, "task": 605196288, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 25, "task": 604733440, "handle": 49, "operation": 153, "resume": 24644136, "next_task": 605196288, "pc": 24644136, "sp": 253276, "pages": 8, "next_partition": 26}
+{"event": "partition resumed with verified initial mapping", "partition": 26, "task": 605196288, "prefix": 268435456, "entry": 24644136, "physical": 604745728, "sha256": "a8bfbd4373853383cf25884077d83909ae113218e74b2179d9b7bec03faff7e2"}
+{"event": "initial task supervisor reply", "partition": 26, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 26, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 45}
+{"event": "initial task supervisor reply", "partition": 26, "handle": 45, "operation": 70, "resume": 24644108, "status": 0, "r3": 253440}
+{"event": "timer wait requested", "partition": 26, "task": 605196288, "timer": 45, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 28, "task": 607039488, "request": 606503680, "receiver": 671039488, "peer_request": 572257152, "local": 224672, "physical": 606666752, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 607039488, "responder": 671039488, "request": 606503680, "peer": 572257152, "address": 302214576, "physical": 606666752, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 28, "task": 607039488, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 26, "task": 605196288, "handle": 45, "operation": 153, "resume": 24644136, "next_task": 607039488, "pc": 24644136, "sp": 224604, "pages": 8, "next_partition": 28}
+{"event": "partition resumed with verified initial mapping", "partition": 28, "task": 607039488, "prefix": 301989888, "entry": 24644136, "physical": 606507008, "sha256": "2d376504a3c8bc895efca842d6892e4cbdde66f017d6010df3a9cf7df01769e1"}
+{"event": "initial task supervisor reply", "partition": 28, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 28, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 28, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 224768}
+{"event": "timer wait requested", "partition": 28, "task": 607039488, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 29, "task": 610529280, "request": 607044352, "receiver": 671039488, "peer_request": 572257152, "local": 900512, "physical": 607911936, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 610529280, "responder": 671039488, "request": 607044352, "peer": 572257152, "address": 336444848, "physical": 607911936, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 29, "task": 610529280, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 28, "task": 607039488, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 610529280, "pc": 24644136, "sp": 900444, "pages": 8, "next_partition": 29}
+{"event": "partition resumed with verified initial mapping", "partition": 29, "task": 610529280, "prefix": 335544320, "entry": 24644136, "physical": 607047680, "sha256": "a92e753cfd8e0bc2035e662a7346e6303f0fb7dfb530e058e18716dba01a7bbe"}
+{"event": "initial task supervisor reply", "partition": 29, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 29, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 29, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 900608}
+{"event": "timer wait requested", "partition": 29, "task": 610529280, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 30, "task": 611414016, "request": 610534144, "receiver": 671039488, "peer_request": 572257152, "local": 474528, "physical": 610947072, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 611414016, "responder": 671039488, "request": 610534144, "peer": 572257152, "address": 369573296, "physical": 610947072, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 30, "task": 611414016, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 29, "task": 610529280, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 611414016, "pc": 24644136, "sp": 474460, "pages": 8, "next_partition": 30}
+{"event": "partition resumed with verified initial mapping", "partition": 30, "task": 611414016, "prefix": 369098752, "entry": 24644136, "physical": 610537472, "sha256": "3e784b5f5e0f3c188c7064ebb41c99187b2423fe1e7ac41f1af3a4d3cf2b3518"}
+{"event": "initial task supervisor reply", "partition": 30, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 30, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 30, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 474624}
+{"event": "timer wait requested", "partition": 30, "task": 611414016, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 31, "task": 611885056, "request": 611418880, "receiver": 671039488, "peer_request": 572257152, "local": 261536, "physical": 611622912, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 611885056, "responder": 671039488, "request": 611418880, "peer": 572257152, "address": 402914736, "physical": 611622912, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 31, "task": 611885056, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 30, "task": 611414016, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 611885056, "pc": 24644136, "sp": 261468, "pages": 8, "next_partition": 31}
+{"event": "partition resumed with verified initial mapping", "partition": 31, "task": 611885056, "prefix": 402653184, "entry": 24644136, "physical": 611422208, "sha256": "7b94a9d438351d69b64d3c672e233d26f6d710f227651d0a828a633909375fe2"}
+{"event": "initial task supervisor reply", "partition": 31, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 31, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 31, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 261632}
+{"event": "timer wait requested", "partition": 31, "task": 611885056, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 33, "task": 614412288, "request": 612209408, "receiver": 671039488, "peer_request": 572257152, "local": 1043872, "physical": 613216256, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 614412288, "responder": 671039488, "request": 612209408, "peer": 572257152, "address": 437251504, "physical": 613216256, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 33, "task": 614412288, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 31, "task": 611885056, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 614412288, "pc": 24644136, "sp": 1043804, "pages": 8, "next_partition": 33}
+{"event": "partition resumed with verified initial mapping", "partition": 33, "task": 614412288, "prefix": 436207616, "entry": 24644136, "physical": 612212736, "sha256": "a8321378ed76b63e3cfc0f40919c55aa1559ecb9ff059f5a2d1898da7e3b2150"}
+{"event": "initial task supervisor reply", "partition": 33, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 33, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 33, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 1043968}
+{"event": "timer wait requested", "partition": 33, "task": 614412288, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 35, "task": 620068864, "request": 616628992, "receiver": 671039488, "peer_request": 572257152, "local": 2092448, "physical": 618721280, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 620068864, "responder": 671039488, "request": 616628992, "peer": 572257152, "address": 471854512, "physical": 618721280, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 35, "task": 620068864, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 33, "task": 614412288, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 620068864, "pc": 24644136, "sp": 2092380, "pages": 8, "next_partition": 35}
+{"event": "partition resumed with verified initial mapping", "partition": 35, "task": 620068864, "prefix": 469762048, "entry": 24644136, "physical": 616632320, "sha256": "6eb6def2d23ee3ecba737a6719b20b6c4ae1d0ac7f303a0562554820b105d241"}
+{"event": "initial task supervisor reply", "partition": 35, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 35, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 35, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 2092544}
+{"event": "timer wait requested", "partition": 35, "task": 620068864, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 36, "task": 620560384, "request": 620073728, "receiver": 671039488, "peer_request": 572257152, "local": 314784, "physical": 620335104, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 620560384, "responder": 671039488, "request": 620073728, "peer": 572257152, "address": 503631280, "physical": 620335104, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 36, "task": 620560384, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 35, "task": 620068864, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 620560384, "pc": 24644136, "sp": 314716, "pages": 8, "next_partition": 36}
+{"event": "partition resumed with verified initial mapping", "partition": 36, "task": 620560384, "prefix": 503316480, "entry": 24644136, "physical": 620077056, "sha256": "a9f757f59039c2df4c52945964c0e214e5e7759bd9474c6d37f9e3ec10be3de6"}
+{"event": "initial task supervisor reply", "partition": 36, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 36, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 36, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 314880}
+{"event": "timer wait requested", "partition": 36, "task": 620560384, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 37, "task": 621035520, "request": 620565248, "receiver": 671039488, "peer_request": 572257152, "local": 228768, "physical": 620736512, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 621035520, "responder": 671039488, "request": 620565248, "peer": 572257152, "address": 33783216, "physical": 620736512, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 37, "task": 621035520, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 36, "task": 620560384, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 621035520, "pc": 24644136, "sp": 228700, "pages": 8, "next_partition": 37}
+{"event": "partition resumed with verified initial mapping", "partition": 37, "task": 621035520, "prefix": 33554432, "entry": 24644136, "physical": 620568576, "sha256": "b5f5ee910a69b3057675276642ac0f42f904166857d294caafedf19602b1b2fa"}
+{"event": "initial task supervisor reply", "partition": 37, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 37, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 37, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 228864}
+{"event": "timer wait requested", "partition": 37, "task": 621035520, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 38, "task": 621387776, "request": 621040384, "receiver": 671039488, "peer_request": 572257152, "local": 228768, "physical": 621207552, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 621387776, "responder": 671039488, "request": 621040384, "peer": 572257152, "address": 67337648, "physical": 621207552, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 38, "task": 621387776, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 37, "task": 621035520, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 621387776, "pc": 24644136, "sp": 228700, "pages": 8, "next_partition": 38}
+{"event": "partition resumed with verified initial mapping", "partition": 38, "task": 621387776, "prefix": 67108864, "entry": 24644136, "physical": 621043712, "sha256": "a20d65a1b8faf5df0ad04f305dc359f022c2971436bc8e131427f37cff806e07"}
+{"event": "initial task supervisor reply", "partition": 38, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 38, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 38, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 228864}
+{"event": "timer wait requested", "partition": 38, "task": 621387776, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 39, "task": 622370816, "request": 621392640, "receiver": 671039488, "peer_request": 572257152, "local": 474528, "physical": 621805568, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 622370816, "responder": 671039488, "request": 621392640, "peer": 572257152, "address": 101137840, "physical": 621805568, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 39, "task": 622370816, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 38, "task": 621387776, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 622370816, "pc": 24644136, "sp": 474460, "pages": 8, "next_partition": 39}
+{"event": "partition resumed with verified initial mapping", "partition": 39, "task": 622370816, "prefix": 100663296, "entry": 24644136, "physical": 621395968, "sha256": "0c81bc8731063d46ada0778c27c8399b28778135c98cab1bb58815730ba5b3d2"}
+{"event": "initial task supervisor reply", "partition": 39, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 39, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 39, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 474624}
+{"event": "timer wait requested", "partition": 39, "task": 622370816, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 40, "task": 628490240, "request": 622375680, "receiver": 671039488, "peer_request": 572257152, "local": 2669984, "physical": 625065984, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 628490240, "responder": 671039488, "request": 622375680, "peer": 572257152, "address": 136887728, "physical": 625065984, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 40, "task": 628490240, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 39, "task": 622370816, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 628490240, "pc": 24644136, "sp": 2669916, "pages": 8, "next_partition": 40}
+{"event": "partition resumed with verified initial mapping", "partition": 40, "task": 628490240, "prefix": 134217728, "entry": 24644136, "physical": 622379008, "sha256": "a5e64e80188ec3a04c782a59620baa0b1e5af09adb4161d1ac2ef7821ca35744"}
+{"event": "initial task supervisor reply", "partition": 40, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 40, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 40, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 2670080}
+{"event": "timer wait requested", "partition": 40, "task": 628490240, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 41, "task": 632721408, "request": 628495104, "receiver": 671039488, "peer_request": 572257152, "local": 2334112, "physical": 630833152, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 632721408, "responder": 671039488, "request": 628495104, "peer": 572257152, "address": 170106288, "physical": 630833152, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 41, "task": 632721408, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 40, "task": 628490240, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 632721408, "pc": 24644136, "sp": 2334044, "pages": 8, "next_partition": 41}
+{"event": "partition resumed with verified initial mapping", "partition": 41, "task": 632721408, "prefix": 167772160, "entry": 24644136, "physical": 628498432, "sha256": "c28f1a0f9c4b92f1f55d0e8486a142aaa1c557ee280871327b320957062057ce"}
+{"event": "initial task supervisor reply", "partition": 41, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 41, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 41, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 2334208}
+{"event": "timer wait requested", "partition": 41, "task": 632721408, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 42, "task": 634208256, "request": 632726272, "receiver": 671039488, "peer_request": 572257152, "local": 417184, "physical": 633094144, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 634208256, "responder": 671039488, "request": 632726272, "peer": 572257152, "address": 201743792, "physical": 633094144, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 42, "task": 634208256, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 41, "task": 632721408, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 634208256, "pc": 24644136, "sp": 417116, "pages": 8, "next_partition": 42}
+{"event": "partition resumed with verified initial mapping", "partition": 42, "task": 634208256, "prefix": 201326592, "entry": 24644136, "physical": 632729600, "sha256": "e3cb0bbadd21d1d680f51d4455130e458e57d38d59323e2781db4ee87a7309de"}
+{"event": "initial task supervisor reply", "partition": 42, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 42, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 42, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 417280}
+{"event": "timer wait requested", "partition": 42, "task": 634208256, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 43, "task": 634900480, "request": 634213120, "receiver": 671039488, "peer_request": 572257152, "local": 413088, "physical": 634572800, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 634900480, "responder": 671039488, "request": 634213120, "peer": 572257152, "address": 235294128, "physical": 634572800, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 43, "task": 634900480, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 42, "task": 634208256, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 634900480, "pc": 24644136, "sp": 413020, "pages": 8, "next_partition": 43}
+{"event": "partition resumed with verified initial mapping", "partition": 43, "task": 634900480, "prefix": 234881024, "entry": 24644136, "physical": 634216448, "sha256": "66dc6b54b31909556452b1c7a775dd316ed00e8f27e79f0af351f04e03e54876"}
+{"event": "initial task supervisor reply", "partition": 43, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 43, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 43, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 413184}
+{"event": "timer wait requested", "partition": 43, "task": 634900480, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 44, "task": 636346368, "request": 634905344, "receiver": 671039488, "peer_request": 572257152, "local": 445856, "physical": 635301888, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 636346368, "responder": 671039488, "request": 634905344, "peer": 572257152, "address": 268881328, "physical": 635301888, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 44, "task": 636346368, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 43, "task": 634900480, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 636346368, "pc": 24644136, "sp": 445788, "pages": 8, "next_partition": 44}
+{"event": "partition resumed with verified initial mapping", "partition": 44, "task": 636346368, "prefix": 268435456, "entry": 24644136, "physical": 634908672, "sha256": "740a4a2d6fbf82bcaeb1ff635ab6da7d50f9f64f2343e618b20a5b9e86141d31"}
+{"event": "initial task supervisor reply", "partition": 44, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 44, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 44, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 445952}
+{"event": "timer wait requested", "partition": 44, "task": 636346368, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 45, "task": 638984192, "request": 636351232, "receiver": 671039488, "peer_request": 572257152, "local": 1310112, "physical": 637636608, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 638984192, "responder": 671039488, "request": 636351232, "peer": 572257152, "address": 303300016, "physical": 637636608, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 45, "task": 638984192, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 44, "task": 636346368, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 638984192, "pc": 24644136, "sp": 1310044, "pages": 8, "next_partition": 45}
+{"event": "partition resumed with verified initial mapping", "partition": 45, "task": 638984192, "prefix": 301989888, "entry": 24644136, "physical": 636354560, "sha256": "7efce28fc10ba72f5e96af00f95c00e45ae2d5a7fcb061760e2829d82bb9ce00"}
+{"event": "initial task supervisor reply", "partition": 45, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 45, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 45, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 1310208}
+{"event": "timer wait requested", "partition": 45, "task": 638984192, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 46, "task": 639467520, "request": 638989056, "receiver": 671039488, "peer_request": 572257152, "local": 232864, "physical": 639164416, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 639467520, "responder": 671039488, "request": 638989056, "peer": 572257152, "address": 335777200, "physical": 639164416, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 46, "task": 639467520, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 45, "task": 638984192, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 639467520, "pc": 24644136, "sp": 232796, "pages": 8, "next_partition": 46}
+{"event": "partition resumed with verified initial mapping", "partition": 46, "task": 639467520, "prefix": 335544320, "entry": 24644136, "physical": 638992384, "sha256": "8d23488609d173c655185db78369ab4063982767ae9ff972186422b189baf67c"}
+{"event": "initial task supervisor reply", "partition": 46, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 46, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 46, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 232960}
+{"event": "timer wait requested", "partition": 46, "task": 639467520, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 47, "task": 639823872, "request": 639472384, "receiver": 671039488, "peer_request": 572257152, "local": 200096, "physical": 639606784, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 639823872, "responder": 671039488, "request": 639472384, "peer": 572257152, "address": 369298864, "physical": 639606784, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 47, "task": 639823872, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 46, "task": 639467520, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 639823872, "pc": 24644136, "sp": 200028, "pages": 8, "next_partition": 47}
+{"event": "partition resumed with verified initial mapping", "partition": 47, "task": 639823872, "prefix": 369098752, "entry": 24644136, "physical": 639475712, "sha256": "3095fde59af08fe91c645f9a226809841f8976b394e3a25278dc600a995e8556"}
+{"event": "initial task supervisor reply", "partition": 47, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 47, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 45}
+{"event": "initial task supervisor reply", "partition": 47, "handle": 45, "operation": 70, "resume": 24644108, "status": 0, "r3": 200192}
+{"event": "timer wait requested", "partition": 47, "task": 639823872, "timer": 45, "operation": 153, "resume": 24644136}
+{"event": "queued descriptor received", "sender_partition": 49, "task": 641150976, "request": 640230144, "receiver": 671039488, "peer_request": 572257152, "local": 634272, "physical": 640815104, "pc": 537540768}
+{"event": "paired reply stack mapping", "sender": 641150976, "responder": 671039488, "request": 640230144, "peer": 572257152, "address": 403287472, "physical": 640815104, "source": 541029248, "pc": 537540776}
+{"event": "queued reply complete", "sender_partition": 49, "task": 641150976, "resume": 24644136, "syscall_status": 0, "descriptor_word1": 138, "descriptor_word2": 1024, "descriptor_word3": 1}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 47, "task": 639823872, "handle": 45, "operation": 153, "resume": 24644136, "next_task": 641150976, "pc": 24644136, "sp": 634204, "pages": 8, "next_partition": 49}
+{"event": "partition resumed with verified initial mapping", "partition": 49, "task": 641150976, "prefix": 402653184, "entry": 24644136, "physical": 640233472, "sha256": "755bc7455ad9b23ef803489cb4ce7f04aa7c051641785b2350cc96afc0145385"}
+{"event": "initial task supervisor reply", "partition": 49, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 49, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 49, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 634368}
+{"event": "timer wait requested", "partition": 49, "task": 641150976, "timer": 47, "operation": 153, "resume": 24644136}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 49, "task": 641150976, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 581038080, "pc": 732900, "sp": 1405568, "pages": 8}
+{"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581038080, "prefix": 436207616, "entry": 732900, "physical": 578637824, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 53}
+{"event": "HEALTH stack transfer", "current": 581062656, "child": 581038080, "pc": 537540768, "address": 437612168, "physical": 580014080}
+{"event": "HEALTH stack transfer", "current": 581062656, "child": 581038080, "pc": 537540776, "address": 437613048, "physical": 580018176}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 53, "operation": 59, "resume": 24644136, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 58}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 59}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 60}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 54, "operation": 188, "resume": 24644208, "status": 0, "r3": 4}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 54, "operation": 137, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 54, "operation": 111, "resume": 24644108, "status": 0, "r3": 4294967295}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 60, "operation": 59, "resume": 24644136, "status": 0, "r3": 56}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 59, "operation": 59, "resume": 24644136, "status": 0, "r3": 54}
+{"event": "HEALTH stack transfer", "current": 581062656, "child": 581038080, "pc": 537540768, "address": 437613144, "physical": 580018176}
+{"event": "HEALTH stack transfer", "current": 581062656, "child": 581038080, "pc": 537540776, "address": 437612264, "physical": 580014080}
+{"event": "native task switch", "state": 0, "priority": 190, "partition": 8, "task": 581038080, "handle": 53, "operation": 66, "resume": 24644108, "next_task": 581062656, "pc": 24644136, "sp": 1404468, "pages": 15}
+{"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581062656, "prefix": 436207616, "entry": 24644136, "physical": 578637824, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 4, "operation": 57, "resume": 24644108, "status": 0, "r3": 24788740}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 2, "operation": 133, "resume": 24644108, "status": 0, "r3": 1}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 4, "operation": 141, "resume": 24644136, "status": 0, "r3": 24653628}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 4, "operation": 104, "resume": 24644208, "status": 0, "r3": 1384448}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 61}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 62}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 63}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 257, "operation": 7, "resume": 24644208, "status": 0, "r3": 4096}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 257, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 258, "operation": 7, "resume": 24644208, "status": 0, "r3": 782336}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 258, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 258, "operation": 6, "resume": 24644108, "status": 39, "r3": 257}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 259, "operation": 7, "resume": 24644208, "status": 0, "r3": 1847296}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 259, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 259, "operation": 6, "resume": 24644108, "status": 39, "r3": 258}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 260, "operation": 7, "resume": 24644208, "status": 0, "r3": 23068672}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 260, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 260, "operation": 6, "resume": 24644108, "status": 39, "r3": 259}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 261, "operation": 7, "resume": 24644208, "status": 0, "r3": 24662016}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 261, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 261, "operation": 6, "resume": 24644108, "status": 39, "r3": 260}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 262, "operation": 7, "resume": 24644208, "status": 0, "r3": 24678400}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 262, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 262, "operation": 6, "resume": 24644108, "status": 39, "r3": 261}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 263, "operation": 7, "resume": 24644208, "status": 0, "r3": 24989696}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 263, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 263, "operation": 6, "resume": 24644108, "status": 39, "r3": 262}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 264, "operation": 7, "resume": 24644208, "status": 0, "r3": 25010176}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 264, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 264, "operation": 6, "resume": 24644108, "status": 39, "r3": 263}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 265, "operation": 7, "resume": 24644208, "status": 0, "r3": 25718784}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 265, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 265, "operation": 6, "resume": 24644108, "status": 39, "r3": 264}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 266, "operation": 7, "resume": 24644208, "status": 0, "r3": 25726976}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 266, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 266, "operation": 6, "resume": 24644108, "status": 39, "r3": 265}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 267, "operation": 7, "resume": 24644208, "status": 0, "r3": 25743360}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 267, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 267, "operation": 6, "resume": 24644108, "status": 39, "r3": 266}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 268, "operation": 7, "resume": 24644208, "status": 0, "r3": 29609984}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 268, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 268, "operation": 6, "resume": 24644108, "status": 39, "r3": 267}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 269, "operation": 7, "resume": 24644208, "status": 0, "r3": 29634560}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 269, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 269, "operation": 6, "resume": 24644108, "status": 39, "r3": 268}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 270, "operation": 7, "resume": 24644208, "status": 0, "r3": 29679616}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 270, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 270, "operation": 6, "resume": 24644108, "status": 39, "r3": 269}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 270}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 271, "operation": 7, "resume": 24644208, "status": 0, "r3": 32636928}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 271, "operation": 8, "resume": 24644208, "status": 0, "r3": 7}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 271, "operation": 6, "resume": 24644108, "status": 39, "r3": 270}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 0, "operation": 6, "resume": 24644108, "status": 16, "r3": 271}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 172, "resume": 24644136, "status": 0, "r3": 3}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 64}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 65}
+{"event": "named ResourceManager request", "partition": 8, "task": 581062656, "handle": 5, "descriptor": 1404320, "name": "PJFSClientConnection"}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 5, "operation": 152, "resume": 24644136, "status": 0, "r3": 1404320}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 66}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 66, "operation": 70, "resume": 24644108, "status": 0, "r3": 1404416}
+{"event": "HEALTH parent timer armed", "timer": 66, "record": 581059328, "seconds": 70, "fraction": 289910292}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 8, "task": 581062656, "handle": 66, "operation": 153, "resume": 24644136, "next_task": 581038080, "pc": 24644108, "sp": 1405380, "pages": 36}
