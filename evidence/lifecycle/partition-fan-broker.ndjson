@@ -184,3 +184,4 @@
 {"event": "pathname fallback installed", "relative": 24985612, "absolute": 24985612}
 {"event": "provider initializing", "directory": 773896, "relative": 798044, "absolute": 798044, "preferred": 773592}
 {"event": "provider broker request queued", "service": "PJFSClientConnection", "operation": 152, "handle": 5, "target": 572257344, "peer": 572257280, "request": 578601728, "owner": 581033984, "owner_state": 21}
+{"event": "root selected with HEALTH request pending", "entry": 537515744, "task": 572264448, "priority": 255, "peer": 572257280, "request": 578601728}

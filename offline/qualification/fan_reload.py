@@ -2,8 +2,8 @@
 
 import struct
 
-from unicorn import Uc
-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R7
+from unicorn import UC_HOOK_CODE, Uc
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R7, UC_ARM_REG_SP
 
 from child_association import enter_task_supervisor
 from fan_sleep import return_task_service, word
@@ -124,6 +124,24 @@ def check_path_registration(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, in
         assert word(cpu, task + 0x158) == 21
         events.append(dict(event="provider broker request queued", service="PJFSClientConnection", operation=op,
                            handle=obj, target=endpoint, peer=peer, request=request_record, owner=task, owner_state=21))
+        selected = word(cpu, word(cpu, 0x203b5b48))
+        entry = word(cpu, selected + 28)
+        assert entry == 0x2009d6e0 and word(cpu, selected + 0xac) == 255
+
+        def stop_root(machine: Uc, address: int, size: int, data: object) -> None:
+            """Stop before root repeats initialization after the explicit HEALTH selection."""
+            machine.emu_stop()
+
+        hook = cpu.hook_add(UC_HOOK_CODE, stop_root, begin=entry, end=entry)
+        try:
+            cpu.emu_start(0x200b0a00, entry, count=30000)
+        finally:
+            cpu.hook_del(hook)
+        assert cpu.reg_read(UC_ARM_REG_PC) == entry and word(cpu, 0x203b5b4c) == selected
+        assert cpu.reg_read(UC_ARM_REG_SP) == word(cpu, selected + 24)
+        assert word(cpu, peer + 12) == request_record and word(cpu, task + 0x158) == 21
+        events.append(dict(event="root selected with HEALTH request pending", entry=entry, task=selected,
+                           priority=255, peer=peer, request=request_record))
         return events
     assert word(cpu, record) == (obj << 6) | 9
     status, _ = return_task_service(cpu, guest, buffers, op, 0x17a3ee0)

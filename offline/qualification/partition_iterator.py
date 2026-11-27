@@ -15,7 +15,7 @@ from initial_task_loader import construct_initial_tasks
 def check_partition_iteration(cpu: Uc, image: bytes, metadata: int, partitions: int, root: int, source: int,
                               board_mib: int, trace: Path | None, translation_tables: bool,
                               dram_base: int, dram: ctypes.Array[ctypes.c_char] | None, publish_request: bool = False,
-                              startup_stage: str | None = None) -> None:
+                              startup_stage: str | None = None, receive_event: dict[str, int | str] | None = None) -> None:
     """Collect constructor outcomes on the root namespace built by this run."""
     events: list[dict[str, int | str]] = []
     returned: list[tuple[int, int]] = []
@@ -61,7 +61,7 @@ def check_partition_iteration(cpu: Uc, image: bytes, metadata: int, partitions: 
             expected = expected[:23] + [(24, 161)]
             assert status == 161 and remaining == 0
         else:
-            assert status == 0 and remaining == 7060
+            assert status == 0 and remaining == (7054 if startup_stage == "manager-load" else 7060)
         assert returned == expected
         owners = [row["owner"] for row in events if row["status"] == 0]
         assert len(set(owners)) == len(owners)
@@ -99,5 +99,7 @@ def check_partition_iteration(cpu: Uc, image: bytes, metadata: int, partitions: 
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b2674 and cpu.reg_read(UC_ARM_REG_R0) == 0
             events.append(dict(event="initial task setup stopped before missing record", pc=0x200b2674,
                                record=cpu.reg_read(UC_ARM_REG_R0)))
+    if receive_event is not None:
+        events.insert(0, receive_event)
     if trace is not None:
         trace.write_text("".join(json.dumps(row) + "\n" for row in events))

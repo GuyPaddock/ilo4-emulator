@@ -29,18 +29,24 @@ MANAGER_STAGES = ("manager-console", "manager-dispatch", "manager-resume", *WAIT
 ROOT_STAGES = ("root-handoff", "root-heap", *MANAGER_STAGES)
 
 
-def prepare_region_arrays(cpu: Uc, metadata: int, partitions: int, file_loader: bool = False) -> None:
+def prepare_region_arrays(cpu: Uc, metadata: int, partitions: int, file_loader: bool = False,
+                          has_boot_heap: bool = False) -> None:
     """Check native sizing, allocation, zero fill and nonoverlap across all partitions."""
-    heap = 0x1000000
-    heap_size = 0x400000
-    cpu.mem_map(heap, heap_size, 3)
-    cpu.mem_write(heap, b"\xa5" * heap_size)
-    cpu.mem_map(0x203b2000, 4096, 3)
-    cpu.mem_map(0x20121000, 4096, 3)
+    if has_boot_heap:
+        heap, upper = struct.unpack("<II", cpu.mem_read(0x200c2e10, 8))
+        assert (heap, upper) == (0x203f6ab0, 0x206b6ab0)
+        heap_size = upper - heap
+    else:
+        heap = 0x1000000
+        heap_size = 0x400000
+        cpu.mem_map(heap, heap_size, 3)
+        cpu.mem_write(heap, b"\xa5" * heap_size)
+        cpu.mem_map(0x203b2000, 4096, 3)
+        cpu.mem_map(0x20121000, 4096, 3)
+        cpu.mem_write(0x200c2e10, struct.pack("<II", heap, heap + heap_size))
     # Model the loader's global metadata binding, heap limits and libc thread record.
     if not file_loader:
         cpu.mem_write(0x200be7e0, bytes(cpu.mem_read(metadata, 56)))
-    cpu.mem_write(0x200c2e10, struct.pack("<II", heap, heap + heap_size))
     cpu.reg_write(UC_ARM_REG_R4, 0x10a00)
     cpu.mem_write(0x10100, bytes(4))
     cpu.reg_write(UC_ARM_REG_R0, 0x10100)
@@ -381,7 +387,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     # The baseline selects Initial directly. The scheduler variant enters through the boot dispatcher.
     initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
-    if startup_stage in ("schedule-root", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker", *ROOT_STAGES):
+    if startup_stage in ("schedule-root", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker", "manager-load", *ROOT_STAGES):
         # Reserve a scheduler stack distinct from the fixture's later supervisor stacks.
         cpu.mem_map(0x1800000, 0x4000, 3)
         cpu.reg_write(UC_ARM_REG_SP, 0x1804000)
@@ -399,38 +405,66 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))
         cpu.mem_write(0x203b5b34, bytes(4))  # Model completion of the dispatch into Initial.
         cpu.reg_write(UC_ARM_REG_SP, sp)
-    cpu.emu_start(pc, 0x2009d708, count=256)
-    assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d708
-    assert cpu.mem_read(0x200ee094, 4) == struct.pack("<I", record(1))
-    initial_context = cpu.context_save()
-    # Call the loader's real page source on exactly that root state.
-    cpu.reg_write(UC_ARM_REG_LR, 0x11000)
-    cpu.emu_start(0x2009584c, 0x11000, count=512)
-    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
-    assert cpu.mem_read(space + 0x34, 4) == free_head
+    receive_event = None
+    if startup_stage == "manager-load":
+        idle = int.from_bytes(cpu.mem_read(record(128 + clocks) + 16, 4), "little")
+        receives: list[tuple[int, int, int, int]] = []
 
-    # Resume enumeration on the same task and namespace, then select the page-donation loop.
-    cpu.context_restore(initial_context)
-    cpu.mem_write(0x203b5b50, struct.pack("<I", space))
-    cpu.emu_start(0x2009d708, 0x2009d7b8, count=30000)
-    assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d7b8
-    if startup_stage in ("fan-epoch", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker"):
-        for page in (0x2011e000, 0x20114000):
-            cpu.mem_map(page, 4096, 3)
-        assert cpu.mem_read(0x200ef398, 4) == bytes(4)
-        cpu.emu_start(0x2009d7b8, 0x2009d81c, count=1000000)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d81c
-        assert cpu.mem_read(0x200ef398, 4) == struct.pack("<I", 1)
-        assert cpu.mem_read(0x200ef3dc, 8) == struct.pack("<II", 60, 0)
-    cpu.emu_start(0x2009d81c, 0x2009d888, count=130000000)
-    assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d888
-    if startup_stage == "fan-broker":
-        assert bytes(cpu.mem_read(0x203b33a0, 8)) == bytes(8)
-        cpu.emu_start(0x2009d888, 0x2009d89c, count=100000)
-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d89c and cpu.reg_read(UC_ARM_REG_R0) == 0
-    head, count = struct.unpack("<II", cpu.mem_read(space + 0x14, 8))
-    assert (head, count) == (dram_end - 0xc000, (dram_end - 0x24000000) // 4096 + 7550)
-    assert cpu.mem_read(0x203b564c, 4) == struct.pack("<I", 12)
+        def record_receive(machine: Uc, address: int, size: int, data: object) -> None:
+            """Identify the receive posted by ResourceManager before its wait."""
+            owner = int.from_bytes(machine.mem_read(0x203b5b4c, 4), "little")
+            receives.append((owner, machine.reg_read(UC_ARM_REG_R0), machine.reg_read(UC_ARM_REG_R1),
+                             machine.reg_read(UC_ARM_REG_R2)))
+
+        hook = cpu.hook_add(UC_HOOK_CODE, record_receive, begin=0x200099d8, end=0x200099d8)
+        try:
+            check_root_handoff(cpu, initial, idle, None, "root-timer-wait", None)
+        finally:
+            cpu.hook_del(hook)
+        manager, request, peer, descriptor = receives[-1]
+        assert cpu.mem_read(manager + 28, 4) == struct.pack("<I", 0x20092b48)
+        assert cpu.mem_read(manager + 0x158, 4) == struct.pack("<I", 21)
+        assert cpu.mem_read(0x203b33a0, 4) == struct.pack("<I", peer)
+        assert cpu.mem_read(peer + 12, 4) == struct.pack("<I", request)
+        assert cpu.mem_read(request + 36, 4) == struct.pack("<I", descriptor)
+        receive_event = dict(event="ResourceManager waiting on root endpoint", task=manager, peer=peer,
+                             request=request, descriptor=descriptor)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+        # Enter the same offline loader fixture with its scratch stack; retain the boot task and heap.
+        cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
+    else:
+        cpu.emu_start(pc, 0x2009d708, count=256)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d708
+        assert cpu.mem_read(0x200ee094, 4) == struct.pack("<I", record(1))
+        initial_context = cpu.context_save()
+        # Call the loader's real page source on exactly that root state.
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(0x2009584c, 0x11000, count=512)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(space + 0x34, 4) == free_head
+
+        # Resume enumeration on the same task and namespace, then select the page-donation loop.
+        cpu.context_restore(initial_context)
+        cpu.mem_write(0x203b5b50, struct.pack("<I", space))
+        cpu.emu_start(0x2009d708, 0x2009d7b8, count=30000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d7b8
+        if startup_stage in ("fan-epoch", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker"):
+            for page in (0x2011e000, 0x20114000):
+                cpu.mem_map(page, 4096, 3)
+            assert cpu.mem_read(0x200ef398, 4) == bytes(4)
+            cpu.emu_start(0x2009d7b8, 0x2009d81c, count=1000000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d81c
+            assert cpu.mem_read(0x200ef398, 4) == struct.pack("<I", 1)
+            assert cpu.mem_read(0x200ef3dc, 8) == struct.pack("<II", 60, 0)
+        cpu.emu_start(0x2009d81c, 0x2009d888, count=130000000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d888
+        if startup_stage == "fan-broker":
+            assert bytes(cpu.mem_read(0x203b33a0, 8)) == bytes(8)
+            cpu.emu_start(0x2009d888, 0x2009d89c, count=100000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009d89c and cpu.reg_read(UC_ARM_REG_R0) == 0
+        head, count = struct.unpack("<II", cpu.mem_read(space + 0x14, 8))
+        assert (head, count) == (dram_end - 0xc000, (dram_end - 0x24000000) // 4096 + 7550)
+        assert cpu.mem_read(0x203b564c, 4) == struct.pack("<I", 12)
     if image is None:
         if trace is not None:
             trace.write_text("".join(json.dumps(row) + "\n" for row in milestones))
@@ -450,10 +484,11 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     partitions = int.from_bytes(cpu.mem_read(metadata + 4, 4), "little")
     if prepare:
         assert cpu.mem_read(0x200be7e0, 4) == bytes(4)
-        prepare_region_arrays(cpu, metadata, partitions, file_loader=iterate and elf_source)
+        prepare_region_arrays(cpu, metadata, partitions, file_loader=iterate and elf_source,
+                              has_boot_heap=startup_stage == "manager-load")
     source = prepare_elf_source(cpu, image, 0x50000000 if copy_stacks else 0x5000000) if elf_source else 0
     if iterate:
-        check_partition_iteration(cpu, image, metadata, partitions, space, source, board_mib, trace, translation_tables, dram_base, dram, publish_request, startup_stage)
+        check_partition_iteration(cpu, image, metadata, partitions, space, source, board_mib, trace, translation_tables, dram_base, dram, publish_request, startup_stage, receive_event)
         return
     partition = partitions + 12 * 64
     cpu.reg_write(UC_ARM_REG_R0, metadata)
@@ -519,7 +554,7 @@ if __name__ == "__main__":
     parser.add_argument("--copy-stacks", action="store_true", help="back native initial-task stack copies with shared DRAM")
     parser.add_argument("--boot-clocks", action="store_true", help="register both native boot clocks before constructing root")
     parser.add_argument("--publish-request", action="store_true", help="run the native dispatcher request-publication slice for HEALTH")
-    parser.add_argument("--startup-stage", choices=("fan-broker", "fan-path", "fan-reload", "fan-platform", "fan-create", "fan-epoch", "fan-sleep", "bind-companions", "activate-initial", "schedule-root", *ROOT_STAGES),
+    parser.add_argument("--startup-stage", choices=("manager-load", "fan-broker", "fan-path", "fan-reload", "fan-platform", "fan-create", "fan-epoch", "fan-sleep", "bind-companions", "activate-initial", "schedule-root", *ROOT_STAGES),
                         help="last startup integration stage to execute")
     args = parser.parse_args()
     if args.startup_stage and not args.publish_request:

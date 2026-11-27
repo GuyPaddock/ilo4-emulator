@@ -121,11 +121,34 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
 
     hooks = [cpu.hook_add(UC_HOOK_CODE, callback, begin=pc, end=pc) for pc, callback in
              ((0x2008aae0, select_task), (0x200a7554, begin_copy), (0x200a7558, end_copy))]
+    if startup_stage == "manager-load":
+        idle = word(0x203b5b4c)
+        peer = word(0x203b33a0)
+        receiver = word(peer + 12)
+        assert word(idle + 28) == 0x200b72fc and receiver and word(receiver + 60) & ~63 == peer
+        events.append(dict(event="loader selected at Idle with receive pending", idle=idle, peer=peer,
+                           receiver=receiver))
+
+        def observe_rejection(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Check the caller timing words rejected while constructing the nineteenth record."""
+            assert active == 18 and word(0x203b5b4c) == idle
+            assert machine.reg_read(UC_ARM_REG_R0) == idle + 0xdc
+            assert struct.unpack("<II", machine.mem_read(idle + 0xdc, 8)) == (0, 1)
+            assert machine.mem_read(machine.reg_read(UC_ARM_REG_SP), 8) == bytes(8)
+            events.append(dict(event="task timing rejected", task_index=active, partition=word(tasks + 64 * active),
+                               caller=idle, caller_high=0, caller_low=1, requested_high=0, requested_low=0))
+
+        hooks.append(cpu.hook_add(UC_HOOK_CODE, observe_rejection, begin=0x200abba4, end=0x200abba4))
     try:
         cpu.emu_start(0x2008aaa4, 0x11000, count=60000000)
     finally:
         for hook in hooks:
             cpu.hook_del(hook)
+    if startup_stage == "manager-load":
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 28
+        assert len(events) == 2 and pending is None and word(peer + 12) == receiver
+        events.append(dict(event="initial task construction returned", status=28, stack_copies=calls))
+        return events
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
     assert active + 1 == task_count == 49 and pending is None
     assert calls == 3328 and len(pages) == len(set(pages.values())) == 104
