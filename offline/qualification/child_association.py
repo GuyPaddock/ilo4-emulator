@@ -1,0 +1,115 @@
+"""Exercise HEALTH's first child companion publication and lookup in the stock kernel."""
+
+import struct
+
+from unicorn import UC_HOOK_CODE, Uc
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
+                               UC_ARM_REG_R2, UC_ARM_REG_R5, UC_ARM_REG_R9, UC_ARM_REG_SP)
+
+
+class ChildAssociation:
+    """Retain the modeled allocation and stock list state for one libc child."""
+
+    def __init__(self, cpu: Uc, kernel: bytes, child: int, linked: bool) -> None:
+        """Use the existing child machine and select the missing-link control when requested."""
+        self.cpu = cpu
+        self.child = child
+        self.linked = linked
+        self.handle = 0
+        self.companion = 0
+        self.page = 0x13000
+        self.space = 0x12000
+        self.target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 116)
+        assert (self.target, adapter, kind) == (0x200A5904, 4, 6)
+        self.setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 57)
+        assert (self.setter, adapter, kind) == (0x200AB450, 5, 6)
+        self.companion_setter, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 133)
+        assert (self.companion_setter, adapter, kind) == (0x200A6550, 5, 5)
+        cpu.mem_map(self.space, 5 * 4096, 3)
+
+    def create(self, task: int, handle: int) -> None:
+        """Run the constructor tail with its allocator returning the reserved companion slot."""
+        assert (task, handle) == (276, 277) and self.handle == 0
+        self.handle = handle
+        cpu = self.cpu
+        # Model 21 directly indexed slots and four 64-object pages, ending in slot 277.
+        direct = 21
+        companion = self.page + (handle - 1 - direct) * 64
+        self.companion = companion
+        cpu.mem_write(self.space + 8, struct.pack("<I", 1))
+        page_table = self.space + 0x100
+        cpu.mem_write(self.space + 0x38, struct.pack("<5I", handle, self.space + 0x200, direct, page_table, 2))
+        cpu.mem_write(self.space + 0x54, struct.pack("<I", 6))
+        cpu.mem_write(page_table, struct.pack("<4I", *(self.page + i * 4096 for i in range(4))))
+        cpu.mem_write(0x203B5B50, struct.pack("<I", self.space))
+        saved = cpu.context_save()
+        stack = 0x11F00
+        cpu.reg_write(UC_ARM_REG_SP, stack)
+        cpu.reg_write(UC_ARM_REG_R5, self.child)
+        cpu.reg_write(UC_ARM_REG_R9, self.space)
+        cpu.mem_write(stack + 16, struct.pack("<I", 0x10100))
+        allocated = []
+
+        def allocate(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Supply one class-five allocation while preserving its native ownership setup."""
+            assert machine.reg_read(UC_ARM_REG_R0) == self.space
+            assert machine.reg_read(UC_ARM_REG_R1) == 0x10100 and machine.reg_read(UC_ARM_REG_R2) == 5
+            allocated.append(companion)
+            machine.mem_write(companion, struct.pack("<I", handle << 6 | 5))
+            machine.mem_write(0x10100, struct.pack("<I", handle))
+            machine.reg_write(UC_ARM_REG_R0, companion)
+            machine.reg_write(UC_ARM_REG_PC, machine.reg_read(UC_ARM_REG_LR))
+
+        hook = cpu.hook_add(UC_HOOK_CODE, allocate, begin=0x200AF6C4, end=0x200AF6C4)
+        try:
+            cpu.emu_start(0x200AB368, 0x200AB3A4, count=3000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200AB3A4 and allocated == [companion]
+            assert cpu.mem_read(self.child + 0x124, 4) == struct.pack("<I", companion)
+            assert cpu.mem_read(companion + 0x1C, 1) == bytes([71])
+        finally:
+            cpu.hook_del(hook)
+            cpu.context_restore(saved)
+
+    def query(self) -> tuple[int, int]:
+        """Execute operation 116 and check the output word and status independently."""
+        cpu = self.cpu
+        if not self.linked:
+            # Remove just the list head for the counterfactual failure path.
+            cpu.mem_write(self.child + 0x124, bytes(4))
+        for initial in (0xCAD0CAFE, 0):
+            cpu.mem_write(0x10104, struct.pack("<I", initial))
+            cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+            cpu.reg_write(UC_ARM_REG_R1, 0)
+            cpu.reg_write(UC_ARM_REG_R2, 0x10104)
+            cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+            cpu.emu_start(self.target, 0x11000, count=1024)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000
+            result = cpu.reg_read(UC_ARM_REG_R0), struct.unpack("<I", cpu.mem_read(0x10104, 4))[0]
+            assert result == ((0, self.handle) if self.linked else (224, initial))
+        return result
+
+    def set_child_value(self, value: int) -> None:
+        """Apply only libc's observed operation-57 request after the companion lookup."""
+        assert self.linked and value == 0x17A3F04
+        cpu = self.cpu
+        expected = bytearray(cpu.mem_read(self.child, 0x264))
+        struct.pack_into("<II", expected, 0x13C, value, 1)
+        cpu.reg_write(UC_ARM_REG_R0, 0x10800)
+        cpu.reg_write(UC_ARM_REG_R1, value)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(self.setter, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(self.child, len(expected)) == expected
+
+    def confirm_companion_value(self, value: int) -> None:
+        """Check the observed same-value operation on the constructor-initialized record."""
+        cpu = self.cpu
+        assert self.linked and value == 1
+        before = bytes(cpu.mem_read(self.companion, 64))
+        assert before[0x23] == value
+        cpu.reg_write(UC_ARM_REG_R0, self.companion)
+        cpu.reg_write(UC_ARM_REG_R1, value)
+        cpu.reg_write(UC_ARM_REG_LR, 0x11000)
+        cpu.emu_start(self.companion_setter, 0x11000, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert cpu.mem_read(self.companion, 64) == before

@@ -10,12 +10,13 @@ from pathlib import Path
 from unicorn import Uc
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R7
 
+from child_association import ChildAssociation
 from health_lifecycle import Trace, startup
 from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel, make_service_machine
 
 
-def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool) -> dict:
+def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool, linked: bool | None = None) -> dict:
     """Check acceptance of the stock error-handler frame with the native table or a zero-page control."""
     cpu = make_service_machine(kernel, None)
     target, adapter, kind, _ = struct.unpack_from("<IhbB", kernel, 0xBCFB4 + 8 * 179)
@@ -101,11 +102,13 @@ def run_frame(image: bytes, kernel: bytes, trace: Trace, initialize: bool) -> di
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
         assert cpu.mem_read(child, len(expected)) == expected
 
+    association = ChildAssociation(cpu, kernel, child, linked) if linked is not None else None
     try:
         result = startup(image, trace, explore=True, reject_region=True, probe_clocks=True,
                          missing_file=True, parent_scheduling=(255, 1), transfer_first_child=True,
                          write_child_name=True, apply_child_priority=True, set_child_timer=True,
-                         complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register)
+                         complete_first_packet=True, boot_stack_reserve=0, submit_child_frame=submit, set_child_stack_register=set_stack_register,
+                         child_association=association)
     except MissingChildContext:
         assert not initialize and evidence
         return evidence
@@ -124,12 +127,24 @@ def main() -> None:
     parser.add_argument("elf", type=Path)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--companion", action="store_true", help="compare linked and missing child companion requests")
     args = parser.parse_args()
     image = args.elf.read_bytes()
     if not __debug__ or hashlib.sha256(image).hexdigest() != IMAGE_HASH:
         parser.error("requires the archived stock application ELF and assertions")
     kernel = load_kernel(args.firmware)
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.companion:
+        results = {}
+        for linked, name in ((False, "missing"), (True, "linked")):
+            with gzip.open(args.output / f"companion-{name}.ndjson.gz", "wt") as stream:
+                result = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000),
+                                   True, linked)
+            boundary = result["application"]
+            assert (boundary["r0"], boundary["r1"]) == ((276, 141) if linked else (4, 162))
+            results[name] = result
+        print(json.dumps(results, indent=2))
+        return
     with gzip.open(args.output / "frame-events.ndjson.gz", "wt") as stream:
         control = run_frame(image, kernel, Trace(stream, set(), 100000), False)
         continuation = run_frame(image, kernel, Trace(stream, {"instruction", "task", "kernel"}, 100000), True)

@@ -14,6 +14,7 @@ from unicorn import Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_R0,
                                 UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R6)
 
+from child_association import ChildAssociation
 from curve_output import ZONE_RECORDS, captured_pieces
 from health_objects import HealthObjects, processor_class
 from integration import TABLE, REGISTER, OutputPasses, execute, read, store
@@ -111,7 +112,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             apply_child_priority: bool = False, set_child_timer: bool = False, complete_first_packet: bool = False,
             clock_classes: tuple[int, int] = (0, 0), boot_stack_reserve: int | None = None,
             submit_child_frame: Callable[[Uc, int, int], tuple[int, int]] | None = None,
-            set_child_stack_register: Callable[[int], None] | None = None) -> dict:
+            set_child_stack_register: Callable[[int], None] | None = None,
+            child_association: ChildAssociation | None = None) -> dict:
     """Load segment-backed HEALTH descriptors and probe the local text entry."""
     cpu = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
     offset = 0x16596FC
@@ -271,6 +273,8 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
             machine.reg_write(UC_ARM_REG_R0, 0)
         elif parent_scheduling and namespace and (number, boundary["r0"], boundary["r1"]) == (2, 1, 24):
             child, companion = namespace.create_child()
+            if child_association:
+                child_association.create(child, companion)
             if write_child_name:
                 capacity = machine.reg_read(UC_ARM_REG_R3)
                 boundary["creation_sizes"] = [capacity, machine.reg_read(UC_ARM_REG_R5)]
@@ -406,6 +410,29 @@ def startup(image: bytes, trace: Trace, error_probe: bool = False, tagged_launch
                 machine.reg_write(UC_ARM_REG_R0, 0)
             else:
                 machine.emu_stop()
+        elif (child_association and number == 2 and "child_stack_register" in boundary
+              and (boundary["r0"], boundary["r1"]) == (boundary["accepted_frame"]["task"], 116)
+              and machine.reg_read(UC_ARM_REG_R3) == 0 and "companion_query" not in boundary):
+            status, handle = child_association.query()
+            if status == 0:
+                assert handle == namespace.tasks[boundary["r0"]].companion
+            boundary["companion_query"] = dict(task=boundary["r0"], status=status, handle=handle)
+            machine.reg_write(UC_ARM_REG_R0, status)
+            machine.reg_write(UC_ARM_REG_R3, handle)
+        elif (child_association and number == 2 and boundary.get("companion_query", {}).get("status") == 0
+              and (boundary["r0"], boundary["r1"]) == (boundary["accepted_frame"]["task"], 57)
+              and "child_operation_57" not in boundary):
+            value = machine.reg_read(UC_ARM_REG_R3)
+            child_association.set_child_value(value)
+            boundary["child_operation_57"] = value
+            machine.reg_write(UC_ARM_REG_R0, 0)
+        elif (child_association and number == 2 and "child_operation_57" in boundary
+              and (boundary["r0"], boundary["r1"]) == (child_association.handle, 133)
+              and "companion_value" not in boundary):
+            value = machine.reg_read(UC_ARM_REG_R3)
+            child_association.confirm_companion_value(value)
+            boundary["companion_value"] = value
+            machine.reg_write(UC_ARM_REG_R0, 0)
         elif error_probe:
             assert (number, boundary["r0"], boundary["r1"], boundary["lr"]) == (2, 4, 30, 0x1782578)
             # Distinct sentinels reveal the native error-path copy and clear.

@@ -11,6 +11,7 @@ class Task:
     priority: int | None = None
     scheduling: tuple[int, int] | None = None
     active_weight: int | None = None
+    companion: int | None = None
     name_storage: bytearray | None = None
     timer_zero: tuple[int, int] | None = None
     timer_ticks: int | None = None
@@ -47,8 +48,9 @@ class HealthObjects:
     def create_child(self) -> tuple[int, int]:
         """Allocate a child plus the companion handle returned by the fixture ABI."""
         handle = self.allocate()
-        self.tasks[handle] = Task(self.current)
-        return handle, self.allocate()
+        companion = self.allocate()
+        self.tasks[handle] = Task(self.current, companion=companion)
+        return handle, companion
 
     def dispatch(self, handle: int, entry: int, stack: int) -> None:
         """Dispatch the parent's child using the PC and SP read from guest memory."""
