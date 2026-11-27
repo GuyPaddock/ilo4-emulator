@@ -139,8 +139,12 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
                                caller=idle, caller_high=0, caller_low=1, requested_high=0, requested_low=0))
 
         hooks.append(cpu.hook_add(UC_HOOK_CODE, observe_rejection, begin=0x200abba4, end=0x200abba4))
+    native_caller = startup_stage == "image-buffer"
+    entry, stop = (0x2000d2cc, 0x2000d2d0) if native_caller else (0x2008aaa4, 0x11000)
+    if native_caller:
+        assert cpu.reg_read(UC_ARM_REG_PC) == entry
     try:
-        cpu.emu_start(0x2008aaa4, 0x11000, count=60000000)
+        cpu.emu_start(entry, stop, count=60000000)
     finally:
         for hook in hooks:
             cpu.hook_del(hook)
@@ -149,7 +153,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         assert len(events) == 2 and pending is None and word(peer + 12) == receiver
         events.append(dict(event="initial task construction returned", status=28, stack_copies=calls))
         return events
-    assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
+    assert cpu.reg_read(UC_ARM_REG_PC) == stop and cpu.reg_read(UC_ARM_REG_R0) == 0
     assert active + 1 == task_count == 49 and pending is None
     assert calls == 3328 and len(pages) == len(set(pages.values())) == 104
     launches: list[tuple[int, int, int, dict[int, int]]] = []
@@ -175,6 +179,37 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         if partition in (8, 12):
             launches.append((partition, pc, sp, local_pages))
     events.append(dict(event="task loader return", status=0, copies=calls, physical_pages=len(pages)))
+    if native_caller:
+        loader = word(0x203b5b4c)
+        cpu.emu_start(stop, 0x2000d308, count=80000000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2000d308 and word(0x203b5b4c) == loader
+        assert cpu.reg_read(UC_ARM_REG_R0) == 0
+        events.append(dict(event="native object-binding return", task=loader, status=0))
+        cpu.emu_start(0x2000d308, 0x2000d434, count=80000000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2000d434 and word(0x203b5b4c) == loader
+        assert cpu.reg_read(UC_ARM_REG_R0) == 0
+        assert all(word(tasks + index * 64 + 44) == 2 for index in range(task_count))
+        events.append(dict(event="native companion-binding return", task=loader, status=0))
+        cpu.emu_start(0x2000d434, 0x2000d9a4, count=5000000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x2000d9a4 and word(0x203b5b4c) == loader
+        assert cpu.reg_read(UC_ARM_REG_R0) == metadata and cpu.reg_read(UC_ARM_REG_R1) == 0xffffffff
+        entry = word(tasks + 4)
+
+        def stop_before_application(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Stop before fetching application instructions from the kernel scratch mapping."""
+            machine.emu_stop()
+
+        hook = cpu.hook_add(UC_HOOK_CODE, stop_before_application, begin=entry, end=entry)
+        try:
+            cpu.emu_start(0x2000d9a4, entry, count=5000000)
+        finally:
+            cpu.hook_del(hook)
+        selected = word(0x203b5b4c)
+        assert selected == word(word(tasks + 40) + 16) and word(tasks) == 1
+        sp = cpu.reg_read(UC_ARM_REG_SP)
+        assert cpu.reg_read(UC_ARM_REG_PC) == entry and sp == word(selected + 0x1f0)
+        events.append(dict(event="first partition dispatch", partition=1, task=selected, pc=entry, sp=sp))
+        return events
     guests: dict[int, Uc] = {}
     assert len(health_buffer) == 1
     descriptor = health_buffer.pop()

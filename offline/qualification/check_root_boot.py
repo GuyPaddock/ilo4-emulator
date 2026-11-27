@@ -13,6 +13,7 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
                                UC_CPU_ARM_926)
 
 from partition_iterator import check_partition_iteration
+from initial_task_loader import construct_initial_tasks
 from pjfs_board_memory import initialize_cache_geometry
 from board_record_producer import BoardHandoff, produce_board_page
 from root_board_data import compare_board_copy
@@ -21,7 +22,7 @@ from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel, make_service_machine
 
 
-HEADER_STAGES = {"board-outer": 0x1b1c, "board-kernel": 0xef1b1c, "board-resource": 0x1b1c, "bank-empty": 0x1b1c, "bank-copy": 0x1b1c}
+HEADER_STAGES = {"board-outer": 0x1b1c, "board-kernel": 0xef1b1c, "board-resource": 0x1b1c, "bank-empty": 0x1b1c, "bank-copy": 0x1b1c, "image-buffer": 0x1b1c}
 BOARD_PROBES = ("board-zero", "board-pattern", *HEADER_STAGES)
 TIMER_STAGES = ("timer-stepped", "timer-delayed", "timer-repeated", *BOARD_PROBES)
 WAIT_STAGES = ("root-timer-wait", *TIMER_STAGES)
@@ -164,7 +165,8 @@ def check_root_timer_wait(cpu: Uc, initial: int, manager: int, idle: int,
     events.append(dict(phase="Idle entry", task=idle, pc=cpu.reg_read(UC_ARM_REG_PC)))
 
 
-def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, stage: str, board_page: BoardHandoff | None) -> None:
+def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, stage: str,
+                       board_page: BoardHandoff | None) -> list[dict[str, int | str]] | None:
     """Follow the dispatched Initial task through its first suspension on this fixture."""
     for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, 0x2000),
                        (0x20121000, 4096), (0x20124000, 4096), (0x20126000, 4096), (0x203b2000, 4096)):
@@ -227,6 +229,8 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
                         check_repeated_root_waits(cpu, initial, idle, events)
                         if stage in BOARD_PROBES:
                             compare_board_copy(cpu, stage, events, board_page)
+            if stage == "image-buffer":
+                return events
             if trace is not None:
                 trace.write_text("".join(json.dumps(event) + "\n" for event in events))
             return
@@ -399,7 +403,15 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", 0x1803fa4, 0x2009f428)
         if startup_stage in ROOT_STAGES:
             idle = int.from_bytes(cpu.mem_read(record(128 + clocks) + 16, 4), "little")
-            check_root_handoff(cpu, initial, idle, trace, startup_stage, board_page)
+            boot_events = check_root_handoff(cpu, initial, idle, trace, startup_stage, board_page)
+            if startup_stage == "image-buffer":
+                assert boot_events is not None and dram is not None and image is not None
+                metadata = cpu.reg_read(UC_ARM_REG_R0)
+                partitions = int.from_bytes(cpu.mem_read(metadata + 4, 4), "little")
+                boot_events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base,
+                                                          dram, startup_stage=startup_stage))
+                if trace is not None:
+                    trace.write_text("".join(json.dumps(event) + "\n" for event in boot_events))
             return
     else:
         cpu.mem_write(0x203b5b4c, struct.pack("<I", initial))

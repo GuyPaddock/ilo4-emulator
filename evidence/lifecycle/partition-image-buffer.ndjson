@@ -1,0 +1,93 @@
+{"phase": "stream initialization", "stream3": 537896924, "stream4": 537896940}
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "return", "pc": 536910732, "r0": 0}
+{"phase": "ResourceManager entry", "task": 671039488, "root_state": 21, "root_resume": 537463712}
+{"phase": "root resumed", "task": 572264448, "pc": 537463712, "sp": 543926556}
+{"phase": "root wait requested", "pc": 537408452, "high": 0, "low": 536870912}
+{"phase": "waiting at Idle dispatch", "task": "Initial", "state": 21, "resume": 537463544}
+{"phase": "waiting at Idle dispatch", "task": "ResourceManager", "state": 21, "resume": 537471816}
+{"phase": "Idle entry", "task": 572268544, "pc": 537621244}
+{"phase": "counter schedule", "callbacks": 2, "first": 124999}
+{"phase": "callback returned", "counter": 124999, "seconds": 60, "fraction": 536866617, "queued": 0, "root_state": 21}
+{"phase": "callback returned", "counter": 125000, "seconds": 60, "fraction": 536870912, "queued": 537850720, "root_state": 21}
+{"phase": "root timer resumed", "task": 572264448, "pc": 537463544, "sp": 543926768}
+{"phase": "wait returned and requested again", "status": 0, "high": 0, "low": 536870912}
+{"phase": "wait completed", "cycle": 2, "counter": 250000, "status": 0}
+{"phase": "wait completed", "cycle": 40, "counter": 5000000, "status": 0}
+{"phase": "wait completed", "cycle": 80, "counter": 10000000, "status": 0}
+{"phase": "board data copy requested", "pc": 537088564, "source": 536870912, "destination": 537995712, "length": 28}
+{"phase": "stock board record writers", "pattern": "image-buffer", "first_copy": 28, "second_copy": 36, "published_bytes": 60, "blocks": 134, "block_addresses_sha256": "4b18bb9d7114a6ba17d04ac8d5b7a7a95b293edb8f2bf6f97d8c012f75f9b22d", "stop": 537088804}
+{"phase": "formatted board fields", "first_hex": "302e30312e37392b", "second_hex": "322e37372e32", "stop": 537088840}
+{"phase": "stock flash readback", "source": 4194302908, "size": 1028, "header_offset": 6940}
+{"phase": "kernel task create returned", "priority": 127, "entry": 537009116, "stack": 12288, "status": 0}
+{"phase": "unbacked RAM clear requested", "destination": 1744764928, "value": 0, "length": 128}
+{"phase": "MRFYIRAM clear completed", "row": 19, "start": 1744764928, "size": 16384, "backing": "private modeled RAM"}
+{"phase": "CONGKIMG lookup", "status": 138, "handle": 0}
+{"phase": "gkimg entry", "task": 671064064, "entry": 537009116, "priority": 127}
+{"phase": "CONGKIMG lookup", "status": 0, "handle": 671059456, "counter": 10005000}
+{"phase": "ILOMAIN provides image buffer", "address": 544980992, "capacity": 27262976, "task": 572264448, "service": 7}
+{"phase": "gkimg first bank read pending", "task": 671064064, "address": 4160749568}
+{"phase": "gkimg catalog", "task": 671064064, "base": 4160749568, "size": 16777216, "entries": 5, "backing": "copy of archived bank"}
+{"phase": "catalog record", "index": 0, "status": 4, "kind": 65535, "offset": 0, "size": 16777216}
+{"phase": "catalog record", "index": 1, "status": 4, "kind": 268435464, "offset": 1088, "size": 13774188}
+{"phase": "catalog record", "index": 2, "status": 4, "kind": 268435458, "offset": 15663104, "size": 487427}
+{"phase": "catalog record", "index": 3, "status": 4, "kind": 268435458, "offset": 16187392, "size": 487427}
+{"phase": "catalog record", "index": 4, "status": 2, "kind": 0, "offset": 16711680, "size": 65536}
+{"phase": "ILOMAIN catalog reply", "task": 572264448, "status": 0, "returned_bytes": 320}
+{"phase": "ILOMAIN catalog selection", "record": 537992628}
+{"phase": "ILOMAIN selected image request", "service": 3, "argument": 1096}
+{"phase": "LoaderTask receives image request", "task": 671043584, "decoded_size": 24048632, "address": 544980992, "sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc", "status": 0}
+{"phase": "native loader calls initial-task constructor", "task": 671043584, "metadata": 541053952, "successful_partitions": 49, "caller_high": 0, "caller_low": 0, "constructor_mode": 2}
+{"event": "initial task frame", "index": 0, "partition": 1, "task": 575262720, "object": 640981632, "namespace": 670990336, "pc": 65536, "sp": 380928, "lower": 372736, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 1, "partition": 2, "task": 575778816, "object": 640981696, "namespace": 575266816, "pc": 65536, "sp": 262144, "lower": 253952, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 2, "partition": 3, "task": 576151552, "object": 640981824, "namespace": 575782912, "pc": 65536, "sp": 241664, "lower": 237568, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 3, "partition": 4, "task": 576368640, "object": 640981952, "namespace": 576155648, "pc": 65536, "sp": 131072, "lower": 126976, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 4, "partition": 5, "task": 576815104, "object": 640982080, "namespace": 576372736, "pc": 65536, "sp": 245760, "lower": 241664, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 5, "partition": 6, "task": 577011712, "object": 640982208, "namespace": 576819200, "pc": 65536, "sp": 94208, "lower": 90112, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 6, "partition": 7, "task": 578629632, "object": 640982336, "namespace": 577015808, "pc": 65536, "sp": 671744, "lower": 663552, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 7, "partition": 8, "task": 581062656, "object": 640982464, "namespace": 578633728, "pc": 65536, "sp": 1404928, "lower": 1384448, "priority": 255, "copied": 20480}
+{"event": "initial task frame", "index": 8, "partition": 9, "task": 581828608, "object": 640982592, "namespace": 581066752, "pc": 65536, "sp": 495616, "lower": 483328, "priority": 255, "copied": 12288}
+{"event": "initial task frame", "index": 9, "partition": 10, "task": 582295552, "object": 640982720, "namespace": 581832704, "pc": 65536, "sp": 274432, "lower": 262144, "priority": 255, "copied": 12288}
+{"event": "initial task frame", "index": 10, "partition": 11, "task": 583901184, "object": 640982848, "namespace": 582299648, "pc": 65536, "sp": 995328, "lower": 987136, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 11, "partition": 12, "task": 584343552, "object": 640982976, "namespace": 583905280, "pc": 65536, "sp": 315392, "lower": 307200, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 12, "partition": 13, "task": 589389824, "object": 641155136, "namespace": 584347648, "pc": 65536, "sp": 868352, "lower": 860160, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 13, "partition": 14, "task": 589549568, "object": 641155264, "namespace": 589393920, "pc": 65536, "sp": 114688, "lower": 110592, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 14, "partition": 15, "task": 592142336, "object": 641155392, "namespace": 589553664, "pc": 65536, "sp": 454656, "lower": 450560, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 15, "partition": 16, "task": 592859136, "object": 641155520, "namespace": 592146432, "pc": 65536, "sp": 311296, "lower": 303104, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 16, "partition": 17, "task": 593604608, "object": 641155648, "namespace": 592863232, "pc": 65536, "sp": 339968, "lower": 335872, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 17, "partition": 18, "task": 593940480, "object": 641155776, "namespace": 593608704, "pc": 65536, "sp": 290816, "lower": 286720, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 18, "partition": 19, "task": 595935232, "object": 641155904, "namespace": 593944576, "pc": 65536, "sp": 1032192, "lower": 1028096, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 19, "partition": 20, "task": 597217280, "object": 641156032, "namespace": 595939328, "pc": 65536, "sp": 782336, "lower": 774144, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 20, "partition": 21, "task": 598999040, "object": 641156160, "namespace": 597221376, "pc": 65536, "sp": 1261568, "lower": 1257472, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 21, "partition": 22, "task": 599605248, "object": 641156288, "namespace": 599003136, "pc": 65536, "sp": 245760, "lower": 237568, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 22, "partition": 23, "task": 601370624, "object": 641156416, "namespace": 599609344, "pc": 65536, "sp": 311296, "lower": 307200, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 23, "partition": 24, "task": 603680768, "object": 641156544, "namespace": 601374720, "pc": 65536, "sp": 819200, "lower": 811008, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 24, "partition": 25, "task": 604733440, "object": 641156672, "namespace": 603684864, "pc": 65536, "sp": 376832, "lower": 368640, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 25, "partition": 26, "task": 605196288, "object": 641156800, "namespace": 604737536, "pc": 65536, "sp": 253952, "lower": 245760, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 26, "partition": 27, "task": 606498816, "object": 641156928, "namespace": 605200384, "pc": 65536, "sp": 704512, "lower": 696320, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 27, "partition": 28, "task": 607039488, "object": 641157056, "namespace": 606502912, "pc": 65536, "sp": 225280, "lower": 221184, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 28, "partition": 29, "task": 610529280, "object": 641157184, "namespace": 607043584, "pc": 65536, "sp": 901120, "lower": 892928, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 29, "partition": 30, "task": 611414016, "object": 641157312, "namespace": 610533376, "pc": 65536, "sp": 475136, "lower": 458752, "priority": 255, "copied": 16384}
+{"event": "initial task frame", "index": 30, "partition": 31, "task": 611885056, "object": 641157440, "namespace": 611418112, "pc": 65536, "sp": 262144, "lower": 253952, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 31, "partition": 32, "task": 612204544, "object": 641157568, "namespace": 611889152, "pc": 65536, "sp": 114688, "lower": 110592, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 32, "partition": 33, "task": 614412288, "object": 641157696, "namespace": 612208640, "pc": 65536, "sp": 1044480, "lower": 1011712, "priority": 255, "copied": 32768}
+{"event": "initial task frame", "index": 33, "partition": 34, "task": 616624128, "object": 641157824, "namespace": 614416384, "pc": 65536, "sp": 1437696, "lower": 1421312, "priority": 255, "copied": 16384}
+{"event": "initial task frame", "index": 34, "partition": 35, "task": 620068864, "object": 641157952, "namespace": 616628224, "pc": 65536, "sp": 2093056, "lower": 2080768, "priority": 255, "copied": 12288}
+{"event": "initial task frame", "index": 35, "partition": 36, "task": 620560384, "object": 641158080, "namespace": 620072960, "pc": 65536, "sp": 315392, "lower": 311296, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 36, "partition": 37, "task": 621035520, "object": 641158208, "namespace": 620564480, "pc": 65536, "sp": 229376, "lower": 225280, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 37, "partition": 38, "task": 621387776, "object": 641158336, "namespace": 621039616, "pc": 65536, "sp": 229376, "lower": 225280, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 38, "partition": 39, "task": 622370816, "object": 641158464, "namespace": 621391872, "pc": 65536, "sp": 475136, "lower": 462848, "priority": 255, "copied": 12288}
+{"event": "initial task frame", "index": 39, "partition": 40, "task": 628490240, "object": 641158592, "namespace": 622374912, "pc": 65536, "sp": 2670592, "lower": 2662400, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 40, "partition": 41, "task": 632721408, "object": 641158720, "namespace": 628494336, "pc": 65536, "sp": 2334720, "lower": 2318336, "priority": 255, "copied": 16384}
+{"event": "initial task frame", "index": 41, "partition": 42, "task": 634208256, "object": 641158848, "namespace": 632725504, "pc": 65536, "sp": 417792, "lower": 413696, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 42, "partition": 43, "task": 634900480, "object": 641158976, "namespace": 634212352, "pc": 65536, "sp": 413696, "lower": 409600, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 43, "partition": 44, "task": 636346368, "object": 641159104, "namespace": 634904576, "pc": 65536, "sp": 446464, "lower": 413696, "priority": 255, "copied": 32768}
+{"event": "initial task frame", "index": 44, "partition": 45, "task": 638984192, "object": 641159232, "namespace": 636350464, "pc": 65536, "sp": 1310720, "lower": 1302528, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 45, "partition": 46, "task": 639467520, "object": 641159360, "namespace": 638988288, "pc": 65536, "sp": 233472, "lower": 225280, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 46, "partition": 47, "task": 639823872, "object": 641159488, "namespace": 639471616, "pc": 65536, "sp": 200704, "lower": 196608, "priority": 255, "copied": 4096}
+{"event": "initial task frame", "index": 47, "partition": 48, "task": 640225280, "object": 641159616, "namespace": 639827968, "pc": 65536, "sp": 217088, "lower": 208896, "priority": 255, "copied": 8192}
+{"event": "initial task frame", "index": 48, "partition": 49, "task": 641150976, "object": 641159744, "namespace": 640229376, "pc": 65536, "sp": 634880, "lower": 626688, "priority": 255, "copied": 8192}
+{"event": "task loader return", "status": 0, "copies": 3328, "physical_pages": 104}
+{"event": "native object-binding return", "task": 671043584, "status": 0}
+{"event": "native companion-binding return", "task": 671043584, "status": 0}
+{"event": "first partition dispatch", "partition": 1, "task": 575262720, "pc": 65536, "sp": 380928}
