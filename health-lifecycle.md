@@ -93,6 +93,28 @@ Two post-acquisition PCI temperature fields feed their captured linear segments 
 
 In the injected fault run the second scan asserts blowout. All six channels issue 160, and the rear report returns 160 for each. The third scan clears the fault and the rear commands return to 110. These are simulated fault events. The recorded HoloShed PWM values remain the ordinary-run oracle.
 
+### Independent SGEMM and inference captures
+
+The workload replay starts one persistent stock worker per recorded session. At each observation it supplies the archived PCI 3 and PCI 6 temperatures and runs one scan, fan pass and rear cache report. Both PCI 3 segments are present simultaneously. Stock ARM selects the segment at their shared 30°C boundary. The input curves and channel weights come from the earlier fixture. Per-fan PWM readings, GPU temperatures, workload phase and host telemetry supply no input to selection.
+
+Every 120th healthy scan, the stock scan worker clears the change word and publishes three type-4 sensor messages for record indices 0, 1 and 2, followed by one type-8 summary for index 0. The fixture checks these IDs and still checks ordinary fault publications between refreshes. This period is measured in simulated scans. The schedule uses the archived observation times, so its elapsed time cannot establish a native polling period.
+
+The result file gives signed errors (observed PWM minus simulated register duty) by phase and physical fan. It also counts observed changes, simulated changes and same-direction changes in the same sample interval. Repeated stable observations count toward duty agreement. Sequential sensor and PWM reads and the unknown phase of the real controller limit timing comparisons. The replay compares controller outputs and excludes GPU junction heating, airflow and fan RPM.
+
+| Archived session, including baseline and cooldown | Exact PWM readings | Observed changes | Simulated changes | Same-direction changes in the same sample interval |
+|---|---:|---:|---:|---:|
+| SGEMM | 3,442 / 3,870 (88.9%) | 252 | 554 | 94 |
+| Qwen FP16 | 2,738 / 2,880 (95.1%) | 97 | 166 | 26 |
+
+During the 132 sustained SGEMM samples, rear fans 4–6 matched on 118, 118 and 119 samples. During the 150 inference samples all three matched on 145. In the full SGEMM session fan 4 changed 34 times while the simulator changed it 80 times. Exact-duty agreement is considerably stronger than transition-time agreement. The largest within-row spans between a PCI reading and fan measurements were 1.22 seconds and 1.58 seconds for the two sessions. Other native control inputs and actual pass timing remain unresolved. These errors limit use of this fixture for qualifying five-second damping.
+
+The command below reruns both complete sessions from the archive. It also checks the periodic scan when it coincides with fault entry or recovery.
+
+```sh
+python -B offline/qualification/check_workload_replay.py /path/to/app.elf > /tmp/workload-comparison.json
+diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.json
+```
+
 ## Reproduction
 
 Extract the lifecycle bundle and run the following with Unicorn 2.1.4 installed in the selected interpreter. Supply the pinned stock ELF separately.

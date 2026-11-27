@@ -77,7 +77,8 @@ def simulate_log_outage(cpu: Uc, image: bytes, calls: list[str]) -> None:
 
 def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None = None,
               after_scan: Callable[[OutputPasses, Scan], None] | None = None,
-              *, is_log_unavailable: bool = False, observe_cpu: Callable[[Uc], None] | None = None) -> list[Scan]:
+              *, retain_scans: bool = True, periodic_sensor_count: int = 1,
+              is_log_unavailable: bool = False, observe_cpu: Callable[[Uc], None] | None = None) -> list[Scan]:
     """Supply fan samples at acquisition and run the native scan through reporting.
 
     Args:
@@ -86,6 +87,8 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
         sampled_duty: Initial cache value observed by the stock type-3 fan monitor.
             The producer cache returns to 86 before the first status scan.
         after_scan: Optional fan-worker schedule after health releases its semaphore.
+        periodic_sensor_count: Number of fixture sensor records eligible for periodic publication.
+        retain_scans: Keep memory snapshots in the result for later comparisons.
         observe_cpu: Install tracing on the persistent machine before its first scan.
         is_log_unavailable: Reject requests at the event-log transport and execute
             native open and recovery wrappers through their error paths.
@@ -121,6 +124,7 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
     change_stores: list[int] = []
     flag_publications: list[tuple[int, int, int]] = []
     log_calls: list[str] = []
+    periodic_messages: list[tuple[int, int]] = []
     acquisitions: list[int] = []
     kernel_ops: list[tuple[int, int]] = []
     duty_reads: list[int] = []
@@ -150,7 +154,10 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
         elif pc == 0xE68B94:
             if read(machine, changed, 4):
                 raise AssertionError("change word was still set at publication")
-            log_calls.append("publish")
+            if read(machine, worker + 0x2C, 4) % 120 == 0:
+                periodic_messages.append((machine.reg_read(UC_ARM_REG_R1), machine.reg_read(UC_ARM_REG_R2)))
+            else:
+                log_calls.append("publish")
         machine.reg_write(UC_ARM_REG_R0, result)
         machine.reg_write(UC_ARM_REG_PC, machine.reg_read(UC_ARM_REG_LR))
 
@@ -220,6 +227,7 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
         change_stores.clear()
         flag_publications.clear()
         log_calls.clear()
+        periodic_messages.clear()
         acquisitions.clear()
         kernel_ops.clear()
         duty_reads.clear()
@@ -233,6 +241,12 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
         expected_ops = [(153, scan_handle), (153, summary_handle),
                         (88, summary_handle), (88, scan_handle)]
         scan_index = number - 1  # the completed-scan counter starts at one in this fixture
+        periodic = scan_index % 120 == 0
+        expected_messages = [(4, i) for i in range(periodic_sensor_count)] + [(8, 0)] if periodic else []
+        if periodic and transitioned:
+            expected_calls.remove("publish")
+        if periodic_messages != expected_messages:
+            raise AssertionError((scan_index, periodic_messages, expected_messages))
         expected_inputs = [0x24020, 0x24030]
         if scan_index % 5 == 0:
             expected_inputs.append(0x24040)
@@ -244,11 +258,13 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
                     tuple(edges), tuple(change_stores), tuple(flag_publications), tuple(duty_reads),
                     0x24040 in acquisitions)
         expected_publications = ((0x40 if sample == 0 else 0, number - 1, 0),) if transitioned else ()
-        if (scan.completed_scans != number or scan.change_stores != ((1, 0) if transitioned else ())
+        expected_stores = (1, 0) if transitioned else (0,) if periodic else ()
+        if (scan.completed_scans != number or scan.change_stores != expected_stores
                 or scan.blowout_stores != expected_publications
                 or scan.global_flags != (0x1040 if sample == 0 else 0x1000)):
             raise AssertionError((number, scan.change_stores, scan.global_flags, flag_publications))
-        scans.append(scan)
+        if retain_scans:
+            scans.append(scan)
         if sampled_duty is not None:
             context = cpu.context_save()
             cpu.reg_write(UC_ARM_REG_R5, 0x28000)

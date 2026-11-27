@@ -455,15 +455,19 @@ def fan_constructor(image: bytes, trace: Trace, join_sync: bool = False) -> dict
     return outcome
 
 
-def workers(image: bytes, trace: Trace, fault: bool) -> dict:
+def workers(image: bytes, trace: Trace, fault: bool, *,
+            readings: list[tuple[datetime, tuple[float, float]]] | None = None) -> dict:
     """Run the fan loop between health scans on one persistent fixture."""
     capture = Path(__file__).resolve().parents[2] / "evidence/lifecycle/passive.json"
     fixture = json.loads(capture.read_text())
     rows = fixture["samples"]
+    independent = readings is not None
+    if readings is None:
+        readings = [(datetime.fromisoformat(row["time"]), tuple(row["pci"])) for row in rows]
     context = None
     results = []
     writes: list[list[int]] = []
-    origin = datetime.fromisoformat(rows[0]["time"])
+    origin = readings[0][0]
 
     def write(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
         """Keep register transactions distinct from later cache reports."""
@@ -476,14 +480,15 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
         nonlocal context
         cpu = run.cpu
         scan_context = cpu.context_save()
-        row = rows[len(results)]
-        trace.ms = round((datetime.fromisoformat(row["time"]) - origin).total_seconds() * 1000)
+        index = len(results)
+        stamp, temperatures = readings[index]
+        trace.ms = round((stamp - origin).total_seconds() * 1000)
         trace.task = "fan"
         if context is None:
             store(cpu, 0xC8A6C, 101, 4)  # synthetic fan semaphore handle
             configure_rear_channels(cpu, captured_pieces(), include_front=True)
             # The passive session occupies the next archived PCI 3 segment throughout.
-            cpu.mem_write(ZONE_RECORDS[0] + 0xC0, struct.pack("<BBhhBB", 2, 0, 3000, 3700, 100, 135))
+            cpu.mem_write(ZONE_RECORDS[0] + (0xC8 if independent else 0xC0), struct.pack("<BBhhBB", 2, 0, 3000, 3700, 100, 135))
             for channel, weights in enumerate(fixture["weights"]):
                 record = read(cpu, TABLE + channel * 4, 4)
                 for slot, weight in enumerate(weights):
@@ -506,7 +511,7 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
         else:
             cpu.context_restore(context)
             start = cpu.reg_read(UC_ARM_REG_PC)
-        for zone, temp in zip(ZONE_RECORDS, row["pci"], strict=True):
+        for zone, temp in zip(ZONE_RECORDS, temperatures, strict=True):
             store(cpu, zone + 0x82, round(temp * 100), 2)
         writes.clear()
         execute(cpu, start, 0xE15458, instruction_limit=200000)
@@ -515,16 +520,20 @@ def workers(image: bytes, trace: Trace, fault: bool) -> dict:
         context = cpu.context_save()
         trace.task = "report"
         report = rear_report(cpu)
-        results.append(dict(ms=trace.ms, writes=writes.copy(), reported=report,
-                            observed=row["observed"], fault_edges=scan.edges))
+        result = dict(ms=trace.ms, writes=writes.copy(), reported=report)
+        if not independent:
+            result["observed"] = rows[index]["observed"]
+        result["fault_edges"] = scan.edges
+        results.append(result)
         cpu.context_restore(scan_context)
         trace.task = "scan"
-        if len(results) < len(rows):
-            trace.ms = round((datetime.fromisoformat(rows[len(results)]["time"]) - origin).total_seconds() * 1000)
+        if len(results) < len(readings):
+            trace.ms = round((readings[len(results)][0] - origin).total_seconds() * 1000)
 
     trace.task = "scan"
-    samples = tuple(0 if fault and i == 1 else 1 for i in range(len(rows)))
-    run_scans(image, samples, after_scan=fan, observe_cpu=trace.attach)
+    samples = tuple(0 if fault and i == 1 else 1 for i in range(len(readings)))
+    run_scans(image, samples, after_scan=fan, observe_cpu=trace.attach, retain_scans=not independent,
+              periodic_sensor_count=3)
     for result in results:
         commands = result["writes"]
         if [pair[0] for pair in commands] != list(range(1, 7)):
