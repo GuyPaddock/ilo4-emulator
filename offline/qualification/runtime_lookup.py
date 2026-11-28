@@ -13,7 +13,7 @@ PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 
                       "MRD1000": (122, 0xd1000000, 0xd1000fff), "MRC0000": (88, 0xc0000000, 0xc0000fff),
                       "MR80000": (25, 0x80000000, 0x80000fff),
                       "MR80200": (36, 0x80200000, 0x80200fff)}
-ARGUMENT_CLIENTS = {8: "health", 9: "i2c", 10: "backup", 13: "fss", 22: "romchf", 38: "discovery_svcs"}
+ARGUMENT_CLIENTS = {8: "health", 9: "i2c", 10: "backup", 13: "fss", 16: "vsp", 22: "romchf", 38: "discovery_svcs"}
 
 
 @dataclass
@@ -46,9 +46,9 @@ class RuntimeLookup:
         allowed = {CLIENT_SERVICE}
         if partition in ARGUMENT_CLIENTS:
             allowed.update(f"__{part}_{ARGUMENT_CLIENTS[partition]}.elf" for part in ("args", "env", "fds"))
-        if partition in (10, 13, 22, 38):
+        if partition in (10, 13, 16, 22, 38):
             allowed.add("MRFYIRAM")
-        if partition in (12, 13, 22):
+        if partition in (12, 13, 16, 22):
             allowed.add("iLOEvents")
         if partition == 22:
             allowed.update(("MR80200", "MRC0000", "debug_fyi", "__ghs_VFSClientConnection"))

@@ -328,7 +328,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     fyi_views: dict[int, FyiRegion] = {}
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
-            observe_tcpip_retry: bool = False, expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
+            observe_tcpip_retry: bool = False, vsp_timeout: bool = False, expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
             armed_handle: int = 0, interval_q32: int = 1 << 29, collect_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
         paired_client = None
@@ -341,7 +341,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
-                                       runtime_counter=counter, observe_tcpip_retry=observe_tcpip_retry, expect_idle=expect_idle, armed_handle=armed_handle, health_platform=platform_started and task == health,
+                                       runtime_counter=counter, observe_tcpip_retry=observe_tcpip_retry, vsp_timeout=vsp_timeout, expect_idle=expect_idle, armed_handle=armed_handle, health_platform=platform_started and task == health,
                                        retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
                                        interval_q32=interval_q32)
 
@@ -871,49 +871,93 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                         events.append(dict(event="second Idle wake during HEALTH platform retry", task=health,
                                            parent=pjfs_parent, reporter=reporter, board_counter=counter))
                         previous_attempt: int | None = None
-                        # Continue to the first board tick at which VSP exits its libc retry loop.
-                        while counter < 22567500:
-                            lookups: dict[int, dict[str, int | str]] = {}
-                            while (selected := word(0x203b5b4c)) not in lookups:
-                                assert selected in tasks and word(selected + 0x90) == 127
-                                if selected == health:
-                                    assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == health_frame
-                                round_turn = run(selected, counter=counter, observe_tcpip_retry=tasks[selected] == 17)
-                                if tasks[selected] == 17:
-                                    attempt, = [r for r in round_turn if r["event"] == "svcsHost TCP/IP retry counter"]
-                                    remaining_attempts = int(attempt["remaining"])
-                                    assert 1 <= remaining_attempts <= 80
-                                    assert previous_attempt is None or remaining_attempts == previous_attempt - 1
-                                    previous_attempt = remaining_attempts
-                                reply = round_turn[-1]
-                                assert reply["event"] == "runtime resource lookup reply" and reply["response_word"] == 138
-                                lookups[selected] = reply
-                                events.extend(round_turn)
-                            assert lookups[health]["name"] == "xeplat_service"
-                            provider, = [task for task in lookups if tasks[task] == 17]
-                            assert lookups[provider]["name"] == CLIENT_SERVICE
-                            for selected, reply in lookups.items():
-                                assert selected == word(0x203b5b4c)
-                                interval = (5 << 32) if reply["name"] == "iLOEvents" else (1 << 29)
-                                last_runnable = word(selected + 0xa4) == 0 and word(selected + 0xa8) == 0
-                                round_turn = run(selected, int(reply["descriptor"]) + 20, counter=counter,
-                                           interval_q32=interval, expect_idle=last_runnable)
-                                terminal = round_turn[-1]
-                                timer_handle = int(terminal["timer"] if last_runnable else terminal["handle"])
-                                timer_slot = local_slot(cpu, word(selected + 0x78), timer_handle)
-                                assert word(timer_slot) == (timer_handle << 6) | 7 and word(timer_slot + 48) == 0x200ef33c
-                                assert time_q32(timer_slot + 32) - time_q32(0x200ef3dc) == interval, (counter, tasks[selected], terminal)
-                                if last_runnable:
-                                    assert round_turn[-1]["event"] == "timer waiter entered Idle"
-                                else:
-                                    assert (round_turn[-1]["operation"], round_turn[-1]["state"]) == (153, 21)
-                                events.extend(round_turn)
-                            assert last_runnable and word(health + 0x158) == 21
-                            assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
-                            counter += 125000
-                            events.append(resume_from_idle(cpu, health, reporter, counter))
-                            events.append(dict(event="platform retry round through Idle", task=health,
-                                               responding_tasks=len(lookups), last_waiter=selected, provider=provider, board_counter=counter))
+                        def advance_platform_retries(deadline: int) -> None:
+                            """Run complete native lookup and wait rounds up to a measured callback boundary."""
+                            nonlocal counter, previous_attempt
+                            while counter < deadline:
+                                lookups: dict[int, dict[str, int | str]] = {}
+                                while (selected := word(0x203b5b4c)) not in lookups:
+                                    assert selected in tasks and word(selected + 0x90) == 127
+                                    if selected == health:
+                                        assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == health_frame
+                                    round_turn = run(selected, counter=counter, observe_tcpip_retry=tasks[selected] == 17)
+                                    if tasks[selected] == 17:
+                                        attempt, = [r for r in round_turn if r["event"] == "svcsHost TCP/IP retry counter"]
+                                        remaining_attempts = int(attempt["remaining"])
+                                        assert 1 <= remaining_attempts <= 80
+                                        assert previous_attempt is None or remaining_attempts == previous_attempt - 1
+                                        previous_attempt = remaining_attempts
+                                    reply = round_turn[-1]
+                                    assert reply["event"] == "runtime resource lookup reply" and reply["response_word"] == 138
+                                    lookups[selected] = reply
+                                    events.extend(round_turn)
+                                assert lookups[health]["name"] == "xeplat_service"
+                                provider, = [task for task in lookups if tasks[task] == 17]
+                                assert lookups[provider]["name"] == CLIENT_SERVICE
+                                for selected, reply in lookups.items():
+                                    assert selected == word(0x203b5b4c)
+                                    interval = (5 << 32) if reply["name"] == "iLOEvents" else (1 << 29)
+                                    last_runnable = word(selected + 0xa4) == 0 and word(selected + 0xa8) == 0
+                                    round_turn = run(selected, int(reply["descriptor"]) + 20, counter=counter,
+                                               interval_q32=interval, expect_idle=last_runnable)
+                                    terminal = round_turn[-1]
+                                    timer_handle = int(terminal["timer"] if last_runnable else terminal["handle"])
+                                    timer_slot = local_slot(cpu, word(selected + 0x78), timer_handle)
+                                    assert word(timer_slot) == (timer_handle << 6) | 7 and word(timer_slot + 48) == 0x200ef33c
+                                    assert time_q32(timer_slot + 32) - time_q32(0x200ef3dc) == interval, (counter, tasks[selected], terminal)
+                                    if last_runnable:
+                                        assert round_turn[-1]["event"] == "timer waiter entered Idle"
+                                    else:
+                                        assert (round_turn[-1]["operation"], round_turn[-1]["state"]) == (153, 21)
+                                    events.extend(round_turn)
+                                assert last_runnable and word(health + 0x158) == 21
+                                assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                                counter += 125000
+                                events.append(resume_from_idle(cpu, health, reporter, counter))
+                                events.append(dict(event="platform retry round through Idle", task=health,
+                                                   responding_tasks=len(lookups), last_waiter=selected, provider=provider, board_counter=counter))
+
+                        advance_platform_retries(22567500)
+                        prior_turns = {r["task"]: r for r in events if r["event"] in (
+                            "runtime resource lookup reply", "native task switch", "timer waiter entered Idle",
+                            "PJFS parent entered Idle", "PJFS reporter entered Idle")}
+                        vsp_requests: list[str] = []
+                        for _ in range(2 * len(tasks) + 16):
+                            selected = word(0x203b5b4c)
+                            prior = prior_turns[selected]
+                            address = 0
+                            if prior.get("name") in (CLIENT_SERVICE, "xeplat_service", "__ghs_VFSClientConnection", "uefi_api", "iLOEvents"):
+                                address = int(prior["descriptor"]) + 20
+                            interval = (5 << 32) if prior.get("name") == "iLOEvents" else (1 << 29)
+                            solitary = word(selected + 0xa4) == 0 and word(selected + 0xa8) == 0
+                            scheduled = run(selected, address, counter=counter, interval_q32=interval, expect_idle=solitary,
+                                            vsp_timeout=tasks[selected] == 16 and not vsp_requests,
+                                            observe_tcpip_retry=tasks[selected] == 17)
+                            events.extend(scheduled)
+                            terminal = scheduled[-1]
+                            prior_turns[selected] = terminal
+                            if tasks[selected] == 17 and terminal.get("name") == CLIENT_SERVICE:
+                                attempt, = [r for r in scheduled if r["event"] == "svcsHost TCP/IP retry counter"]
+                                assert previous_attempt is not None and attempt["remaining"] == previous_attempt - 1
+                                previous_attempt = int(attempt["remaining"])
+                            if tasks[selected] == 16:
+                                vsp_requests.extend(str(r["name"]) for r in scheduled if r["event"] == "runtime resource lookup reply")
+                            if terminal["event"] == "timer waiter entered Idle":
+                                assert tasks[selected] == 16 and solitary
+                                assert vsp_requests == ["__args_vsp.elf", "__env_vsp.elf", "__fds_vsp.elf", "MRFYIRAM", "iLOEvents"]
+                                assert word(selected + 0x158) == word(health + 0x158) == 21
+                                timer = local_slot(cpu, word(selected + 0x78), int(terminal["timer"]))
+                                assert time_q32(timer + 32) - time_q32(0x200ef3dc) == 5 << 32
+                                assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                                counter += 125000
+                                events.append(resume_from_idle(cpu, health, reporter, counter))
+                                assert word(selected + 0x158) == 21
+                                events.append(dict(event="HEALTH runnable after VSP FYI scan", task=health, vsp=selected,
+                                                   vsp_timer=terminal["timer"], board_counter=counter))
+                                break
+                        else:
+                            raise AssertionError("VSP did not complete FYI initialization within the scheduler budget")
+                        advance_platform_retries(23942500)
                         break
                 else:
                     raise AssertionError("HEALTH did not reach its platform resource lookup within the scheduler budget")
@@ -942,7 +986,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             retry_witness: RetryWitness | None = None, pjfs_parent: int = 0, pjfs_client: int = 0,
                             waiting_receives: list[WaitingReceive] | None = None,
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
-                            paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False, observe_tcpip_retry: bool = False,
+                            paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False, observe_tcpip_retry: bool = False, vsp_timeout: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
@@ -1049,6 +1093,13 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
     fyi = fyi_views.get(task) if fyi_views is not None else None
     if fyi is not None:
         fyi.check_mapping(cpu, prefix)
+        if partition == 22 and fyi.writes and fyi.labels[-1] == b"backup":
+            assert fyi_views is not None and bytes(cpu.mem_read(word(task + 0xc4), word(task + 0xc8))) == b"romchf_daemon"
+            fyi.verify_append(cpu, b"zlib")
+            for view in fyi_views.values():
+                if view.physical_record == fyi.physical_record:
+                    view.labels = fyi.labels
+            events.append(dict(event="ROM daemon FYI append", task=task, label="zlib", offset=68))
         if rom_startup:
             assert backup_sends is not None and len(backup_sends) == 2 and fyi_views is not None
             writer = fyi_views[backup_sends[-1].task]
@@ -1643,14 +1694,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                         assert result == ((halfword >> 2) & 255) * 1000 + (halfword & 3) * 1000 // 3
                         events.append(dict(event="i2c startup fields before lookup", task=task, word0=count, word4=flag,
                                            byte8=stored, result=result, name=resource_lookup.name))
-                    if fyi is not None and (partition == 13 or (partition == 22 and resource_lookup.name == "iLOEvents")):
+                    if fyi is not None and (partition in (13, 16) or (partition == 22 and resource_lookup.name == "iLOEvents")):
                         assert resource_lookup.name == "iLOEvents"
                         if not fyi.reads and not fyi.writes:
                             assert fyi.last_lookup == b"svcsILO"
                             fyi.check_labels(cpu)
                         else:
                             fyi.verify_lookup(cpu, b"svcsILO")
-                            events.append(dict(event="FSS FYI label read" if partition == 13 else "romchf monitor FYI label read", task=task, label="svcsILO", offset=20))
+                            events.append(dict(event={13: "FSS FYI label read", 16: "VSP FYI label read", 22: "romchf monitor FYI label read"}[partition], task=task, label="svcsILO", offset=20))
                     if partition == 22 and fyi is not None and resource_lookup.name == "MR80200":
                         fyi.verify_lookup(cpu, b"exit")
                         events.append(dict(event="romchf FYI label read", task=task, label="exit", offset=36))
@@ -1709,10 +1760,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            e["handle"] == guest.reg_read(UC_ARM_REG_R3) for e in events)
                 fyi = FyiRegion.before_mapping(cpu, object_record(guest.reg_read(UC_ARM_REG_R3)),
                                                object_record(handle), word(task + 0x78), 0x5d000)
-            if after_filesystem and partition in (10, 13, 22, 38) and (handle, operation) == (256, 21):
+            if after_filesystem and partition in (10, 13, 16, 22, 38) and (handle, operation) == (256, 21):
                 assert guest.reg_read(UC_ARM_REG_R3) == 49 and pjfs_parent
                 labels = (f"{pjfs_parent:08x}".encode("ascii"), b"svcsILO")
-                local_base = {13: 0x3d4000, 10: 0x53000, 22: 0x81000, 38: 0x48000}[partition]
+                local_base = {13: 0x3d4000, 10: 0x53000, 16: 0x81000, 22: 0x81000, 38: 0x48000}[partition]
+                if partition == 16:
+                    labels += (b"exit", b"backup", b"zlib")
                 if partition in (10, 13, 22):
                     labels += (b"exit",)
                 fyi = FyiRegion.before_mapping(cpu, object_record(49), object_record(handle), word(task + 0x78),
@@ -1768,7 +1821,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert all(r[3] == 0 for r in frame_rows)
                     target = frame_rows[1][2]
             timeout_packet = None
-            if retry_witness is not None and len(retry_witness.attempts) == 80 and (handle, operation) == (4, 162):
+            if ((partition == 16 and vsp_timeout) or (retry_witness is not None and len(retry_witness.attempts) == 80)) and (handle, operation) == (4, 162):
                 packet = guest.reg_read(UC_ARM_REG_R3)
                 offset = packet % 4096
                 diagnostic_page = page_descriptor(cpu, prefix + (packet & ~4095))
@@ -2042,6 +2095,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 if (backup_startup or (partition == 9 and runtime_counter == 10317500)) and (handle, operation) == (47, 153):
                     assert word(task + 0x158) == 21
                     return events
+                if partition == 22 and not reply_address and (handle, operation) == (78, 153):
+                    assert word(task + 0x158) == 21 and word(object_record(handle)) == (78 << 6) | 7
+                    return events
                 if after_filesystem and not reply_address and reply is None:
                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
                     if sender_packet is not None:
@@ -2080,7 +2136,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
-            if health_platform and (handle, operation) == (5, 152):
+            if (health_platform or (after_filesystem and partition == 16)) and (handle, operation) == (5, 152):
                 assert result == 0 and word(0x203b5b4c) == task
                 events.append(resource_lookup.complete(cpu, task, request, partition))
             if armed_handle and operation == 153:
@@ -2090,7 +2146,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 armed_handle = 0
             if timeout_packet is not None:
                 assert result == 0 and cpu.mem_read(diagnostic_page & ~4095, 4096) == timeout_packet
-                events.append(dict(event="HEALTH timeout diagnostic", task=task, length=length, message=message))
+                events.append(dict(event="VSP timeout diagnostic" if partition == 16 else "HEALTH timeout diagnostic", task=task, length=length, message=message))
             output = cpu.reg_read(UC_ARM_REG_R3)
             if (rom_startup or backup_startup) and operation in (24, 54):
                 assert result == 0 and ready_tasks is not None
@@ -2135,11 +2191,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             if fyi is not None and (handle, operation) == (256, 21):
                 assert result == 0
                 fyi.check_mapping(cpu, prefix)
-                if fyi_views is not None and partition in (10, 22):
+                if fyi_views is not None and partition in (10, 16, 22):
                     assert task not in fyi_views
                     fyi_views[task] = fyi
                 events.append(dict(event={12: "PJFS FYI mapping", 38: "discovery FYI mapping",
-                                          13: "FSS FYI mapping", 10: "backup FYI mapping", 22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
+                                          13: "FSS FYI mapping", 16: "VSP FYI mapping", 10: "backup FYI mapping", 22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
                                    local=fyi.local, length=fyi.length))
             if region is not None and operation == 21 and object_record(handle) == region.destination:
                 assert result == 0
