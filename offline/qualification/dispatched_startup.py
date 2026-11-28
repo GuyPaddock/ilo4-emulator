@@ -3510,13 +3510,20 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert fyi is not None and fyi.last_lookup == b"exit" and fyi.reads == [(32, 4, 0)] and not fyi.writes
                     fyi.check_labels(cpu)
                     return events
-                if after_filesystem and partition in (10, 22) and (handle, operation) == (1, 56):
+                if (after_filesystem and (partition in (10, 22) or after_rdp_reply and partition == 29)
+                        and (handle, operation) == (1, 56)):
                     posted = [row["handle"] for row in events if row.get("operation") == 59 and row.get("status") == 0]
-                    assert posted == ([59, 64] if partition == 10 else [82, 88]) and word(task + 0x158) == 21
+                    assert posted == {10: [59, 64], 22: [82, 88], 29: [94]}[partition] and word(task + 0x158) == 21
                     for posted_handle in posted:
                         request_slot = object_record(posted_handle)
                         assert word(request_slot) == (posted_handle << 6) | 5
                         assert (word(request_slot + 32) << 9) & 0xffffffff == task
+                    if partition == 29:
+                        endpoint = object_record(98)
+                        assert word(endpoint) == 98 << 6 | 2 and word(endpoint + 12) == request_slot
+                        assert word(request_slot + 40) == 127
+                        events.append(dict(event="SNMP worker waiting on posted receive", task=task,
+                                           request=request_slot, endpoint=endpoint, selected=selected))
                     return events
                 if after_filesystem and partition == 12 and operation == 56:
                     assert handle == 1 and waiting_receive is not None and task == waiting_receive.worker

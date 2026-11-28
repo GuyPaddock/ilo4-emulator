@@ -1,0 +1,5 @@
+{"event": "runtime resource lookup reply", "task": 581074944, "partition": 8, "name": "BLACKBOX", "descriptor": 1404076, "response_word": 138}
+{"event": "runtime resource lookup reply", "task": 576794624, "partition": 5, "name": "BLACKBOX", "descriptor": 15212, "response_word": 138}
+{"event": "service name removal reply", "name": "BLACKBOX", "task": 616583168, "response_word": 138, "descriptor": 31800, "selected": 616636416}
+{"event": "BLACKBOX service registration submitted", "task": 616583168, "handle": 5, "operation": 152, "name": "BLACKBOX", "descriptor": 1450368, "payload": 31832, "segment": 433}
+{"event": "BLACKBOX service registration reply", "task": 616583168, "name": "BLACKBOX", "response_word": 0, "transferred": 1, "cursor": 1450400}
