@@ -102,10 +102,11 @@ def prepare_elf_source(cpu: Uc, image: bytes, base: int) -> int:
     return context
 
 
-def initialize_boot_streams(cpu: Uc, events: list[dict[str, int | str]]) -> None:
+def initialize_boot_streams(cpu: Uc, events: list[dict[str, int | str]], has_boot_bss: bool = False) -> None:
     """Run the stream initializer with linked BSS storage and preserve the caller frame."""
     saved = cpu.context_save()
-    cpu.mem_map(0x200fa000, 4096, 3)
+    if not has_boot_bss:
+        cpu.mem_map(0x200fa000, 4096, 3)
     cpu.reg_write(UC_ARM_REG_LR, 0x11000)
     cpu.emu_start(0x20098dd4, 0x11000, count=500000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
@@ -171,13 +172,14 @@ def check_root_timer_wait(cpu: Uc, initial: int, manager: int, idle: int,
 
 def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, stage: str,
                        board_page: BoardHandoff | None, config_object: int = 0,
-                       network_sram_fill: int | None = None) -> list[dict[str, int | str]] | None:
+                       network_sram_fill: int | None = None, *, has_boot_bss: bool = False) -> list[dict[str, int | str]] | None:
     """Follow the dispatched Initial task through its first suspension on this fixture."""
-    # The linked device constructors already mapped the upper 4 KiB of their BSS pair.
-    bss_length = 0x1000 if config_object else 0x2000
-    for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, bss_length),
-                       (0x20121000, 4096), (0x20124000, 4096), (0x20126000, 4096), (0x203b2000, 4096)):
-        cpu.mem_map(base, size, 3)
+    if not has_boot_bss:
+        # The linked device constructors already mapped the upper 4 KiB of their BSS pair.
+        bss_length = 0x1000 if config_object else 0x2000
+        for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, bss_length),
+                           (0x20121000, 4096), (0x20124000, 4096), (0x20126000, 4096), (0x203b2000, 4096)):
+            cpu.mem_map(base, size, 3)
     events: list[dict[str, int | str]] = []
 
     def observe(machine: Uc, address: int, size: int, phase: str) -> None:
@@ -196,8 +198,8 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
             lower, upper = struct.unpack("<II", machine.mem_read(machine.reg_read(UC_ARM_REG_R5), 8))
             heap_requests.append((lower, upper, machine.reg_read(UC_ARM_REG_R1), machine.reg_read(UC_ARM_REG_R6)))
 
-    cpu.hook_add(UC_HOOK_CODE, observe_heap, begin=0x20098c4c, end=0x20098c4c)
-    cpu.hook_add(UC_HOOK_CODE, observe, user_data="create", begin=0x20009b88, end=0x20009b88)
+    heap_hook = cpu.hook_add(UC_HOOK_CODE, observe_heap, begin=0x20098c4c, end=0x20098c4c)
+    create_hook = cpu.hook_add(UC_HOOK_CODE, observe, user_data="create", begin=0x20009b88, end=0x20009b88)
     return_hook = cpu.hook_add(UC_HOOK_CODE, observe, user_data="return", begin=0x20009b8c, end=0x20009b8c)
     if stage != "root-handoff":
         saved = cpu.context_save()
@@ -209,7 +211,7 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
         if stage in RESUMED_MANAGER_STAGES:
             cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x200b3478, count=40000000)
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b3478
-            initialize_boot_streams(cpu, events)
+            initialize_boot_streams(cpu, events, has_boot_bss)
         cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x20009b8c, count=40000000)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009b8c and cpu.reg_read(UC_ARM_REG_R0) == 0
         if stage in RESUMED_MANAGER_STAGES:
@@ -243,6 +245,10 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
                 return events
             if trace is not None:
                 trace.write_text("".join(json.dumps(event) + "\n" for event in events))
+            if stage == "manager-resume":
+                cpu.hook_del(heap_hook)
+                cpu.hook_del(create_hook)
+                return events
             return
         assert heap_requests == [(0x203f6ab0, 0x206b6ab0, 0x203f7ab0, 4096)]
         assert len(events) == 1 and events[0]["name"] == "ResourceManager"

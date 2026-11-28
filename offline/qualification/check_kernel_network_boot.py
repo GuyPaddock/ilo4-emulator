@@ -11,6 +11,7 @@ from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, Uc
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP, UC_CPU_ARM_926
 
 from board_record_producer import BoardHandoff, produce_board_page
+from kernel_network_service import BoardCounter, check_kernel_network_service
 from pjfs_board_memory import initialize_cache_geometry
 from retry_lookup import word
 from verify_processor_query import load_kernel, make_service_machine
@@ -139,13 +140,15 @@ def map_boot_board(cpu: Uc, handoff: BoardHandoff, ram: ctypes.Array[ctypes.c_ch
     cpu.mem_map_ptr(0x67fe0000, 0x20000, 3, ctypes.addressof(ram) + 0x27fe0000 - dram_base)
 
 
-def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str) -> list[dict[str, int | str]]:
+def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
+                            through_publication: bool = False) -> list[dict[str, int | str]]:
     """Compare the firmware's PHY and MAC outcomes through root construction.
 
     Args:
         kernel: Verified v2.77 kernel bytes.
         handoff: Verified stock bank and modeled hardware boot record.
         scenario: Which combination of a recognized PHY and EEPROM to supply.
+        through_publication: Continue the EEPROM-only run through native service registration.
 
     Returns:
         Deterministic trace of native calls, observed allocations and model inputs.
@@ -162,24 +165,12 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2001f168 and word(cpu, 0x206b6ab0) == 0xd0008000
     cpu.context_restore(geometry)
 
-    clock = 0
+    assert not through_publication or scenario == "eeprom"
+    counter = BoardCounter()
     events: list[dict[str, int | str]] = [dict(event="modeled board inputs", scenario=scenario,
         board_selector=234, board_attribute_word=0, board_revision=4, ram_mib=128, counter_step=100,
         sram_selector=word(cpu, 0x20000018))]
     callbacks: list[tuple[int, bytes]] = []
-
-    def advance_clock(machine: Uc, pc: int, size: int, data: object) -> None:
-        """Advance the simulated board counter on the native sample instruction.
-
-        Args:
-            machine: Stock kernel machine.
-            pc: Program counter of the native counter load.
-            size: Size of the observed ARM instruction.
-            data: Unused hook context.
-        """
-        nonlocal clock
-        clock += 100
-        machine.mem_write(0xc0000098, struct.pack("<Q", clock))
 
     def observe_callback(machine: Uc, pc: int, size: int, data: object) -> None:
         """Record the original 68-byte tables before the stock installer copies them.
@@ -196,7 +187,7 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str)
 
     registers = PhyManagementRegisters(scenario in ("phy", "phy-eeprom"))
     cpu.hook_add(UC_HOOK_MEM_READ, registers.complete_read, begin=0xc0004080, end=0xc0004083)
-    clock_hook = cpu.hook_add(UC_HOOK_CODE, advance_clock, begin=0x200043dc, end=0x200043dc)
+    clock_hook = cpu.hook_add(UC_HOOK_CODE, counter.advance, begin=0x200043dc, end=0x200043dc)
     cpu.hook_add(UC_HOOK_CODE, observe_callback, begin=0x200131d4, end=0x200131d4)
     has_eeprom = scenario in ("eeprom", "phy-eeprom")
     contents = bytearray(256)
@@ -208,7 +199,8 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str)
 
     cpu.emu_start(0x2009ec4c, 0x2009ec98, count=4000000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009ec98 and word(cpu, 0x203b5b14) == 2
-    cpu.hook_del(clock_hook)
+    if not through_publication:
+        cpu.hook_del(clock_hook)
     events.extend(check_network_init(cpu, registers, eeprom, has_eeprom, callbacks))
     cpu.emu_start(0x2009ec98, 0x2009ed6c, count=30000000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009ed6c
@@ -219,6 +211,8 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str)
     assert (devices, count) == ((45, 186) if has_eeprom else (43, 184))
     events.append(dict(event="native root namespace constructed", pc=0x2009ed6c,
                        namespace=namespace, device_count=devices, slot_count=count))
+    if through_publication:
+        events.extend(check_kernel_network_service(cpu, namespace, counter))
     return events
 
 
@@ -277,7 +271,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("scenario", choices=("absent", "phy", "eeprom", "phy-eeprom"))
+    parser.add_argument("--through-publication", action="store_true",
+                        help="continue the EEPROM-only case through native TCP/IP service registration")
     args = parser.parse_args()
+    if args.through_publication and args.scenario != "eeprom":
+        parser.error("--through-publication requires the eeprom scenario")
     for event in run_kernel_network_boot(load_kernel(args.firmware), produce_board_page(args.firmware, 0x1b1c, 0),
-                                         args.scenario):
+                                         args.scenario, args.through_publication):
         print(json.dumps(event))

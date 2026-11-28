@@ -1,0 +1,162 @@
+{"event": "modeled board inputs", "scenario": "eeprom", "board_selector": 234, "board_attribute_word": 0, "board_revision": 4, "ram_mib": 128, "counter_step": 100, "sram_selector": 0}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 0, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 8, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 16, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 24, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 32, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 40, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 48, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 56, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 64, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 72, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 80, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 88, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 96, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 104, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 112, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 120, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 128, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 136, "data": "1001000000001002"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 144, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 152, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 160, "data": "0000000000000000"}
+{"event": "modeled I2C EEPROM block read", "address": 80, "offset": 168, "data": "0000200300000000"}
+{"event": "native board MAC result", "addresses": "000000001001000000001002", "flags": "0000"}
+{"event": "modeled MDIO read completed", "phy": 0, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 0, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 1, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 1, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 2, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 2, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 3, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 3, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 4, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 4, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 5, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 5, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 6, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 6, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 7, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 7, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 8, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 8, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 9, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 9, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 10, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 10, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 11, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 11, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 12, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 12, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 13, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 13, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 14, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 14, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 15, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 15, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 16, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 16, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 17, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 17, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 18, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 18, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 19, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 19, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 20, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 20, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 21, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 21, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 22, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 22, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 23, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 23, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 24, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 24, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 25, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 25, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 26, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 26, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 27, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 27, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 28, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 28, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 29, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 29, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 30, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 30, "register": 2, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 31, "register": 3, "value": 65535}
+{"event": "modeled MDIO read completed", "phy": 31, "register": 2, "value": 65535}
+{"event": "native PHY discovery and memory placement", "recognized_phys": 0, "mirror_start": 670998528, "mirror_end": 671023103}
+{"event": "native UMAC callback table copied", "record": 537663620, "table": "28f002203cf0022068f002201f000000000000001f000000000000000100010000000000010000000e000000000000000000000000000000000000007cf0022000000000"}
+{"event": "native UMAC callback table copied", "record": 537665808, "table": "dc540020c0560020acef02201f000000000000001f000000000000000100010000000000010000000e000000f8ee0220c4ee02202cee022098ee02209cea0220381e0100"}
+{"event": "native UMAC callback words", "mac0": 537063464, "mac1": 536892636, "pc": 537521304}
+{"event": "native root namespace constructed", "pc": 537521516, "namespace": 572248064, "device_count": 45, "slot_count": 186}
+{"phase": "stream initialization", "stream3": 537896924, "stream4": 537896940}
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "return", "pc": 536910732, "r0": 0}
+{"phase": "ResourceManager entry", "task": 671039488, "root_state": 21, "root_resume": 537463712}
+{"phase": "root resumed", "task": 572268544, "pc": 537463712, "sp": 543926556}
+{"event": "IODNETCFG lookup returned", "pc": 537065124, "task": 572268544, "r0": 0}
+{"event": "IODNETCFG read returned", "pc": 537065248, "task": 572268544, "r0": 0}
+{"event": "UMAC channel 0 returned", "pc": 537070196, "task": 572268544, "r0": 0}
+{"event": "IODNETCFG lookup returned", "pc": 537065124, "task": 572268544, "r0": 0}
+{"event": "IODNETCFG read returned", "pc": 537065248, "task": 572268544, "r0": 0}
+{"event": "modeled clock interrupt at native deadline", "counter": 222013}
+{"event": "modeled clock interrupt at native deadline", "counter": 417326}
+{"event": "modeled clock interrupt at native deadline", "counter": 612639}
+{"event": "modeled clock interrupt at native deadline", "counter": 807952}
+{"event": "modeled clock interrupt at native deadline", "counter": 1003265}
+{"event": "modeled clock interrupt at native deadline", "counter": 1198578}
+{"event": "modeled clock interrupt at native deadline", "counter": 1393891}
+{"event": "modeled clock interrupt at native deadline", "counter": 1589204}
+{"event": "modeled clock interrupt at native deadline", "counter": 1784517}
+{"event": "modeled clock interrupt at native deadline", "counter": 1979830}
+{"event": "modeled clock interrupt at native deadline", "counter": 2175143}
+{"event": "modeled clock interrupt at native deadline", "counter": 2370456}
+{"event": "modeled clock interrupt at native deadline", "counter": 2565769}
+{"event": "modeled clock interrupt at native deadline", "counter": 2761082}
+{"event": "modeled clock interrupt at native deadline", "counter": 2956395}
+{"event": "modeled clock interrupt at native deadline", "counter": 3151708}
+{"event": "modeled clock interrupt at native deadline", "counter": 3347021}
+{"event": "modeled clock interrupt at native deadline", "counter": 3542334}
+{"event": "modeled clock interrupt at native deadline", "counter": 3737647}
+{"event": "modeled clock interrupt at native deadline", "counter": 3932960}
+{"event": "modeled clock interrupt at native deadline", "counter": 4128273}
+{"event": "modeled clock interrupt at native deadline", "counter": 4323586}
+{"event": "modeled clock interrupt at native deadline", "counter": 4518899}
+{"event": "modeled clock interrupt at native deadline", "counter": 4714212}
+{"event": "modeled clock interrupt at native deadline", "counter": 4909525}
+{"event": "modeled clock interrupt at native deadline", "counter": 5104838}
+{"event": "modeled clock interrupt at native deadline", "counter": 5300151}
+{"event": "modeled clock interrupt at native deadline", "counter": 5495464}
+{"event": "modeled clock interrupt at native deadline", "counter": 5690777}
+{"event": "modeled clock interrupt at native deadline", "counter": 5886090}
+{"event": "modeled clock interrupt at native deadline", "counter": 6081403}
+{"event": "modeled clock interrupt at native deadline", "counter": 6276716}
+{"event": "modeled clock interrupt at native deadline", "counter": 6374373}
+{"event": "modeled clock interrupt at native deadline", "counter": 6472030}
+{"event": "modeled clock interrupt at native deadline", "counter": 6569687}
+{"event": "modeled clock interrupt at native deadline", "counter": 6667344}
+{"event": "modeled clock interrupt at native deadline", "counter": 6765001}
+{"event": "modeled clock interrupt at native deadline", "counter": 6862658}
+{"event": "modeled clock interrupt at native deadline", "counter": 6960315}
+{"event": "modeled clock interrupt at native deadline", "counter": 7057972}
+{"event": "modeled clock interrupt at native deadline", "counter": 7155629}
+{"event": "modeled clock interrupt at native deadline", "counter": 7253286}
+{"event": "modeled clock interrupt at native deadline", "counter": 7350943}
+{"event": "modeled clock interrupt at native deadline", "counter": 7448600}
+{"event": "modeled clock interrupt at native deadline", "counter": 7546257}
+{"event": "modeled clock interrupt at native deadline", "counter": 7643914}
+{"event": "modeled clock interrupt at native deadline", "counter": 7741571}
+{"event": "modeled clock interrupt at native deadline", "counter": 7839228}
+{"event": "modeled clock interrupt at native deadline", "counter": 7936885}
+{"event": "modeled clock interrupt at native deadline", "counter": 8034542}
+{"event": "UMAC channel 1 returned", "pc": 537070216, "task": 572268544, "r0": 0}
+{"event": "TCP/IP prerequisite returned", "pc": 537152372, "task": 572268544, "r0": 0}
+{"event": "native InetServer entry", "pc": 537153476, "task": 671064064, "r0": 0}
+{"event": "modeled clock interrupt at native deadline", "counter": 8134542}
+{"event": "TCP/IP registration requested", "pc": 537335668, "task": 671064064, "r0": 671062272, "name": "__ghs_TCPIPClientConnection"}
+{"event": "TCP/IP registration returned", "pc": 537335672, "task": 671064064, "r0": 0}
+{"event": "native MAC callback dispatches", "record": 537663620, "callback": 537063464, "count": 16}
+{"event": "native MAC callback dispatches", "record": 537665808, "callback": 536892636, "count": 16}
+{"event": "published TCP/IP directory entry", "name": "__ghs_TCPIPClientConnection", "bucket": 46, "slot": 130, "entry": 537756472, "registration": 541072736}

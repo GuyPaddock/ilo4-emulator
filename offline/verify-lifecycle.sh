@@ -26,6 +26,9 @@ if [[ -n $firmware ]]; then
         cmp "evidence/lifecycle/kernel-network-$variant.ndjson" "$scratch/kernel-network-$variant.ndjson"
         echo "Matched early kernel network initialization with $variant"
     done
+    "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" eeprom --through-publication > "$scratch/kernel-network-publication.ndjson"
+    cmp evidence/lifecycle/kernel-network-publication.ndjson "$scratch/kernel-network-publication.ndjson"
+    echo "Matched native InetServer startup and TCP/IP client service registration"
     for variant in unbacked zero ff; do
         args=(--prepare-regions --iterate --elf-source --board-mib 128 --translation-tables --copy-stacks
             --boot-clocks --publish-request --startup-stage linked-devices)
