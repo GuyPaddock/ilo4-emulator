@@ -76,13 +76,15 @@ class RuntimeLookup:
             allowed.add("xeplat_service")
         if partition == 11:
             allowed.add("NetworkService")
-        if partition == 23:
+        if partition in (3, 23):
             allowed.add("MRC0000")
+        if partition == 23:
+            allowed.add("CONGKIMG")
         if partition == 18:
             allowed.add("uefi_api")
         assert name in allowed and page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()
-        if name in PHYSICAL_RESOURCES:
+        if name in PHYSICAL_RESOURCES or name == "CONGKIMG":
             namespace = word(cpu, task + 0x78)
             total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
             assert 0 < count <= total
@@ -105,28 +107,34 @@ class RuntimeLookup:
         offset = self.descriptor % 4096
         cursor = self.descriptor + 32
         status = 138
-        if self.name in PHYSICAL_RESOURCES:
+        if self.name in PHYSICAL_RESOURCES or self.name == "CONGKIMG":
             status = 0
             kind, nested, length, done = struct.unpack_from("<4I", self.expected, offset + 32)
             assert (kind, length, done) == (5, 0, 0) and nested // 4096 == self.descriptor // 4096
             assert struct.unpack_from("<4I", self.expected, nested % 4096) == (130, 0, 0, 0)
             namespace = word(cpu, task + 0x78)
-            index, lower, upper = PHYSICAL_RESOURCES[self.name]
             handle = word(cpu, self.physical + nested % 4096 + 4)
             assert handle in self.free_handles
             slot = local_slot(cpu, namespace, handle)
             assert word(cpu, slot) == handle << 6 | 1 and word(cpu, slot + 16) == namespace
             target = word(cpu, slot + 32)
-            assert word(cpu, target) & 63 == 4
-            table, count = struct.unpack("<2I", cpu.mem_read(0x203b5674, 8))
-            assert index < count
-            row = struct.unpack("<5I", cpu.mem_read(table + 20 * index, 20))
-            encoded_name = self.name.encode("ascii") + bytes(1)
-            assert cpu.mem_read(row[4], len(encoded_name)) == encoded_name
-            assert row[2:4] == struct.unpack("<2I", cpu.mem_read(target + 24, 8)) == (lower, upper)
+            if self.name == "CONGKIMG":
+                assert word(cpu, target) & 63 == 2
+            else:
+                index, lower, upper = PHYSICAL_RESOURCES[self.name]
+                assert word(cpu, target) & 63 == 4
+                table, count = struct.unpack("<2I", cpu.mem_read(0x203b5674, 8))
+                assert index < count
+                row = struct.unpack("<5I", cpu.mem_read(table + 20 * index, 20))
+                encoded_name = self.name.encode("ascii") + bytes(1)
+                assert cpu.mem_read(row[4], len(encoded_name)) == encoded_name
+                assert row[2:4] == struct.unpack("<2I", cpu.mem_read(target + 24, 8)) == (lower, upper)
             struct.pack_into("<4I", self.expected, nested % 4096, 130, handle, 0, 1)
             cursor = nested + 16
         struct.pack_into("<4I", self.expected, offset + 16, 0, status, 1024, 1)
         assert word(cpu, request + 36) == cursor and cpu.mem_read(self.physical, 4096) == self.expected
-        return dict(event="runtime resource lookup reply", task=task, partition=partition,
+        reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
                     name=self.name, descriptor=self.descriptor, response_word=status)
+        if self.name == "CONGKIMG":
+            reply.update(handle=handle, reference=slot, target=target)
+        return reply

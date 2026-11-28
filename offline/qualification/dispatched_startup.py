@@ -987,9 +987,11 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                 assert result["response_word"] == 0 and previous_attempt == 4
                                 events.append(dict(event="platform provider pending during peer initialization", task=health,
                                                    peer=owner, provider_remaining=previous_attempt, board_counter=counter))
+                            if tasks[owner] == 23 and result.get("name") == "CONGKIMG":
+                                assert result["response_word"] == 0
                                 break
                         else:
-                            raise AssertionError("Peers did not reach board resource acquisition within the scheduling budget")
+                            raise AssertionError("Peer did not reach its named endpoint lookup")
                         break
                 else:
                     raise AssertionError("HEALTH did not reach its platform resource lookup within the scheduler budget")
@@ -1159,7 +1161,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         assert i2c_inputs is not None
         pc = machine.reg_read(UC_ARM_REG_PC)
         expected_pc, expected_offset, expected_size, physical = (
-            ({8: 0x9b808, 9: 0x37624, 22: 0x30d54}[partition], 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
+            ({8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640}[partition], 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
         assert (pc, offset, size) == (expected_pc, expected_offset, expected_size)
         events.append(dict(event="synthetic i2c register input", task=task, pc=pc, physical=physical,
                            size=size, sample=i2c_inputs[register]))
@@ -1174,15 +1176,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         nonlocal first_write, copy_destination, sram_read
         page = address & ~4095
         current = word(0x203b5b4c)
-        if after_filesystem and (health_platform or partition in (9, 22)) and page == prefix + 0x1f10000:
+        if after_filesystem and (health_platform or partition in (9, 22, 23)) and page == prefix + 0x1f10000:
             pc = machine.reg_read(UC_ARM_REG_PC)
-            assert machine is guest and current == task and pc == {8: 0x9b808, 9: 0x37624, 22: 0x30d54}[partition]
+            assert machine is guest and current == task and pc == {8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640}[partition]
             assert access == UC_MEM_READ_UNMAPPED and size == 2 and address == page + 12
             assert machine.reg_read(UC_ARM_REG_R5) == address - prefix
             assert guest.mem_read(prefix + pc, 4) == struct.pack("<I", 0xe1d500b0)
             assert page_descriptor(cpu, page) == 0xc0000ff2
             assert word(device_view + 48) == device_region and word(device_view + 60) == 1
-            events.append(dict(event={8: "HEALTH board register read requested", 9: "i2c board register read requested", 22: "romchf board register read requested"}[partition], task=task, pc=pc, local=address - prefix,
+            events.append(dict(event={8: "HEALTH board register read requested", 9: "i2c board register read requested", 22: "romchf board register read requested", 23: "FUM board register read requested"}[partition], task=task, pc=pc, local=address - prefix,
                                physical=0xc000000c, size=size))
             if i2c_inputs is None:
                 return False
@@ -1591,12 +1593,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert any(row.get("operation") == 19 and row.get("r3") == source and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source), object_record(handle), prefix,
                                                   (source, handle), {6: 0x1000, 10: 0x4000, 22: 0x8000}[partition])
-            if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition == 22 and handle == 26)):
+            if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition in (22, 23) and handle == 26)):
                 source_handle, device_local, device_physical, device_name = {
                     10: (52, 0x1f00000, 0x80000000, "MR80000"),
                     12: (53, 0x1f02000, 0x80200000, "MR80200"),
                     11: (49, 0x1f01000, 0x800f0000, "MR800F0"),
-                    26: (50 if partition == 9 else 51, 0x1f10000, 0xc0000000, "MRC0000"),
+                    26: (50 if partition in (9, 23) else 51, 0x1f10000, 0xc0000000, "MRC0000"),
                 }[handle] if not health_platform else {
                     13: (68, 0x1f00000, 0x80000000, "MR80000"),
                     33: (69, 0x1f14000, 0xd1000000, "MRD1000"),
@@ -1810,7 +1812,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, owner) == (3, partition) and index < region_count
                 kind, attributes, local_base, length, segment = struct.unpack("<5I", cpu.mem_read(regions + index * 32, 20))
                 assert (kind, attributes, length, segment) == (0, 263, 16384, 0xffffffff)
-                if partition in (3, 16, 23, 44):
+                if partition == 3:
+                    assert fyi_views is not None
+                    target = word(object_record(acquired) + 32)
+                    labels, = {view.labels for view in fyi_views.values() if view.physical_record == target}
+                if partition in (16, 23, 44):
                     labels += (b"exit", b"backup", b"zlib")
                 if partition in (10, 13, 22):
                     labels += (b"exit",)
@@ -2229,10 +2235,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, unused, count) == (130, 0, 1)
                 assert word(request + 36) == nested + 16
                 events.append(dict(event="PJFS FYI reference returned", handle=acquired, name=name))
-            if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition == 22 and handle == 26)):
+            if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition in (22, 23) and handle == 26)):
                 assert result == 0 and word(device_view + 48) == device_region and word(device_view + 60) == 1
                 assert page_descriptor(cpu, prefix + device_local) == device_physical | 0xff2
-                owner_name = {8: "HEALTH", 9: "i2c", 22: "romchf"}[partition]
+                owner_name = {8: "HEALTH", 9: "i2c", 22: "romchf", 23: "FUM"}[partition]
                 events.append(dict(event=f"{owner_name} {device_name} mapping", local=device_local, physical=device_physical, pages=1))
             if fyi is not None and (handle, operation) == (256, 21):
                 assert result == 0

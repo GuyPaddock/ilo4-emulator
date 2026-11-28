@@ -410,8 +410,24 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                 assert boot_events is not None and dram is not None and image is not None
                 metadata = cpu.reg_read(UC_ARM_REG_R0)
                 partitions = int.from_bytes(cpu.mem_read(metadata + 4, 4), "little")
+                source, = [int(row["handle"]) for row in boot_events
+                           if row.get("phase") == "CONGKIMG lookup" and row["status"] == 0]
+                target, = struct.unpack("<I", cpu.mem_read(source + 32, 4))
+                assert int.from_bytes(cpu.mem_read(source, 4), "little") & 63 == 1
+                assert int.from_bytes(cpu.mem_read(target, 4), "little") & 63 == 2
                 boot_events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base,
                                                           dram, startup_stage=startup_stage, hold_retry_clock=hold_retry_clock, sram_fill=sram_fill, i2c_inputs=i2c_inputs))
+                transfers = [row for row in boot_events if row.get("name") == "CONGKIMG" and "reference" in row]
+                entered_peer_startup = any(row.get("event") == "platform provider pending during peer initialization"
+                                           for row in boot_events)
+                assert bool(transfers) == entered_peer_startup
+                if entered_peer_startup:
+                    peer, = transfers
+                    assert peer["partition"] == 23 and peer["target"] == target and peer["reference"] != source
+                    peer_target = cpu.mem_read(int(peer["reference"]) + 32, 4)
+                    assert peer_target == cpu.mem_read(source + 32, 4) == struct.pack("<I", target)
+                    boot_events.append(dict(event="peer and ILOMAIN reference the same endpoint", root_reference=source,
+                                            peer_reference=peer["reference"], target=target))
                 if trace is not None:
                     trace.write_text("".join(json.dumps(event) + "\n" for event in boot_events))
             return
