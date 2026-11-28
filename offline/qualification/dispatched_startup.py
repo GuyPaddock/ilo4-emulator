@@ -41,7 +41,8 @@ class PendingReply:
 
 def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int, dram_base: int,
                              dram: ctypes.Array[ctypes.c_char], hold_retry_clock: bool = False, sram_fill: int | None = None,
-                             i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> list[dict[str, int | str]]:
+                             i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
+                             xeplat_selector: int | None = None, inet_server: int = 0) -> list[dict[str, int | str]]:
     """Check the initial tasks, queued replies and scheduler-driven HEALTH parent/child exchange."""
     def initial_task(partition: int) -> int:
         """Resolve the task through the partition’s boot record and its object owner."""
@@ -104,7 +105,7 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
             selected = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
             partition = runnable_tasks[selected]
             turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending,
-                                           resumed=True, ready_tasks=runnable_tasks)
+                                           resumed=True, ready_tasks=runnable_tasks, inet_server=inet_server)
             events.extend(turn)
             registered = any(row["event"] == "PJFS registration reply" for row in turn)
             for row in turn:
@@ -125,6 +126,10 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
         for worker, expected in ((media, (1, 56)), (asynchronous, (61, 153))):
             switch, = [row for row in events if row["event"] == "native task switch" and row["task"] == worker["child"]]
             assert (switch["handle"], switch["operation"]) == expected and switch["state"] == 21
+        if inet_server:
+            clients = {row["partition"] for row in events if row["event"] == "native InetServer transfer unpaired"}
+            assert {3, 5} <= clients
+            return events
     assert health_parent in waiters
     health_timer, = [row for row in events if row["event"] == "parent timer at wait" and row["partition"] == 8]
     interval, = [row for row in events if row["event"] == "parent retry interval" and row["partition"] == 8]
@@ -1108,7 +1113,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False, observe_tcpip_retry: bool = False, vsp_timeout: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None, xeplat_selector: int | None = None,
-                            xeplat_endpoint: int = 0, platform_receives: list[PlatformReceive] | None = None) -> list[dict[str, int | str]]:
+                            xeplat_endpoint: int = 0, platform_receives: list[PlatformReceive] | None = None,
+                            inet_server: int = 0) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1320,9 +1326,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
 
     platform_send: PlatformSend | None = None
 
+    inet_request = 0
+
     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
         """Expose an observed small-page translation using the constructor's physical DRAM."""
-        nonlocal first_write, copy_destination, sram_read
+        nonlocal first_write, copy_destination, sram_read, inet_request
         page = address & ~4095
         current = word(0x203b5b4c)
         if after_filesystem and partition == 17 and page == prefix + 0x1f14000:
@@ -1471,7 +1479,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             pc = machine.reg_read(UC_ARM_REG_PC)
             copy_loads = (0x200b2fe8, 0x200b3018)
             assert pc == 0x200a38a0 or (sender_packet is not None and pc in copy_loads)
-            assert bytes(cpu.mem_read(word(current + 0xc4), word(current + 0xc8))) == b"ResourceManager"
+            name = b"InetServer" if current == inet_server else b"ResourceManager"
+            assert bytes(cpu.mem_read(word(current + 0xc4), word(current + 0xc8))) == name
             if pc in copy_loads:
                 assert sender_packet is not None and address == sender_packet.payload_address == machine.reg_read(UC_ARM_REG_R1)
                 assert machine.reg_read(UC_ARM_REG_LR) == 0x200a7558 and copy_destination == 0
@@ -1484,7 +1493,17 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert word(sender + 40) == receiver and word(receiver + 40) == sender
                 assert (word(receiver + 32) << 9) & 0xffffffff == current
                 assert address == machine.reg_read(UC_ARM_REG_R9) == prefix + word(sender + 36)
-                if sender_packet is None:
+                if current == inet_server:
+                    assert operation == 152 and handle != 5 and size == 4 and access == UC_MEM_READ_UNMAPPED
+                    assert inet_request in (0, sender)
+                    assert word(task + 0x1ec) <= address - prefix <= word(task + 0x1f0) - 16
+                    physical = page_descriptor(cpu, page) & ~4095
+                    assert bytes(guest.mem_read(page, 4096)) == bytes(cpu.mem_read(physical, 4096))
+                    inet_request = sender
+                    events.append(dict(event="native InetServer request page", partition=partition, task=task,
+                                       server=current, request=sender, receive=receiver, pc=pc,
+                                       address=address, physical=physical))
+                elif sender_packet is None:
                     assert word(task + 0x1ec) <= address - prefix <= word(task + 0x1f0) - 16
                 else:
                     assert address == sender_packet.descriptor_address
@@ -2199,6 +2218,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             for page in kernel_pages:
                 cpu.mem_unmap(page, 4096)
             kernel_pages.clear()
+            if inet_request:
+                # The scheduler can choose another partition before returning to the sender.
+                sender_r0 = word(task) if switched else cpu.reg_read(UC_ARM_REG_R0)
+                assert word(task + 0x158) == 0
+                assert inet_request == request and word(request + 40) == 0
+                events.append(dict(event="native InetServer transfer unpaired", partition=partition, task=task,
+                                   server=inet_server, handle=handle, sender_r0=sender_r0,
+                                   sender_selected=int(not switched), cursor=word(request + 36)))
+                inet_request = 0
             if xeplat_listen:
                 assert not switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
                 assert word(task + 0x158) == 21 and word(task + 28) == resume and word(task + 0x118) == 0

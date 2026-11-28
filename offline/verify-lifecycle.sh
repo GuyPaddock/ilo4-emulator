@@ -29,6 +29,9 @@ if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" eeprom --through-publication > "$scratch/kernel-network-publication.ndjson"
     cmp evidence/lifecycle/kernel-network-publication.ndjson "$scratch/kernel-network-publication.ndjson"
     echo "Matched native InetServer startup and TCP/IP client service registration"
+    "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" eeprom --through-application > "$scratch/kernel-network-application.ndjson"
+    gzip -dc evidence/lifecycle/kernel-network-application.ndjson.gz | cmp - "$scratch/kernel-network-application.ndjson"
+    echo "Matched continuous network boot through native partition startup and PJFS registration"
     for variant in unbacked zero ff; do
         args=(--prepare-regions --iterate --elf-source --board-mib 128 --translation-tables --copy-stacks
             --boot-clocks --publish-request --startup-stage linked-devices)

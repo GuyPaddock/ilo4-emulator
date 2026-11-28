@@ -65,14 +65,23 @@ def dispatch_timer(cpu: Uc, idle: int, counter: BoardCounter) -> int:
     assert cpu.reg_read(UC_ARM_REG_PC) == IDLE and word(cpu, 0x200ef3c0) == 0x200ef3c8
     now, = struct.unpack("<Q", cpu.mem_read(COUNTER, 8))
     counter.deliver(cpu, now)
-    interval_q32 = q32(cpu, 0x200ef3c8) - q32(cpu, 0x200ef3dc)
+    deadline = q32(cpu, 0x200ef3c8)
+    interval_q32 = deadline - q32(cpu, 0x200ef3dc)
     assert interval_q32 > 0 and word(cpu, 0x203b5b54) == 0
-    due = now + ((interval_q32 * 1000000 + (1 << 32) - 1) >> 32)
-    counter.deliver(cpu, due - 1)
-    assert word(cpu, 0x203b5b54) == 0 and word(cpu, 0x203b5b4c) == idle
-    counter.deliver(cpu, due)
-    assert word(cpu, 0x203b5b54) == 0x200ef360 and word(cpu, 0x203b5b4c) == idle
-    return due
+    estimate = now + ((interval_q32 * 1000000 + (1 << 32) - 1) >> 32)
+    # Converting the difference between two Q32 values can miss the native tick by one count.
+    before = max(now, estimate - 2)
+    counter.deliver(cpu, before)
+    assert q32(cpu, 0x200ef3dc) < deadline and word(cpu, 0x203b5b54) == 0
+    for tick in range(before + 1, estimate + 2):
+        counter.deliver(cpu, tick)
+        queued = word(cpu, 0x203b5b54)
+        assert word(cpu, 0x203b5b4c) == idle
+        if queued:
+            assert queued == 0x200ef360 and q32(cpu, 0x200ef3dc) >= deadline
+            return tick
+        assert q32(cpu, 0x200ef3dc) < deadline
+    raise AssertionError("Native deadline fell outside the clock conversion bracket")
 
 
 @dataclass
@@ -137,7 +146,7 @@ class NetworkServiceTrace:
                     slot=index, entry=entry, registration=registration)
 
 
-def check_kernel_network_service(cpu: Uc, namespace: int, counter: BoardCounter) -> list[dict[str, int | str]]:
+def check_kernel_network_service(cpu: Uc, namespace: int, counter: BoardCounter) -> NetworkServiceTrace:
     """Continue the EEPROM-only early boot on the same machine through publication.
 
     Args:
@@ -146,7 +155,7 @@ def check_kernel_network_service(cpu: Uc, namespace: int, counter: BoardCounter)
         counter: Board counter model already attached to the CPU.
 
     Returns:
-        Ordered registration and scheduling evidence.
+        Registration evidence and the native task that owns the service.
     """
     first_task = 128 + word(cpu, 0x203b5b0c)
     initial = word(cpu, local_slot(cpu, namespace, first_task) + 16)
@@ -158,32 +167,37 @@ def check_kernel_network_service(cpu: Uc, namespace: int, counter: BoardCounter)
     handoff = check_root_handoff(cpu, initial, idle, None, "manager-resume", None, has_boot_bss=True)
     assert handoff is not None
     witness = NetworkServiceTrace(events=handoff)
+    hooks: list[int] = []
     for pc, name in ((0x2002f6a4, "IODNETCFG lookup returned"), (0x2002f720, "IODNETCFG read returned"),
                      (0x20011f18, "MAC callback"), (0x20030a74, "UMAC channel 0 returned"),
                      (SIDEBAND_NIC_UNRESPONSIVE, "native unresponsive sideband NIC diagnostic branch"),
                      (0x20030a88, "UMAC channel 1 returned"), (0x20044b74, "TCP/IP prerequisite returned"),
                      (0x20044fc4, "native InetServer entry"), (0x20071774, "TCP/IP registration requested"),
                      (PUBLISH_RETURN, "TCP/IP registration returned")):
-        cpu.hook_add(UC_HOOK_CODE, witness.observe, name, begin=pc, end=pc)
+        hooks.append(cpu.hook_add(UC_HOOK_CODE, witness.observe, name, begin=pc, end=pc))
 
     def stop(cpu: Uc, pc: int, size: int, data: object) -> None:
         """Stop at the native Idle context or completed publication."""
         cpu.emu_stop()
 
     for pc in (IDLE, PUBLISH_RETURN):
-        cpu.hook_add(UC_HOOK_CODE, stop, begin=pc, end=pc)
-    observed_name = CLIENT_SERVICE.encode("ascii") + b"\0"
-    assert observed_name not in cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100)
-    cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0, count=4000000)
-    assert cpu.reg_read(UC_ARM_REG_PC) == IDLE and word(cpu, initial + 0x158) == 21
-    for _ in range(64):
-        due = dispatch_timer(cpu, idle, counter)
-        cpu.reg_write(UC_ARM_REG_R0, idle)
-        witness.events.append(dict(event="modeled clock interrupt at native deadline", counter=due))
-        cpu.emu_start(0x200b0a00, 0, count=4000000)
-        assert cpu.reg_read(UC_ARM_REG_PC) in (IDLE, PUBLISH_RETURN) and word(cpu, 0x203b5b54) == 0
-        if cpu.reg_read(UC_ARM_REG_PC) == PUBLISH_RETURN:
-            break
+        hooks.append(cpu.hook_add(UC_HOOK_CODE, stop, begin=pc, end=pc))
+    try:
+        observed_name = CLIENT_SERVICE.encode("ascii") + b"\0"
+        assert observed_name not in cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100)
+        cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0, count=4000000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == IDLE and word(cpu, initial + 0x158) == 21
+        for _ in range(64):
+            due = dispatch_timer(cpu, idle, counter)
+            cpu.reg_write(UC_ARM_REG_R0, idle)
+            witness.events.append(dict(event="modeled clock interrupt at native deadline", counter=due))
+            cpu.emu_start(0x200b0a00, 0, count=4000000)
+            assert cpu.reg_read(UC_ARM_REG_PC) in (IDLE, PUBLISH_RETURN) and word(cpu, 0x203b5b54) == 0
+            if cpu.reg_read(UC_ARM_REG_PC) == PUBLISH_RETURN:
+                break
+    finally:
+        for hook in hooks:
+            cpu.hook_del(hook)
     assert cpu.reg_read(UC_ARM_REG_PC) == PUBLISH_RETURN
     assert witness.dispatch_counts == {(0x200c1884, 0x2002f028): 16, (0x200c2110, 0x200054dc): 16}
     for event in ("IODNETCFG lookup returned", "IODNETCFG read returned"):
@@ -198,4 +212,4 @@ def check_kernel_network_service(cpu: Uc, namespace: int, counter: BoardCounter)
     witness.events.extend(dict(event="native MAC callback dispatches", record=record, callback=callback, count=count)
                           for (record, callback), count in witness.dispatch_counts.items())
     witness.events.append(witness.verify_directory(cpu))
-    return witness.events
+    return witness

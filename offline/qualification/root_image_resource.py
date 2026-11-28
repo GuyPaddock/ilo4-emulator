@@ -7,8 +7,34 @@ from unicorn import UC_HOOK_CODE, Uc
 from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_SP)
 
+from retry_lookup import word
 from root_timer import deliver_clock_interrupt
 from stock_tail import IMAGE_HASH
+
+
+def run_until_instruction(cpu: Uc, target: int, budget: int) -> None:
+    """Run the kernel to a named instruction before it executes."""
+    def stop_at_target(machine: Uc, address: int, size: int, data: object) -> None:
+        """Stop even when the target is inside a translated block."""
+        machine.emu_stop()
+
+    observer = cpu.hook_add(UC_HOOK_CODE, stop_at_target, begin=target, end=target)
+    try:
+        cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), target, count=budget)
+    finally:
+        cpu.hook_del(observer)
+    assert cpu.reg_read(UC_ARM_REG_PC) == target
+
+
+def check_image_buffer_request(cpu: Uc, root: int) -> tuple[int, int]:
+    """Resolve ILOMAIN's output buffer from the native allocation and send."""
+    buffer, limit = struct.unpack("<II", cpu.mem_read(0x200ee070, 8))
+    capacity = limit - buffer
+    assert (buffer, capacity) == (0x207bc000, 26 << 20)
+    assert struct.unpack("<II", cpu.mem_read(0x201129b8, 8)) == (buffer, capacity)
+    assert word(cpu, 0x203b5b4c) == root and cpu.reg_read(UC_ARM_REG_R1) == 7
+    assert (cpu.reg_read(UC_ARM_REG_R2), cpu.reg_read(UC_ARM_REG_R3)) == (buffer, capacity)
+    return buffer, capacity
 
 
 def check_image_resource(cpu: Uc, events: list[dict[str, int | str]], stage: str) -> None:
@@ -17,15 +43,8 @@ def check_image_resource(cpu: Uc, events: list[dict[str, int | str]], stage: str
         return int.from_bytes(cpu.mem_read(address, 4), "little")
 
     def run_to(target: int, budget: int = 1000000) -> None:
-        def stop_at_target(machine: Uc, address: int, size: int, data: object) -> None:
-            machine.emu_stop()
-
-        observer = cpu.hook_add(UC_HOOK_CODE, stop_at_target, begin=target, end=target)
-        try:
-            cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), target, count=budget)
-        finally:
-            cpu.hook_del(observer)
-        assert cpu.reg_read(UC_ARM_REG_PC) == target
+        """Run the current boot path to its next observed instruction."""
+        run_until_instruction(cpu, target, budget)
 
     _, table, count = struct.unpack("<3I", cpu.mem_read(0x203b5670, 12))
     matches = []
@@ -73,12 +92,7 @@ def check_image_resource(cpu: Uc, events: list[dict[str, int | str]], stage: str
     events.append(dict(phase="CONGKIMG lookup", status=0, handle=word(slot), counter=10005000))
     if stage == "image-buffer":
         run_to(0x20035970)
-        buffer, limit = struct.unpack("<II", cpu.mem_read(0x200ee070, 8))
-        capacity = limit - buffer
-        assert (buffer, capacity) == (0x207bc000, 26 << 20)
-        assert struct.unpack("<II", cpu.mem_read(0x201129b8, 8)) == (buffer, capacity)
-        assert word(0x203b5b4c) == root and cpu.reg_read(UC_ARM_REG_R1) == 7
-        assert (cpu.reg_read(UC_ARM_REG_R2), cpu.reg_read(UC_ARM_REG_R3)) == (buffer, capacity)
+        buffer, capacity = check_image_buffer_request(cpu, root)
         events.append(dict(phase="ILOMAIN provides image buffer", address=buffer, capacity=capacity,
                            task=root, service=7))
     run_to(0x20020ef4)
@@ -140,37 +154,46 @@ def check_image_resource(cpu: Uc, events: list[dict[str, int | str]], stage: str
     cpu.mem_map(buffer, capacity, 3)
     cpu.mem_map(0x200f4000, 4096, 3)
     run_to(0x2000dcac, 4000000000)
-    loader = word(0x203b5b4c)
+    check_loaded_image(cpu, buffer, (child, root, idle), events)
+
+
+def check_loaded_image(cpu: Uc, buffer: int, boot_tasks: tuple[int, ...],
+                       events: list[dict[str, int | str]]) -> tuple[bytes, int]:
+    """Check the decoded stock ELF and the loader's native partition returns."""
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x2000dcac
+    loader = word(cpu, 0x203b5b4c)
     name, length = struct.unpack("<II", cpu.mem_read(loader + 0xc4, 8))
     assert bytes(cpu.mem_read(name, length)) == b"LoaderTask"
-    assert loader not in (child, root, idle) and cpu.reg_read(UC_ARM_REG_R0) == 0
+    assert loader not in boot_tasks and cpu.reg_read(UC_ARM_REG_R0) == 0
     image_size = 24048632
-    digest = hashlib.sha256(cpu.mem_read(buffer, image_size)).hexdigest()
+    image = bytes(cpu.mem_read(buffer, image_size))
+    digest = hashlib.sha256(image).hexdigest()
     assert digest == IMAGE_HASH
     events.append(dict(phase="LoaderTask receives image request", task=loader, decoded_size=image_size,
                        address=buffer, sha256=digest, status=0))
-    run_to(0x2000e4d8)
+    run_until_instruction(cpu, 0x2000e4d8, 1000000)
     metadata = cpu.reg_read(UC_ARM_REG_R0)
-    partitions = word(metadata)
+    partitions = word(cpu, metadata)
     assert partitions == 50
-    run_to(0x2000d288)
-    assert cpu.reg_read(UC_ARM_REG_R0) == metadata and cpu.reg_read(UC_ARM_REG_R1) == word(metadata + 4)
+    run_until_instruction(cpu, 0x2000d288, 1000000)
+    assert cpu.reg_read(UC_ARM_REG_R0) == metadata and cpu.reg_read(UC_ARM_REG_R1) == word(cpu, metadata + 4)
     returns: list[tuple[int, int]] = []
 
     def partition_return(machine: Uc, pc: int, size: int, data: object) -> None:
         """Capture each partition status under the dispatched loader."""
-        assert word(0x203b5b4c) == loader
+        assert word(machine, 0x203b5b4c) == loader
         returns.append((machine.reg_read(UC_ARM_REG_R5), machine.reg_read(UC_ARM_REG_R0)))
 
     hook = cpu.hook_add(UC_HOOK_CODE, partition_return, begin=0x2008bb00, end=0x2008bb00)
     try:
-        run_to(0x2000d2cc, 650000000)
+        run_until_instruction(cpu, 0x2000d2cc, 650000000)
     finally:
         cpu.hook_del(hook)
     assert returns == [(index, 0) for index in range(1, partitions)]
-    assert word(0x203b5b4c) == loader and cpu.reg_read(UC_ARM_REG_R0) == metadata
+    assert word(cpu, 0x203b5b4c) == loader and cpu.reg_read(UC_ARM_REG_R0) == metadata
     assert cpu.reg_read(UC_ARM_REG_R1) == 0xffffffff
     high, low = struct.unpack("<II", cpu.mem_read(loader + 0xdc, 8))
     events.append(dict(phase="native loader calls initial-task constructor", task=loader, metadata=metadata,
                        successful_partitions=len(returns), caller_high=high, caller_low=low,
                        constructor_mode=cpu.reg_read(UC_ARM_REG_R2)))
+    return image, metadata

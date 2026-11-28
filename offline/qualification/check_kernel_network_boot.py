@@ -12,6 +12,7 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_AR
 
 from board_record_producer import BoardHandoff, produce_board_page
 from kernel_network_service import BoardCounter, check_kernel_network_service
+from network_image_boot import check_network_application_boot
 from pjfs_board_memory import initialize_cache_geometry
 from retry_lookup import word
 from verify_processor_query import load_kernel, make_service_machine
@@ -110,13 +111,15 @@ class BoardIdentityEeprom:
         cpu.mem_write(0xc0000120, b"\x08\x10")
 
 
-def map_boot_board(cpu: Uc, handoff: BoardHandoff, ram: ctypes.Array[ctypes.c_char]) -> None:
+def map_boot_board(cpu: Uc, handoff: BoardHandoff, ram: ctypes.Array[ctypes.c_char],
+                   has_application_bank: bool = False) -> None:
     """Back the declared boot RAM and the peripherals needed by this prefix.
 
     Args:
         cpu: Pinned ARM kernel mapped with a writable test stack.
         handoff: Boot-record writer output and read-only reference bank image.
         ram: Retained backing for root RAM and the DMA alias view.
+        has_application_bank: Offer the stock reference at the alternate bank as a modeled input.
     """
     # make_service_machine already maps the intervening task-global page.
     cpu.mem_map(0x200c3000, 0x203b5000 - 0x200c3000, 3)
@@ -127,12 +130,15 @@ def map_boot_board(cpu: Uc, handoff: BoardHandoff, ram: ctypes.Array[ctypes.c_ch
                        (0xc0004000, 0x2000), (0xd0008000, 0x40000), (0xd1000000, 0x1000)):
         cpu.mem_map(base, size, 3)
     cpu.mem_protect(0x200be000, 0x5000, 3)
-    cpu.mem_map(0x20000000, 4096, 1)
+    cpu.mem_map(0x20000000, 4096, 3 if has_application_bank else 1)
+    if has_application_bank:
+        cpu.mem_map(0x80200000, 4096, 3)
     cpu.mem_write(0x20000000, handoff.page)
     cpu.mem_write(0xc000000c, struct.pack("<H", 4))
     cpu.mem_write(0xc0000024, struct.pack("<I", 6))
     cpu.mem_write(0xd1000001, b"\xea")
-    for address, contents in ((0xf8000000, b"\xff" * len(handoff.flash)), (0xf9000000, handoff.flash)):
+    alternate_bank = handoff.flash if has_application_bank else b"\xff" * len(handoff.flash)
+    for address, contents in ((0xf8000000, alternate_bank), (0xf9000000, handoff.flash)):
         cpu.mem_map(address, len(contents), 1)
         cpu.mem_write(address, contents)
     dram_base = 0x221bd000
@@ -141,7 +147,8 @@ def map_boot_board(cpu: Uc, handoff: BoardHandoff, ram: ctypes.Array[ctypes.c_ch
 
 
 def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
-                            through_publication: bool = False) -> list[dict[str, int | str]]:
+                            through_publication: bool = False,
+                            through_application: bool = False) -> list[dict[str, int | str]]:
     """Compare the firmware's PHY and MAC outcomes through root construction.
 
     Args:
@@ -149,6 +156,7 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
         handoff: Verified stock bank and modeled hardware boot record.
         scenario: Which combination of a recognized PHY and EEPROM to supply.
         through_publication: Continue the EEPROM-only run through native service registration.
+        through_application: Continue the same run through native application startup and PJFS registration.
 
     Returns:
         Deterministic trace of native calls, observed allocations and model inputs.
@@ -156,7 +164,7 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     initialize_cache_geometry(cpu)
     ram = ctypes.create_string_buffer(0x28000000 - 0x221bd000)
-    map_boot_board(cpu, handoff, ram)
+    map_boot_board(cpu, handoff, ram, has_application_bank=through_application)
     cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
     cpu.emu_start(0x200b2b98, 0x11000, count=30000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and word(cpu, 0xa0008468) == 128
@@ -165,11 +173,16 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2001f168 and word(cpu, 0x206b6ab0) == 0xd0008000
     cpu.context_restore(geometry)
 
-    assert not through_publication or scenario == "eeprom"
+    has_network_startup = through_publication or through_application
+    assert not has_network_startup or scenario == "eeprom"
     counter = BoardCounter()
     events: list[dict[str, int | str]] = [dict(event="modeled board inputs", scenario=scenario,
         board_selector=234, board_attribute_word=0, board_revision=4, ram_mib=128, counter_step=100,
         sram_selector=word(cpu, 0x20000018))]
+    if through_application:
+        events.append(dict(event="modeled image boot inputs", alternate_bank=0xf8000000,
+                           reference_bank=0xf9000000, board_register_page=0x80200000,
+                           initial_register_fill=0))
     callbacks: list[tuple[int, bytes]] = []
 
     def observe_callback(machine: Uc, pc: int, size: int, data: object) -> None:
@@ -199,7 +212,7 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
 
     cpu.emu_start(0x2009ec4c, 0x2009ec98, count=4000000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x2009ec98 and word(cpu, 0x203b5b14) == 2
-    if not through_publication:
+    if not has_network_startup:
         cpu.hook_del(clock_hook)
     events.extend(check_network_init(cpu, registers, eeprom, has_eeprom, callbacks))
     cpu.emu_start(0x2009ec98, 0x2009ed6c, count=30000000)
@@ -211,8 +224,11 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
     assert (devices, count) == ((45, 186) if has_eeprom else (43, 184))
     events.append(dict(event="native root namespace constructed", pc=0x2009ed6c,
                        namespace=namespace, device_count=devices, slot_count=count))
-    if through_publication:
-        events.extend(check_kernel_network_service(cpu, namespace, counter))
+    if has_network_startup:
+        service = check_kernel_network_service(cpu, namespace, counter)
+        events.extend(service.events)
+        if through_application:
+            events.extend(check_network_application_boot(cpu, namespace, counter, clock_hook, ram, service.server_task))
     return events
 
 
@@ -271,11 +287,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("scenario", choices=("absent", "phy", "eeprom", "phy-eeprom"))
-    parser.add_argument("--through-publication", action="store_true",
-                        help="continue the EEPROM-only case through native TCP/IP service registration")
+    limit = parser.add_mutually_exclusive_group()
+    limit.add_argument("--through-publication", action="store_true",
+                       help="continue the EEPROM-only case through native TCP/IP service registration")
+    limit.add_argument("--through-application", action="store_true",
+                       help="also follow the native image loader and run the application startup")
     args = parser.parse_args()
-    if args.through_publication and args.scenario != "eeprom":
-        parser.error("--through-publication requires the eeprom scenario")
+    if (args.through_publication or args.through_application) and args.scenario != "eeprom":
+        parser.error("the extended network boot requires the eeprom scenario")
     for event in run_kernel_network_boot(load_kernel(args.firmware), produce_board_page(args.firmware, 0x1b1c, 0),
-                                         args.scenario, args.through_publication):
+                                         args.scenario, args.through_publication, args.through_application):
         print(json.dumps(event))
