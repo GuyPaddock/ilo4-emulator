@@ -284,7 +284,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                 assert any(e.get("operation") == 70 and e.get("handle") == timer and e.get("status") == 0 for e in turn)
                 events.extend(turn)
                 events.extend(check_runtime_retries(cpu, image, partitions, dram_base, dram, tasks, pending,
-                                                    client_sends, health))
+                                                    client_sends, health, parent))
                 return events
             if row["event"] == "PJFS configuration SRAM read requested":
                 assert server and word(server + 12) == queue
@@ -308,7 +308,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
                           dram: ctypes.Array[ctypes.c_char], tasks: dict[int, int],
                           pending: dict[int, PendingReply], clients: list[ClientSend],
-                          health: int) -> list[dict[str, int | str]]:
+                          health: int, pjfs_parent: int) -> list[dict[str, int | str]]:
     """Follow the scheduled clients through their lookups, deadlines and HEALTH's repeated request."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -317,7 +317,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         assert task == word(0x203b5b4c)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
-                                       after_filesystem=True, reply_address=reply_address, runtime_counter=counter,
+                                       after_filesystem=True, pjfs_parent=pjfs_parent, reply_address=reply_address, runtime_counter=counter,
                                        retry_witness=witness if task == health else None)
 
     events: list[dict[str, int | str]] = []
@@ -368,12 +368,26 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         turn = run(task, counter=10192500)
         events.extend(turn)
         if turn[-1]["event"] == "FSS registration reply":
+            break
+        assert turn[-1]["event"] == "runtime resource lookup reply"
+    else:
+        raise AssertionError("scheduler did not reach the FSS registration")
+    for _ in range(len(tasks)):
+        task = word(0x203b5b4c)
+        previous = next(row for row in reversed(events) if row.get("task") == task and
+                        row["event"] in ("runtime resource lookup reply", "native task switch"))
+        address = int(previous["descriptor"]) + 20 if previous.get("name") == CLIENT_SERVICE else 0
+        turn = run(task, address, counter=10192500)
+        events.extend(turn)
+        if task == health:
+            assert address == replies[health] and turn[-1]["event"] == "native task switch"
+            assert (turn[-1]["handle"], turn[-1]["operation"], turn[-1]["state"]) == (66, 153, 21)
+            assert struct.unpack("<II", cpu.mem_read(health + 24, 8)) == waiters[health]
             assert witness.attempts == [80, 79]
             events.append(dict(event="observed HEALTH lookup counters", task=health, pc=0x1c25e08,
                                first=witness.attempts[0], second=witness.attempts[1]))
             return events + witness.controls
-        assert turn[-1]["event"] == "runtime resource lookup reply"
-    raise AssertionError("scheduler did not reach the FSS registration")
+    raise AssertionError("HEALTH did not block on its second runtime lookup")
 
 
 def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: int, dram_base: int,
@@ -389,7 +403,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             collect_sends: list[ClientSend] | None = None, previous_command: int = 0,
                             posix: PosixStartup | None = None, after_filesystem: bool = False,
                             reply_address: int = 0, runtime_counter: int = 10067500,
-                            retry_witness: RetryWitness | None = None) -> list[dict[str, int | str]]:
+                            retry_witness: RetryWitness | None = None, pjfs_parent: int = 0) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -830,6 +844,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     pte = page_descriptor(cpu, page)
                     assert pte & 4095 == 0xffe and pages[page] == pte
                     resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition)
+                    if partition == 38 and fyi is not None:
+                        assert resource_lookup.name == "xeplat_service"
+                        fyi.verify_append(cpu, b"exit")
+                        events.append(dict(event="discovery FYI append", task=task, offset=36, label="exit",
+                                           pjfs_parent=pjfs_parent, prior_label="svcsILO"))
             elif (handle, operation) == (5, 152) and partition in (1, 2, 8):
                 local = guest.reg_read(UC_ARM_REG_R3)
                 kind, payload, length, reserved = struct.unpack("<4I", guest.mem_read(prefix + local, 16))
@@ -864,6 +883,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                              if name.encode("ascii") in packet]
                     if published_server:
                         assert name in (("iLOEvents", "MRFYIRAM") if sram_read else ("PJFSServerConnection",))
+                        if name == "iLOEvents":
+                            assert fyi is not None
+                            fyi.verify_append(cpu, b"svcsILO")
                         row = struct.unpack("<4I", guest.mem_read(prefix + local + 32, 16))
                         assert row[0] == 5 and row[2:] == (0, 0)
                         nested = row[1]
@@ -876,7 +898,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert any(e.get("event") == "PJFS FYI reference returned" and
                            e["handle"] == guest.reg_read(UC_ARM_REG_R3) for e in events)
                 fyi = FyiRegion.before_mapping(cpu, object_record(guest.reg_read(UC_ARM_REG_R3)),
-                                               object_record(handle), word(task + 0x78))
+                                               object_record(handle), word(task + 0x78), 0x5d000)
+            if after_filesystem and partition == 38 and (handle, operation) == (256, 21):
+                assert guest.reg_read(UC_ARM_REG_R3) == 49 and pjfs_parent
+                labels = (f"{pjfs_parent:08x}".encode("ascii"), b"svcsILO")
+                fyi = FyiRegion.before_mapping(cpu, object_record(49), object_record(handle), word(task + 0x78),
+                                               0x48000, labels)
             if reply_address and operation == 70:
                 assert events[-1]["event"] == "runtime lookup result read"
                 packet = guest.reg_read(UC_ARM_REG_R3)
@@ -927,7 +954,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             # Exception vector entry is modeled. Stock code selects the reply or next task.
             if fyi is not None and (handle, operation) == (48, 12):
                 assert synthetic_sram is not None
-                fyi.verify_contents(cpu, task)
+                fyi.verify_append(cpu, f"{task:08x}".encode("ascii"))
                 events.append(synthetic_sram.run_fill(cpu, guest, prefix, target))
                 assert word(0x203b5b4c) == task and cpu.reg_read(UC_ARM_REG_CPSR) == status
                 assert not switched
@@ -1168,7 +1195,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             if fyi is not None and (handle, operation) == (256, 21):
                 assert result == 0
                 fyi.check_mapping(cpu, prefix)
-                events.append(dict(event="PJFS FYI mapping", handle=fyi.handle, physical=fyi.physical,
+                events.append(dict(event="PJFS FYI mapping" if partition == 12 else "discovery FYI mapping", handle=fyi.handle, physical=fyi.physical,
                                    local=fyi.local, length=fyi.length))
             if region is not None and (handle, operation) == (49, 21):
                 assert result == 0

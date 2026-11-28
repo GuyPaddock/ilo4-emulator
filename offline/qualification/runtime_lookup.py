@@ -46,7 +46,7 @@ class RuntimeLookup:
             allowed.add("MRFYIRAM")
         if partition == 9:
             allowed.add("MR800F0")
-        if partition in (4, 14):
+        if partition in (4, 14, 38):
             allowed.add("xeplat_service")
         if partition == 18:
             allowed.add("uefi_api")

@@ -11,7 +11,7 @@ from retry_lookup import word
 
 @dataclass
 class FyiRegion:
-    """One native physical resource and PJFS's reference and local mapping."""
+    """A partition-local view of the physical FYI table shared during startup."""
 
     handle: int
     physical_record: int
@@ -19,11 +19,13 @@ class FyiRegion:
     physical: int
     local: int
     length: int
+    labels: tuple[bytes, ...] = ()
     reads: list[tuple[int, int, int]] = field(default_factory=list)
     writes: list[tuple[int, int, int]] = field(default_factory=list)
 
     @classmethod
-    def before_mapping(cls, cpu: Uc, reference: int, virtual: int, namespace: int) -> "FyiRegion":
+    def before_mapping(cls, cpu: Uc, reference: int, virtual: int, namespace: int,
+                       expected_local: int, labels: tuple[bytes, ...] = ()) -> "FyiRegion":
         """Match the returned reference to the physical bounds in the original boot table."""
         table, count = struct.unpack("<2I", cpu.mem_read(0x203b5674, 8))
         assert count > 19
@@ -39,11 +41,13 @@ class FyiRegion:
         virtual = word(cpu, virtual + 32)
         assert word(cpu, virtual) & 63 == 4
         local, end = struct.unpack("<2I", cpu.mem_read(virtual + 24, 8))
-        assert local == 0x5d000 and end - local == upper - lower
+        assert word(cpu, virtual + 48) == word(cpu, virtual + 60) == 0
+        assert local == expected_local and end - local == upper - lower
         assert word(cpu, virtual + 20) == namespace
         length = upper - lower + 1
-        assert cpu.mem_read(lower, length) == bytes(length)
-        return cls(handle, record, virtual, lower, local, length)
+        region = cls(handle, record, virtual, lower, local, length, labels)
+        region.check_labels(cpu)
+        return region
 
     def check_mapping(self, cpu: Uc, prefix: int) -> None:
         """Validate the binding and every installed translation before exposing any bytes."""
@@ -65,11 +69,23 @@ class FyiRegion:
 
         guest.mmio_map(page, 4096, read, None, write, None)
 
-    def verify_contents(self, cpu: Uc, task: int) -> None:
-        """Check the task-address text, transient word and complete physical contents."""
-        identifier = f"{task:08x}".encode("ascii") + bytes(1)
-        assert self.reads == [(4, 1, 0), (4, 1, 0), (4, 4, 0), (0, 4, 0)]
-        assert self.writes == [(4, 4, int.from_bytes(identifier[:4], "little")),
-                               *((4 + i, 1, value) for i, value in enumerate(identifier)),
-                               (0, 4, 1), (0, 4, 0)]
-        assert cpu.mem_read(self.physical, self.length) == bytes(4) + identifier + bytes(self.length - 13)
+    def check_labels(self, cpu: Uc) -> None:
+        """Compare the entire physical table with the labels observed so far."""
+        expected = bytearray(self.length)
+        for slot, label in enumerate(self.labels):
+            start = slot * 16 + 4
+            expected[start:start + len(label)] = label
+        assert cpu.mem_read(self.physical, self.length) == expected
+
+    def verify_append(self, cpu: Uc, label: bytes) -> None:
+        """Verify the guest scanned occupied slots and wrote one new FYI entry."""
+        start = 16 * len(self.labels) + 4
+        reads = [(16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels) for _ in range(2)]
+        assert self.reads == reads + [(start, 1, 0), (start, 1, 0), (start, 4, 0), (start - 4, 4, 0)]
+        assert self.writes == [(start, 4, int.from_bytes(label[:4], "little")),
+                               *((start + i, 1, value) for i, value in enumerate(label + bytes(1))),
+                               (start - 4, 4, 1), (start - 4, 4, 0)]
+        self.labels += (label,)
+        self.check_labels(cpu)
+        self.reads.clear()
+        self.writes.clear()
