@@ -1132,6 +1132,17 @@ REPLAY_PYTHON=python3 bash offline/verify-post-publication-clock.sh /path/to/fir
 
 [Clock and task trace](evidence/lifecycle/post-publication-clock.log) · [Earlier I²C handoff](evidence/lifecycle/post-publication-i2c.log)
 
+The next continuation verifies PJFS deliveries both when a receiver is already posted and when the worker pairs a queued request on repost. Stock command 9 returns a 16-byte reply with no data buffer. Command 12 returns six bytes matching the earlier command 13 payload. Later requests carry a 24-byte configuration pathname and use a separate 68-byte buffer. The verifier follows the kernel's page translation to compare the original buffer to the complete receive page, including on turns where the client has yet to access that page.
+
+The native RDP service task maps its queue RAM through operation 21 and initializes the page with stock stores. ResourceManager responds with status zero for `rdp_services_queue`. The verifier checks the original region records, the complete destination page table, and the submitted registration descriptor. The scheduler subsequently returns to the RDP service task after an I²C wait on a class-9 object. The next read reaches a ResourceManager copy callback. The emulator rejects its return context even though the native page table resolves the source address to RAM. The same cold run still needs HEALTH's first successful BLACKBOX lookup and fan-worker dispatch.
+
+```sh
+REPLAY_PYTHON=python3 bash offline/verify-post-publication-rdp.sh /path/to/firmware.bin
+```
+
+[Filesystem and queue trace](evidence/lifecycle/post-publication-rdp.log)
+
+
 The checked run now continues through HEALTH's first libc retry. The emulator delivers six earlier native deadlines before HEALTH's 62.5 ms timer. The stock kernel makes HEALTH runnable at priority 255 and first selects partition 44 at the same priority. The verifier checks the successor against the priorities captured when tasks entered their timer waits. Dispatch and service replies come from the stock kernel. The model supplies counter samples at explicit application checkpoints.
 
 When ResourceManager consumes the preceding partition 5 lookup for `__fds_vrd.elf`, the kernel reads the descriptor through alias `0x1403bdc0`. The application submitted it at `0x0a03bdc0`. Both translate to physical `0x225dcdc0`. The emulator checks the actual page-table entry, paired request ownership and descriptor cursor before exposing that alias. It verifies the entire 4 KiB backing after ResourceManager returns 138. The native queue then reaches HEALTH, which receives reference 67 and posts PJFS command 1 with a 72-byte header. The trace verifies all 39 retry clients queue their first requests on the same native endpoint. [Retry and queue verifier](offline/qualification/health_boot_retry.py)
