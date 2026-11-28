@@ -328,7 +328,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     fyi_views: dict[int, FyiRegion] = {}
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
-            expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
+            observe_tcpip_retry: bool = False, expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
             armed_handle: int = 0, interval_q32: int = 1 << 29, collect_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
         paired_client = None
@@ -341,7 +341,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
-                                       runtime_counter=counter, expect_idle=expect_idle, armed_handle=armed_handle, health_platform=platform_started and task == health,
+                                       runtime_counter=counter, observe_tcpip_retry=observe_tcpip_retry, expect_idle=expect_idle, armed_handle=armed_handle, health_platform=platform_started and task == health,
                                        retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
                                        interval_q32=interval_q32)
 
@@ -870,6 +870,50 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                         events.append(resume_from_idle(cpu, health, reporter, counter))
                         events.append(dict(event="second Idle wake during HEALTH platform retry", task=health,
                                            parent=pjfs_parent, reporter=reporter, board_counter=counter))
+                        previous_attempt: int | None = None
+                        # Continue to the first board tick at which VSP exits its libc retry loop.
+                        while counter < 22567500:
+                            lookups: dict[int, dict[str, int | str]] = {}
+                            while (selected := word(0x203b5b4c)) not in lookups:
+                                assert selected in tasks and word(selected + 0x90) == 127
+                                if selected == health:
+                                    assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == health_frame
+                                round_turn = run(selected, counter=counter, observe_tcpip_retry=tasks[selected] == 17)
+                                if tasks[selected] == 17:
+                                    attempt, = [r for r in round_turn if r["event"] == "svcsHost TCP/IP retry counter"]
+                                    remaining_attempts = int(attempt["remaining"])
+                                    assert 1 <= remaining_attempts <= 80
+                                    assert previous_attempt is None or remaining_attempts == previous_attempt - 1
+                                    previous_attempt = remaining_attempts
+                                reply = round_turn[-1]
+                                assert reply["event"] == "runtime resource lookup reply" and reply["response_word"] == 138
+                                lookups[selected] = reply
+                                events.extend(round_turn)
+                            assert lookups[health]["name"] == "xeplat_service"
+                            provider, = [task for task in lookups if tasks[task] == 17]
+                            assert lookups[provider]["name"] == CLIENT_SERVICE
+                            for selected, reply in lookups.items():
+                                assert selected == word(0x203b5b4c)
+                                interval = (5 << 32) if reply["name"] == "iLOEvents" else (1 << 29)
+                                last_runnable = word(selected + 0xa4) == 0 and word(selected + 0xa8) == 0
+                                round_turn = run(selected, int(reply["descriptor"]) + 20, counter=counter,
+                                           interval_q32=interval, expect_idle=last_runnable)
+                                terminal = round_turn[-1]
+                                timer_handle = int(terminal["timer"] if last_runnable else terminal["handle"])
+                                timer_slot = local_slot(cpu, word(selected + 0x78), timer_handle)
+                                assert word(timer_slot) == (timer_handle << 6) | 7 and word(timer_slot + 48) == 0x200ef33c
+                                assert time_q32(timer_slot + 32) - time_q32(0x200ef3dc) == interval, (counter, tasks[selected], terminal)
+                                if last_runnable:
+                                    assert round_turn[-1]["event"] == "timer waiter entered Idle"
+                                else:
+                                    assert (round_turn[-1]["operation"], round_turn[-1]["state"]) == (153, 21)
+                                events.extend(round_turn)
+                            assert last_runnable and word(health + 0x158) == 21
+                            assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                            counter += 125000
+                            events.append(resume_from_idle(cpu, health, reporter, counter))
+                            events.append(dict(event="platform retry round through Idle", task=health,
+                                               responding_tasks=len(lookups), last_waiter=selected, provider=provider, board_counter=counter))
                         break
                 else:
                     raise AssertionError("HEALTH did not reach its platform resource lookup within the scheduler budget")
@@ -898,7 +942,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             retry_witness: RetryWitness | None = None, pjfs_parent: int = 0, pjfs_client: int = 0,
                             waiting_receives: list[WaitingReceive] | None = None,
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
-                            paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False,
+                            paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False, observe_tcpip_retry: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
@@ -936,6 +980,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         dict(event="partition resumed with verified initial mapping" if resumed else "dispatched entry mapping", partition=partition, task=task, prefix=prefix, entry=entry,
              physical=physical, sha256=hashlib.sha256(entry_page).hexdigest())
     ]
+    if observe_tcpip_retry:
+        assert partition == 17 and resumed
+        def record_attempt(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Read the provider task's remaining attempts at the native lookup call."""
+            events.append(dict(event="svcsHost TCP/IP retry counter", task=task, pc=pc,
+                               remaining=machine.reg_read(UC_ARM_REG_R6), board_counter=runtime_counter))
+
+        guest.hook_add(UC_HOOK_CODE, record_attempt, begin=0x1c25e08, end=0x1c25e08)
     if retry_witness is not None:
         assert partition == 8
         retry_witness.observe(cpu, guest, prefix, dram_base, dram_base + ctypes.sizeof(dram))
@@ -1748,10 +1800,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 cpu.mem_unmap(page, 4096)
             kernel_pages.clear()
             if expect_idle and operation == 153:
-                assert not switched and (task, handle) == (pjfs_parent, 90)
+                assert not switched and word(task + 0x90) == 127
+                assert word(object_record(handle)) == (handle << 6) | 7
                 assert word(task + 0x158) == 21 and word(task + 28) == resume
                 assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
-                events.append(dict(event="PJFS parent entered Idle", task=task, timer=handle, idle=word(0x203b5b4c)))
+                label = "PJFS parent entered Idle" if (task, handle) == (pjfs_parent, 90) else "timer waiter entered Idle"
+                events.append(dict(event=label, task=task, timer=handle, idle=word(0x203b5b4c)))
                 return events
             if reporter_wait:
                 assert not switched and word(task + 0x158) == 21 and word(task + 28) == resume
