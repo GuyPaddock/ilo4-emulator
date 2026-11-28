@@ -204,6 +204,15 @@ The result file gives signed errors (observed PWM minus simulated register duty)
 
 During the 132 sustained SGEMM samples, rear fans 4–6 matched on 118, 118 and 119 samples. During the 150 inference samples all three matched on 145. In the full SGEMM session fan 4 changed 34 times while the simulator changed it 80 times. Exact-duty agreement is considerably stronger than transition-time agreement. The largest within-row spans between a PCI reading and fan measurements were 1.22 seconds and 1.58 seconds for the two sessions. Other native control inputs and actual pass timing remain unresolved. These errors limit use of this fixture for qualifying five-second damping.
 
+Grouping residuals by consecutive observations of the same PCI temperature pair shows where the rear-fan prediction loses accuracy. Each denominator counts individual readings from fans 4–6. All three fans matched on the first observation of each capture.
+
+| Rear PWM mismatches / readings | Pair changed since previous sample | First repeat of pair | Second or later repeat |
+|---|---:|---:|---:|
+| SGEMM session | 123 / 510 | 41 / 276 | 3 / 1,146 |
+| Qwen FP16 session | 64 / 153 | 18 / 87 | 3 / 1,197 |
+
+The two-zone replay usually predicts the observed rear duty once the same PCI pair has appeared three times. The median interval between archived row timestamps was 2.01 seconds for SGEMM and 2.00 seconds for Qwen. Equal samples leave intervening temperatures unknown. The concentration of errors near changes makes native scan and dispatch timing a higher priority for this comparison. It does not distinguish controller latency from read skew or an unobserved winning input.
+
 The command below reruns both complete sessions from the archive. It also checks the periodic scan when it coincides with fault entry or recovery.
 
 ```sh

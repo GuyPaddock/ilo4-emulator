@@ -31,8 +31,24 @@ def compare_workload(image: bytes, capture: Path) -> dict:
     observed_changes = [0] * 6
     predicted_changes = [0] * 6
     aligned_changes = [0] * 6
+    pair_errors: dict[str, list[Counter[int]]] = {}
+    previous_pair: tuple[int, int] | None = None
+    consecutive = 0
     max_skew = 0.0
     for row, output in zip(samples, result["passes"], strict=True):
+        pair = (row["bmc"]["pci3"][0], row["bmc"]["pci6"][0])
+        consecutive = consecutive + 1 if pair == previous_pair else 1
+        if previous_pair is None:
+            bucket = "first_sample"
+        elif consecutive == 1:
+            bucket = "changed_pair"
+        elif consecutive == 2:
+            bucket = "first_repeat"
+        else:
+            bucket = "second_or_later_repeat"
+        previous_pair = pair
+        if bucket not in pair_errors:
+            pair_errors[bucket] = [Counter() for _ in range(6)]
         phase = row["phase"]
         if phase not in errors:
             errors[phase] = [Counter() for _ in range(6)]
@@ -40,6 +56,7 @@ def compare_workload(image: bytes, capture: Path) -> dict:
         predicted = [duty for _, duty in output["writes"]]
         for fan, counter in enumerate(errors[phase]):
             counter[observed[fan] - predicted[fan]] += 1
+            pair_errors[bucket][fan][observed[fan] - predicted[fan]] += 1
             if previous_observed:
                 actual = observed[fan] - previous_observed[fan]
                 simulated = predicted[fan] - previous_predicted[fan]
@@ -52,6 +69,7 @@ def compare_workload(image: bytes, capture: Path) -> dict:
         max_skew = max(max_skew, max(times) - min(times))
     return dict(source=capture.name, sha256=sha256(capture.read_bytes()).hexdigest(), samples=len(samples),
                 instruction_events=trace.count, observed_minus_command=errors,
+                observed_minus_command_by_pair_history=pair_errors,
                 observed_changes=observed_changes, predicted_changes=predicted_changes,
                 aligned_direction_changes=aligned_changes, max_sample_span_seconds=round(max_skew, 3))
 
