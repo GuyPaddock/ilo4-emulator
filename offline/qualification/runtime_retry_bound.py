@@ -25,6 +25,8 @@ class RetryWitness:
             for result in (138, 5):
                 self.controls.append(check_retry_bound(cpu, machine, prefix, lower, upper, result))
 
+            self.controls.append(check_retry_bound(cpu, machine, prefix, lower, upper, 138, answer_diagnostics=True))
+
         def count_at_call(machine: Uc, pc: int, size: int, data: object) -> None:
             count = machine.reg_read(UC_ARM_REG_R6)
             assert count == 80 - len(self.attempts)
@@ -35,7 +37,7 @@ class RetryWitness:
 
 
 def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
-                      status: int) -> dict[str, int | str]:
+                      status: int, *, answer_diagnostics: bool = False) -> dict[str, int | str]:
     """Execute the caller with modeled helper returns until its timeout path enters the supervisor."""
     assert status in (138, 5)
     probe = Uc(UC_ARCH_ARM, UC_MODE_ARM)
@@ -45,6 +47,8 @@ def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
     assert entry == 0x1c25db8 and probe.reg_read(UC_ARM_REG_LR) == 0x1c25fe4
     attempts = sleeps = diagnostics = 0
     traps: list[int] = []
+    answered = 0
+    milestones: list[int] = []
     service = CLIENT_SERVICE.encode("ascii") + bytes(1)
     message = b"Timed out trying to get TCP/IP client connection from Resource Manager\n\0"
 
@@ -88,10 +92,35 @@ def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
         diagnostics += 1
 
     def stop_on_call(machine: Uc, number: int, data: object) -> None:
-        """Stop before kernel services can observe the hypothetical timeout."""
+        """Optionally supply a register-only error for each of the four diagnostic requests."""
+        nonlocal answered
+        if answer_diagnostics and (machine.reg_read(UC_ARM_REG_R0), machine.reg_read(UC_ARM_REG_R1)) == (4, 162):
+            assert number == 2 and machine.reg_read(UC_ARM_REG_PC) == 0x1780a0c and answered < 4
+            answered += 1
+            machine.reg_write(UC_ARM_REG_R0, 1)
+            return
         traps.append(number)
         machine.emu_stop()
 
+    def observe_timeout(machine: Uc, pc: int, size: int, data: object) -> None:
+        """Check application-visible values at the timeout return and HEALTH's diagnostic."""
+        result = machine.reg_read(UC_ARM_REG_R0)
+        if pc == 0x1c25e2c:
+            assert result == 0xffffffff
+        elif pc == 0x76d20:
+            assert result == 185
+        elif pc == 0x76e84:
+            # Stock code stores R0 into the word addressed by R1 + 0x184 at 0x76e80.
+            address = prefix + machine.reg_read(UC_ARM_REG_R1) + 0x184
+            assert result == 0x1c26310 and machine.mem_read(address, 4) == struct.pack("<I", result)
+        elif pc == 0x76e64:
+            text = b"Could not enable libsocket, error=\0"
+            assert machine.mem_read(prefix + result, len(text)) == text
+        milestones.append(pc)
+
+    if answer_diagnostics:
+        for pc in (0x1c25e2c, 0x76d20, 0x76e64, 0x76e78, 0x76e84):
+            probe.hook_add(UC_HOOK_CODE, observe_timeout, begin=pc, end=pc)
     probe.hook_add(UC_HOOK_MEM_UNMAPPED, copy_page)
     probe.hook_add(UC_HOOK_CODE, lookup, begin=0x17a3948, end=0x17a3948)
     probe.hook_add(UC_HOOK_CODE, sleep, begin=0x17a52cc, end=0x17a52cc)
@@ -100,6 +129,15 @@ def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
     probe.emu_start(entry, 0, count=200000)
     assert (attempts, sleeps) == ((80, 80) if status == 138 else (1, 0))
     assert diagnostics == 1 and traps == [2]
+    handle = probe.reg_read(UC_ARM_REG_R0)
+    operation = probe.reg_read(UC_ARM_REG_R1)
+    if answer_diagnostics:
+        assert answered == 4 and milestones == [0x1c25e2c, 0x76d20, 0x76e64, 0x76e78, 0x76e84]
+        assert (handle, operation, probe.reg_read(UC_ARM_REG_PC)) == (4, 94, 0x1780a70)
+        return dict(event="exploratory HEALTH timeout continuation", lookup_status=status, attempts=attempts,
+                    waits=sleeps, diagnostic_operation=162, modeled_status=1, modeled_replies=answered,
+                    diagnostic_return=0xffffffff, health_result=185, health_resume=0x76e78,
+                    handle=handle, operation=operation, resume=probe.reg_read(UC_ARM_REG_PC))
     assert (probe.reg_read(UC_ARM_REG_R0), probe.reg_read(UC_ARM_REG_R1)) == (4, 162)
     return dict(event="isolated HEALTH runtime retry bound", lookup_status=status, attempts=attempts,
                 waits=sleeps, requested_ms=125 * sleeps, diagnostic_calls=diagnostics,

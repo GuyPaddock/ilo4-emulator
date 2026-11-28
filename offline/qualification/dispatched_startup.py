@@ -377,7 +377,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         events.extend(turn)
         if task == health:
             assert turn[-1]["name"] == CLIENT_SERVICE and turn[-1]["descriptor"] + 20 == replies[health]
-            assert [row["lookup_status"] for row in witness.controls] == [138, 5]
+            assert [row["lookup_status"] for row in witness.controls] == [138, 5, 138]
             break
     else:
         raise AssertionError("scheduler did not resume HEALTH after its runtime timer")
