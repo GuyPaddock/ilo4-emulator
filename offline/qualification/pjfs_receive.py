@@ -38,11 +38,12 @@ class ClientSend:
         kind, payload, size, completed = struct.unpack_from("<4I", page, offset)
         assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
-        assert (kind, done) == (129, 0) and count in (0, 28, 40, 64, 512)
-        if count == 28:
-            assert struct.unpack_from("<I", page, payload - base) == (18,)
+        assert (kind, done) == (129, 0) and count in (0, 28, 40, 64, 128, 512)
+        runtime_commands = {0: 8, 28: 18, 128: 20}
+        if count in runtime_commands:
+            assert struct.unpack_from("<I", page, payload - base) == (runtime_commands[count],)
         if count == 0:
-            assert destination == 0 and struct.unpack_from("<I", page, payload - base) == (8,)
+            assert destination == 0
         buffers = {}
         for address in range(destination & ~4095, destination + count, 4096):
             entry = page_descriptor(cpu, prefix + address)

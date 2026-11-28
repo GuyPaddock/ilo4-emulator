@@ -160,7 +160,7 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
         through_publication: Continue the EEPROM-only run through native service registration.
         through_application: Continue the same run through native application startup and PJFS registration.
         finish_pjfs_clients: Also complete the initial queued PJFS exchanges on modeled configuration SRAM.
-        through_health_network: Continue through board setup and the platform task's first native lookup.
+        through_health_network: Continue through the native board lookups and HEALTH's platform wait.
 
     Returns:
         Deterministic trace of native calls, observed allocations and model inputs.

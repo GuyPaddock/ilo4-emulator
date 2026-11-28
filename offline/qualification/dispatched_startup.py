@@ -37,6 +37,9 @@ COLD_DEVICE_VIEWS = {
 BMC_BOARD_READS = {0x6fd68: (12, 2), 0x6fdc4: (0x98, 4), 0x6fdc8: (0x9c, 4),
                    0x6fdd8: (0x98, 4), 0x6fddc: (0x9c, 4)}
 NETWORK_CHILD_ENTRIES = {b"netibios": 0x13238, b"ddns4": 0x17df4, b"ddns6": 0x185a8}
+PJFS_RUNTIME_CLIENTS = {8: "backup", 18: "romchf", 20: "stackvas"}
+BOARD_REVISION_LOADS = {3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
+                        34: 0x50f00, 40: 0x50930}
 
 
 @dataclass(frozen=True)
@@ -390,11 +393,14 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     platform_child = 0
     platform_activation_reported = False
     platform_first_lookup_reported = False
+    platform_second_lookup_reported = False
+    platform_board_regions_acquired = False
+    stackvas_pjfs_replied = False
     svcsilo_mr802f0 = 0
     retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
                        "uefi_api": 1 << 29, "__ghs_VFSClientConnection": 1 << 29}
     backup_sends: list[ClientSend] = []
-    rom_sends: list[ClientSend] = []
+    runtime_filesystem_sends: list[ClientSend] = []
     fyi_views: dict[int, FyiRegion] = {}
     for _ in range(8 * len(tasks)):
         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
@@ -404,7 +410,8 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
         if worker_selected:
             peer = int.from_bytes(cpu.mem_read(waiting_receive.request + 40, 4), "little")
             if peer:
-                paired_client = next(send for send in reversed(backup_sends + rom_sends) if send.request == peer)
+                paired_client = next(send for send in reversed(backup_sends + runtime_filesystem_sends)
+                                     if send.request == peer)
         reposted: list[WaitingReceive] | None = [] if worker_selected and paired_client is None else None
         prior = pending_retries.pop(active, None)
         address = int(prior["descriptor"]) + 20 if prior else 0
@@ -417,7 +424,8 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                        pjfs_client=pjfs_client, waiting_receive=waiting_receive, i2c_inputs=i2c_inputs,
                                        inet_server=inet_server, tcpip_endpoint=tcpip_endpoint,
                                        reply_address=address, interval_q32=interval, fyi_views=fyi_views,
-                                       backup_sends=backup_sends, rom_sends=rom_sends, paired_client=paired_client,
+                                       backup_sends=backup_sends, runtime_filesystem_sends=runtime_filesystem_sends,
+                                       paired_client=paired_client,
                                        waiting_receives=reposted,
                                        synthetic_sram=sram if worker_selected else None,
                                        health_platform=board_lookup_reported and active == health)
@@ -440,6 +448,11 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             if event == "native InetServer transfer unpaired" and active in targets:
                 assert row["task"] == active and row["server"] == inet_server and active in lookups
                 transfers[active] += 1
+            if event == "PJFS client reply completed" and paired_client in runtime_filesystem_sends:
+                assert paired_client is not None and row["task"] == paired_client.task
+                if tasks[paired_client.task] == 2:
+                    assert (row["first_bytes"], row["second_bytes"]) == (16, 128)
+                    stackvas_pjfs_replied = True
             if event != "runtime resource lookup reply":
                 continue
             name, status = row["name"], row["response_word"]
@@ -451,10 +464,15 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                    target=health_selector_reference))
                 platform_first_lookup_reported = True
             if active == platform_child and name == "MR800F0":
-                assert platform_first_lookup_reported and status == 0
+                assert platform_first_lookup_reported and not platform_second_lookup_reported and status == 0
                 events.append(dict(event="cold platform task acquired second board region",
                                    task=platform_child, name=name, handle=row["handle"], target=row["target"]))
-                return events
+                platform_second_lookup_reported = True
+            if active == platform_child and name == "MRC0000":
+                assert platform_second_lookup_reported and not platform_board_regions_acquired and status == 0
+                events.append(dict(event="cold platform task acquired third board region",
+                                   task=platform_child, name=name, handle=row["handle"], target=row["target"]))
+                platform_board_regions_acquired = True
             if name in retry_intervals and status == 138:
                 pending_retries[active] = row
             if active in targets and name == CLIENT_SERVICE:
@@ -492,7 +510,15 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             events.append(dict(event="cold platform task activated during board setup", health=health, svcsilo=provider,
                                platform_child=platform_child, svcsilo_mr802f0=svcsilo_mr802f0))
             platform_activation_reported = True
-    raise AssertionError("Cold startup did not reach the platform task's second board lookup")
+        if platform_board_regions_acquired and stackvas_pjfs_replied and active == health and prior:
+            assert prior["name"] == "xeplat_service"
+            switch = turn[-1]
+            assert switch["event"] == "native task switch" and (switch["operation"], switch["state"]) == (153, 21)
+            events.append(dict(event="cold HEALTH waiting for platform service after board lookups",
+                               task=health, platform_child=platform_child, next_task=switch["next_task"],
+                               timer=switch["handle"], remaining_q32=interval))
+            return events
+    raise AssertionError("Cold startup did not reach HEALTH's wait after the platform task acquired its board regions")
 
 
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
@@ -1339,7 +1365,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             readings_lookup: tuple[str, int, int] | None = None,
                             register_readings_bmc: bool = False,
                             lookup_health_service: bool = False,
-                            rom_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
+                            runtime_filesystem_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1491,8 +1517,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         assert i2c_inputs is not None
         pc = machine.reg_read(UC_ARM_REG_PC)
         expected_pc, expected_offset, expected_size, physical = (
-            ({8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640, 3: 0x30e1c, 40: 0x50930}[partition],
-             12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
+            (BOARD_REVISION_LOADS[partition], 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
         assert (pc, offset, size) == (expected_pc, expected_offset, expected_size)
         events.append(dict(event="synthetic i2c register input", task=task, pc=pc, physical=physical,
                            size=size, sample=i2c_inputs[register]))
@@ -1620,9 +1645,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             assert access == UC_MEM_READ_UNMAPPED and page_descriptor(cpu, page) == physical | 0xff2
             guest.mmio_map(page, 4096, read_xeplat_peer, physical, reject_i2c_write, 0)
             return True
-        if tcpip_endpoint and partition in (24, 40) and machine is guest and page == prefix + 0x1f10000:
+        if tcpip_endpoint and partition in (24, 34, 40) and machine is guest and page == prefix + 0x1f10000:
             pc = machine.reg_read(UC_ARM_REG_PC)
-            first_read = 0x6fd68 if partition == 24 else 0x50930
+            first_read = 0x6fd68 if partition == 24 else BOARD_REVISION_LOADS[partition]
             assert current == task and (access, pc, address - page, size) == (UC_MEM_READ_UNMAPPED, first_read, 12, 2)
             assert page_descriptor(cpu, page) == 0xc0000ff2
             reader = read_bmc_board if partition == 24 else read_i2c_sample
@@ -2103,8 +2128,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert length == 16 and done == 0 and source // 4096 == receive.descriptor // 4096
                 words = struct.unpack("<4I", cpu.mem_read(receive.physical + source % 4096, length))
                 command, = struct.unpack_from("<I", client.header)
-                assert command in (8, 18)
-                label = "backup" if command == 8 else "romchf"
+                label = PJFS_RUNTIME_CLIENTS[command]
                 events.append(dict(event=f"{label} filesystem reply prepared", task=task, command=command,
                                    first=words[0], second=words[1], third=words[2], fourth=words[3]))
             if receive is not None and operation == 167:
@@ -2231,22 +2255,25 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert struct.unpack("<2I", cpu.mem_read(device_region + 24, 8)) == (device_physical, device_physical + 4095)
                 assert struct.unpack("<2I", cpu.mem_read(device_view + 24, 8)) == (device_local, device_local + 4095)
                 assert word(device_view + 48) == word(device_view + 60) == 0
-            if after_filesystem and partition == 22 and (handle, operation) == (48, 152):
+            is_rom_directory_request = partition == 22 and handle == 48
+            is_stackvas_directory_request = runtime_filesystem_sends is not None and partition == 2 and handle == 46
+            if after_filesystem and operation == 152 and (is_rom_directory_request or is_stackvas_directory_request):
                 assert pjfs_client and word(object_record(handle) + 32) == pjfs_client
+                command, capacity = (18, 28) if is_rom_directory_request else (20, 128)
                 local = guest.reg_read(UC_ARM_REG_R3)
                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
                 assert [(kind, size, done) for kind, _, size, done in rows] == [
-                    (1, 72, 0), (1, 12, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, 28, 0)]
+                    (1, 72, 0), (1, 12, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, capacity, 0)]
                 header = struct.unpack("<18I", guest.mem_read(prefix + rows[0][1], 72))
-                assert (header[0], header[6], header[15], header[17]) == (18, rows[1][1], 12, 28)
+                assert (header[0], header[6], header[15], header[17]) == (command, rows[1][1], 12, capacity)
                 filesystem_path = bytes(guest.mem_read(prefix + rows[1][1], rows[1][2]))
                 assert filesystem_path == b"i:/vol0/cfg\0"
-                if rom_sends is not None:
-                    assert not rom_sends
-                    rom_sends.append(ClientSend.capture(cpu, guest, task, prefix, local))
-                events.append(dict(event="romchf filesystem request", task=task, descriptor=local, command=18,
-                                   path=filesystem_path[:-1].decode("ascii"), reply_capacity=28))
+                if runtime_filesystem_sends is not None:
+                    runtime_filesystem_sends.append(ClientSend.capture(cpu, guest, task, prefix, local))
+                events.append(dict(event=f"{PJFS_RUNTIME_CLIENTS[command]} filesystem request", task=task,
+                                   descriptor=local, command=command, path=filesystem_path[:-1].decode("ascii"),
+                                   reply_capacity=capacity))
             if after_filesystem and partition == 10 and (handle, operation) == (48, 152):
                 assert fyi is not None and pjfs_client and word(object_record(handle) + 32) == pjfs_client
                 if backup_sends:
@@ -2859,7 +2886,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 if filesystem_path:
                     assert waiting_receive is not None and word(task + 0x158) == 21
                     waiting_receive.check_delivery(cpu, struct.pack("<18I", *header), filesystem_path, request, local)
-                    label = "backup" if partition == 10 else "romchf"
+                    label = PJFS_RUNTIME_CLIENTS[header[0]]
                     events.append(dict(event=f"{label} filesystem header and path delivered", worker=waiting_receive.worker,
                                        receive_request=waiting_receive.request, client=task, selected=selected,
                                        header_bytes=72, path_bytes=len(filesystem_path)))
