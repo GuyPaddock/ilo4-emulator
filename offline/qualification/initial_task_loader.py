@@ -59,7 +59,7 @@ def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp:
 
 def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: int, dram_base: int,
                             dram: ctypes.Array[ctypes.c_char], publish_request: bool = False,
-                            startup_stage: str | None = None, hold_retry_clock: bool = False) -> list[dict[str, int | str]]:
+                            startup_stage: str | None = None, hold_retry_clock: bool = False, sram_fill: int | None = None) -> list[dict[str, int | str]]:
     """Verify native stack initialization and the saved frames in their owning spaces."""
     bind_companions = startup_stage is not None
     activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "fan-epoch", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker")
@@ -210,7 +210,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         sp = cpu.reg_read(UC_ARM_REG_SP)
         assert cpu.reg_read(UC_ARM_REG_PC) == entry and sp == word(selected + 0x1f0)
         events.append(dict(event="first partition dispatch", partition=1, task=selected, pc=entry, sp=sp))
-        events.extend(check_dispatched_startup(cpu, image, partitions, tasks, dram_base, dram, hold_retry_clock))
+        events.extend(check_dispatched_startup(cpu, image, partitions, tasks, dram_base, dram, hold_retry_clock, sram_fill))
         return events
     guests: dict[int, Uc] = {}
     assert len(health_buffer) == 1

@@ -1,10 +1,12 @@
 """Isolated sensitivity controls for PJFS's first configuration SRAM copy."""
 
+import ctypes
 import hashlib
+import struct
 
-from unicorn import (UC_ARCH_ARM, UC_HOOK_INTR, UC_HOOK_MEM_READ, UC_HOOK_MEM_UNMAPPED,
+from unicorn import (UC_ARCH_ARM, UC_HOOK_INTR, UC_HOOK_MEM_READ, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE,
                      UC_MODE_ARM, UC_PROT_READ, Uc)
-from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3,
                                UC_CPU_ARM_926)
 
 from initial_task_services import page_descriptor
@@ -74,3 +76,58 @@ def check_sram_copy(cpu: Uc, guest: Uc, prefix: int, dram_base: int,
                            handle=probe.reg_read(UC_ARM_REG_R0), operation=probe.reg_read(UC_ARM_REG_R1),
                            resume=probe.reg_read(UC_ARM_REG_PC)))
     return events
+
+
+class SyntheticSram:
+    """Disposable backing for an explicitly selected configuration SRAM control."""
+
+    def __init__(self, fill: int) -> None:
+        assert fill in (0, 255)
+        self.fill = fill
+        self.filled = False
+        self.local = 0x61000
+        self.size = 0x36000
+        self.buffer = ctypes.create_string_buffer(self.size)
+        ctypes.memset(ctypes.addressof(self.buffer), fill, self.size)
+
+    def expose_input(self, guest: Uc, prefix: int) -> None:
+        """Expose the first synthetic page to the initial application load."""
+        guest.mem_map_ptr(prefix + self.local, 4096, UC_PROT_READ, ctypes.addressof(self.buffer))
+
+    def run_fill(self, cpu: Uc, guest: Uc, prefix: int, target: int) -> dict[str, int | str]:
+        """Execute the native supervisor call while checking its complete store sequence."""
+        assert not self.filled
+        packet = guest.reg_read(UC_ARM_REG_R3)
+        local, length, value = struct.unpack("<3I", guest.mem_read(prefix + packet, 12))
+        assert (local, length, value) == (self.local, self.size - 4096, 255)
+        base = prefix + local
+        for offset in range(0, self.size, 4096):
+            assert page_descriptor(cpu, base + offset) == (0xd000a000 + offset) | 0xff2
+        assert self.buffer.raw == bytes([self.fill]) * self.size
+        written = 0
+        stores = 0
+
+        def observe(machine: Uc, access: int, address: int, size: int, data: int, user: object) -> None:
+            nonlocal written, stores
+            assert size == 4 and address == base + written and written + size <= length
+            assert data & 0xffffffff == 0xffffffff
+            if stores == 0:
+                assert machine.reg_read(UC_ARM_REG_PC) == 0x200b2f2c
+            written += size
+            stores += 1
+
+        cpu.mem_map_ptr(base, self.size, 3, ctypes.addressof(self.buffer))
+        hook = cpu.hook_add(UC_HOOK_MEM_WRITE, observe, begin=base, end=base + self.size - 1)
+        try:
+            cpu.emu_start(0x20001008, target, count=1000000)
+            assert cpu.reg_read(UC_ARM_REG_PC) == target and cpu.reg_read(UC_ARM_REG_R0) == 0
+            assert written == length
+            assert self.buffer.raw == bytes([value]) * length + bytes([self.fill]) * (self.size - length)
+            assert guest.mem_read(base, 4096) == self.buffer.raw[:4096]
+        finally:
+            cpu.hook_del(hook)
+            cpu.mem_unmap(base, self.size)
+        self.filled = True
+        return dict(event="native fill of synthetic configuration SRAM", fill=self.fill, request=packet,
+                    local=local, physical=0xd000a000, length=written, stores=stores, value=value,
+                    trailing_bytes=self.size - length, status=0, resume=target)

@@ -1,0 +1,169 @@
+"""Match a queued client's original descriptors to the PJFS worker's receive."""
+
+import hashlib
+import struct
+from dataclasses import dataclass
+
+from unicorn import Uc
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
+
+from initial_task_services import page_descriptor
+from retry_lookup import word
+
+
+@dataclass(frozen=True)
+class ClientSend:
+    """Source page captured before the client's service submission."""
+
+    task: int
+    request: int
+    descriptor: int
+    physical: int
+    page: bytes
+    header: bytes
+    resume: int
+    buffer_physical: int
+    buffer_page: bytes
+
+    @classmethod
+    def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int) -> "ClientSend":
+        """Capture the descriptor and first payload from their owner’s mapped stack."""
+        offset = local % 4096
+        base = local - offset
+        pte = page_descriptor(cpu, prefix + base)
+        assert pte & 4095 == 0xffe and word(cpu, task + 0x1ec) <= local <= word(cpu, task + 0x1f0) - 96
+        page = bytes(guest.mem_read(prefix + base, 4096))
+        assert cpu.mem_read(pte & ~4095, 4096) == page
+        kind, payload, size, completed = struct.unpack_from("<4I", page, offset)
+        assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
+        kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
+        assert (kind, count, done) == (129, 64, 0) and destination % 4096 <= 4096 - count
+        buffer_pte = page_descriptor(cpu, prefix + (destination & ~4095))
+        assert buffer_pte & 4095 == 0xffe and buffer_pte != pte
+        buffer_physical = buffer_pte & ~4095
+        return cls(task, word(cpu, task + 0x118), local, pte & ~4095, page,
+                   page[payload - base:payload - base + size], guest.reg_read(UC_ARM_REG_PC),
+                   buffer_physical, bytes(cpu.mem_read(buffer_physical, 4096)))
+
+
+@dataclass
+class ServiceReceive:
+    """The two task-owned pages admitted for one paired receive."""
+
+    client: ClientSend
+    worker: int
+    request: int
+    descriptor: int
+    physical: int
+    page: bytes
+    mapped_source: bool = False
+    mapped_receiver: bool = False
+
+    def backing(self, cpu: Uc, address: int) -> int:
+        """Resolve only the source or destination operand of the paired native transfer."""
+        pc = cpu.reg_read(UC_ARM_REG_PC)
+        assert word(cpu, 0x203b5b4c) == self.client.task
+        assert cpu.reg_read(UC_ARM_REG_R7) == self.client.request
+        assert cpu.reg_read(UC_ARM_REG_R6) == self.request
+        for request, peer, owner, local in ((self.request, self.client.request, self.worker, self.descriptor),
+                                            (self.client.request, self.request, self.client.task, self.client.descriptor)):
+            assert word(cpu, request + 40) == peer and word(cpu, request + 36) == local
+            assert (word(cpu, request + 32) << 9) & 0xffffffff == owner
+        if pc == 0x200a38a0:
+            assert not self.mapped_source and cpu.reg_read(UC_ARM_REG_R9) == address
+            physical, local, snapshot = self.client.physical, self.client.descriptor, self.client.page
+            self.mapped_source = True
+        else:
+            assert pc == 0x200a38a8 and self.mapped_source and not self.mapped_receiver
+            assert cpu.reg_read(UC_ARM_REG_R10) == address
+            physical, local, snapshot = self.physical, self.descriptor, self.page
+            self.mapped_receiver = True
+        assert address & 0x1ffffff == local and page_descriptor(cpu, address & ~4095) == physical | 0xffe
+        assert cpu.mem_read(physical, 4096) == snapshot
+        return physical
+
+    def completed(self, cpu: Uc) -> dict[str, int | str]:
+        """Verify the received payload and both native cursors at the worker return."""
+        assert self.mapped_source and self.mapped_receiver
+        assert word(cpu, 0x203b5b4c) == self.worker
+        offset = self.descriptor % 4096
+        kind, buffer, length, previous = struct.unpack_from("<4I", self.page, offset)
+        assert (kind, length, previous) == (1, 72, 0) and buffer // 4096 == self.descriptor // 4096
+        contents = cpu.mem_read(self.physical, 4096)
+        assert struct.unpack_from("<4I", contents, offset) == (1, buffer, length, length)
+        assert contents[buffer % 4096:buffer % 4096 + length] == self.client.header
+        assert word(cpu, self.client.request + 36) == self.client.descriptor + 64
+        assert word(cpu, self.request + 36) == self.descriptor + 64
+        assert word(cpu, self.request + 40) == self.client.request
+        return dict(event="PJFS worker received queued header", worker=self.worker, client=self.client.task,
+                    receive_request=self.request, send_request=self.client.request, length=length,
+                    header_sha256=hashlib.sha256(self.client.header).hexdigest())
+
+@dataclass
+class ServiceReply:
+    """Snapshots for the worker's two outgoing buffers and the queued client's destinations."""
+
+    receive: ServiceReceive
+    worker_page: bytes
+    expected_stack: bytes
+    expected_buffer: bytes
+    buffer_address: int
+    mapped: int = 0
+
+    @classmethod
+    def capture(cls, cpu: Uc, receive: ServiceReceive) -> "ServiceReply":
+        """Build expected client pages solely from the submitted descriptors and worker data."""
+        client = receive.client
+        assert cpu.mem_read(client.physical, 4096) == client.page
+        assert cpu.mem_read(client.buffer_physical, 4096) == client.buffer_page
+        worker = bytes(cpu.mem_read(receive.physical, 4096))
+        expected = bytearray(client.page)
+        buffer = bytearray(client.buffer_page)
+        for index, size, kind in ((4, 16, 1), (5, 64, 129)):
+            offset = client.descriptor % 4096 + index * 16
+            source_kind, source, length, completed = struct.unpack_from("<4I", worker, receive.descriptor % 4096 + index * 16)
+            dest_kind, dest, capacity, previous = struct.unpack_from("<4I", expected, offset)
+            assert (source_kind, length, completed) == (kind, size, 0)
+            assert (dest_kind, capacity, previous) == (kind, size, 0)
+            assert source // 4096 == receive.descriptor // 4096 and source % 4096 <= 4096 - size
+            if index == 4:
+                assert dest // 4096 == client.descriptor // 4096 and dest % 4096 <= 4096 - size
+            destination = expected if index == 4 else buffer
+            destination[dest % 4096:dest % 4096 + size] = worker[source % 4096:source % 4096 + size]
+            struct.pack_into("<I", expected, offset + 12, size)
+        return cls(receive, worker, bytes(expected), bytes(buffer), dest)
+
+    def backing(self, cpu: Uc, address: int) -> int:
+        """Admit each of the three reply aliases against its owner's captured physical page."""
+        receive, client = self.receive, self.receive.client
+        pc = cpu.reg_read(UC_ARM_REG_PC)
+        if self.mapped < 2:
+            assert word(cpu, 0x203b5b4c) == receive.worker
+            assert cpu.reg_read(UC_ARM_REG_R7) == receive.request and cpu.reg_read(UC_ARM_REG_R6) == client.request
+            assert word(cpu, receive.request + 40) == client.request and word(cpu, client.request + 40) == receive.request
+            if self.mapped == 0:
+                assert pc == 0x200a38a0 and cpu.reg_read(UC_ARM_REG_R9) == address
+                physical, local, prior = receive.physical, receive.descriptor + 64, self.worker_page
+            else:
+                assert pc == 0x200a38a8 and cpu.reg_read(UC_ARM_REG_R10) == address
+                physical, local, prior = client.physical, client.descriptor + 64, client.page
+        else:
+            assert self.mapped == 2 and pc == 0x200b2fec and cpu.reg_read(UC_ARM_REG_R0) == address
+            assert word(cpu, 0x203b5b4c) == client.task
+            physical, local, prior = client.buffer_physical, self.buffer_address, client.buffer_page
+        assert address & 0x1ffffff == local and page_descriptor(cpu, address & ~4095) == physical | 0xffe
+        assert cpu.mem_read(physical, 4096) == prior
+        self.mapped += 1
+        return physical
+
+    def completed(self, cpu: Uc) -> dict[str, int | str]:
+        """Check both client pages and the return of its original request object."""
+        receive, client = self.receive, self.receive.client
+        assert self.mapped == 3 and cpu.mem_read(client.physical, 4096) == self.expected_stack
+        assert cpu.mem_read(client.buffer_physical, 4096) == self.expected_buffer
+        assert word(cpu, client.task + 0x118) == client.request and word(cpu, client.task + 28) == client.resume
+        assert word(cpu, receive.request + 40) == word(cpu, client.request + 40) == 0
+        assert word(cpu, receive.request + 36) == receive.descriptor + 96
+        assert word(cpu, client.request + 36) == client.descriptor + 96
+        return dict(event="PJFS client reply completed", task=client.task, worker=receive.worker,
+                    status=0, first_bytes=16, second_bytes=64, resume=client.resume)

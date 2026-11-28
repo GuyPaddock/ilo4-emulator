@@ -1,12 +1,16 @@
 """Check client endpoint transfers on the delayed PJFS registration schedule."""
 
 import struct
+from typing import TYPE_CHECKING
 from dataclasses import dataclass, field
 
 from unicorn import Uc
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
 
 from initial_task_services import page_descriptor
+
+if TYPE_CHECKING:
+    from pjfs_receive import ClientSend
 
 
 def word(cpu: Uc, address: int) -> int:
@@ -45,6 +49,7 @@ class RetryLookups:
     requests: dict[int, LookupPage] = field(default_factory=dict)
     health_slot: int = 0
     health_handle: int = 0
+    client_sends: list["ClientSend"] = field(default_factory=list)
     installation_pc: int = 0
 
     def capture(self, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, resume: int) -> None:
