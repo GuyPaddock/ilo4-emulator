@@ -5230,3 +5230,24 @@
 {"event": "manager received sender payload", "size": 57, "pc": 537556312}
 {"event": "PJFS registration reply", "name": "PJFSClientConnection", "endpoint": 70, "transferred": 640981888, "retained": 584340544, "response_word": 0}
 {"event": "native task switch", "state": 0, "priority": 127, "partition": 12, "task": 584343552, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 589549568, "pc": 24644136, "sp": 114164, "pages": 17}
+{"event": "modeled retry clock callback", "counter": 10067499, "queued": 0, "waiting": 39}
+{"event": "modeled retry clock callback", "counter": 10067500, "queued": 537850720, "waiting": 39}
+{"event": "partition resumed with verified initial mapping", "partition": 14, "task": 589549568, "prefix": 301989888, "entry": 24644136, "physical": 589398016, "sha256": "6f384c987cd14e6a31533847bafdacf556fd39ef8bf5afe7086b5749f5cd89a0"}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 14, "task": 589549568, "handle": 46, "operation": 8, "resume": 24644208, "next_task": 638984192, "pc": 24644136, "sp": 1310276, "pages": 6}
+{"event": "retry timers processed", "waiting_before": 39, "runnable_after": 39, "health_parent": 581062656, "health_state": 0, "selected": 638984192}
+{"event": "partition resumed with verified initial mapping", "partition": 45, "task": 638984192, "prefix": 436207616, "entry": 24644136, "physical": 636354560, "sha256": "7efce28fc10ba72f5e96af00f95c00e45ae2d5a7fcb061760e2829d82bb9ce00"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 45, "task": 638984192, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 639467520, "pc": 24644136, "sp": 233028, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 46, "task": 639467520, "prefix": 469762048, "entry": 24644136, "physical": 638992384, "sha256": "8d23488609d173c655185db78369ab4063982767ae9ff972186422b189baf67c"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 46, "task": 639467520, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 639823872, "pc": 24644136, "sp": 200260, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 47, "task": 639823872, "prefix": 503316480, "entry": 24644136, "physical": 639475712, "sha256": "3095fde59af08fe91c645f9a226809841f8976b394e3a25278dc600a995e8556"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 47, "task": 639823872, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 641150976, "pc": 24644136, "sp": 634436, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 49, "task": 641150976, "prefix": 33554432, "entry": 24644136, "physical": 640233472, "sha256": "755bc7455ad9b23ef803489cb4ce7f04aa7c051641785b2350cc96afc0145385"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 49, "task": 641150976, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 606498816, "pc": 24644136, "sp": 704068, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 27, "task": 606498816, "prefix": 67108864, "entry": 24644136, "physical": 605204480, "sha256": "6bd1d2b416718bd8644a4d05d638d92167ebc58a241a373dad9dd34a813f9c5d"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 27, "task": 606498816, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 616624128, "pc": 24644136, "sp": 1437252, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 34, "task": 616624128, "prefix": 100663296, "entry": 24644136, "physical": 614420480, "sha256": "7cf6dbd0cf86a68be43f0fe9f6ec6fda1993f2d598f4fbdc0515916e0e25080a"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 34, "task": 616624128, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 581062656, "pc": 24644136, "sp": 1404484, "pages": 12}
+{"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581062656, "prefix": 167772160, "entry": 24644136, "physical": 578637824, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
+{"event": "named ResourceManager request", "partition": 8, "task": 581062656, "handle": 5, "descriptor": 1404320, "name": "PJFSClientConnection"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 8, "task": 581062656, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 592142336, "pc": 24644136, "sp": 454212, "pages": 12}
+{"event": "HEALTH lookup queued after PJFS registration", "task": 581062656, "request": 578634496, "retained": 584340544, "transferred": 640981888}

@@ -590,7 +590,7 @@ if __name__ == "__main__":
     parser.add_argument("--startup-stage", choices=("manager-load", "fan-broker", "fan-path", "fan-reload", "fan-platform", "fan-create", "fan-epoch", "fan-sleep", "bind-companions", "activate-initial", "schedule-root", *ROOT_STAGES),
                         help="last startup integration stage to execute")
     parser.add_argument("--hold-retry-clock", action="store_true",
-                        help="keep the board counter fixed while ready tasks run through PJFS media and I/O worker activation")
+                        help="deliver the HEALTH retry deadline after PJFS client endpoint registration")
     args = parser.parse_args()
     if args.hold_retry_clock and args.startup_stage != "image-buffer":
         parser.error("--hold-retry-clock requires --startup-stage image-buffer")

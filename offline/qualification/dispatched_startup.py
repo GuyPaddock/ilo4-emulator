@@ -83,6 +83,8 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
     assert initial_task(3) == events[-1]["next_task"]
     initial_partitions = {int(row["task"]): int(row["partition"]) for row in events
                           if row["event"] == "dispatched entry mapping"}
+    waiters = {int(row["task"]): struct.unpack("<II", cpu.mem_read(int(row["task"]) + 24, 8))
+               for row in events if row["event"] == "native task switch" and row["operation"] == 153}
     if hold_retry_clock:
         names: list[str] = []
         expected_names = ["__args_pjfs.elf", "__env_pjfs.elf", "__fds_pjfs.elf", "MRSRAM_CFG", "PJFSServerConnection"]
@@ -113,16 +115,15 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
         for worker, expected in ((media, (1, 56)), (asynchronous, (61, 153))):
             switch, = [row for row in events if row["event"] == "native task switch" and row["task"] == worker["child"]]
             assert (switch["handle"], switch["operation"]) == expected and switch["state"] == 21
-        return events
-    waiters = {int(row["task"]): struct.unpack("<II", cpu.mem_read(int(row["task"]) + 24, 8))
-               for row in events if row["event"] == "native task switch" and row["operation"] == 153}
     assert health_parent in waiters
     health_timer, = [row for row in events if row["event"] == "parent timer at wait" and row["partition"] == 8]
     interval, = [row for row in events if row["event"] == "parent retry interval" and row["partition"] == 8]
     remaining = int(health_timer["remaining_q32"])
     assert remaining == (int(interval["seconds"]) << 32) + int(interval["fraction"])
+    interrupted = initial_partitions[int(events[-1]["next_task"])]
     events.extend(check_retry_deadline(cpu, waiters, remaining))
-    events.extend(check_initial_partition(cpu, image, partitions, 3, dram_base, dram, pending,
+    assert interrupted == (14 if hold_retry_clock else 3)
+    events.extend(check_initial_partition(cpu, image, partitions, interrupted, dram_base, dram, pending,
                                           resumed=True, timer_waiters=waiters))
     assert cpu.mem_read(0x203b5b54, 4) == bytes(4)
     runnable = [task for task in waiters if cpu.mem_read(task + 0x158, 4) == bytes(4)]
@@ -139,6 +140,17 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
                                               resumed=True, timer_waiters=waiters))
         selected = int(events[-1]["next_task"])
     assert events[-1]["state"] == 21
+    if hold_retry_clock:
+        registration, = [row for row in events if row["event"] == "PJFS registration reply"]
+        retained, transferred = int(registration["retained"]), int(registration["transferred"])
+        assert cpu.mem_read(retained + 16, 4) == struct.pack("<I", transferred)
+        assert cpu.mem_read(transferred + 16, 4) == struct.pack("<I", retained)
+        assert events[-1]["task"] == health_parent and events[-1]["operation"] == 152
+        request = int.from_bytes(cpu.mem_read(health_parent + 0x124, 4), "little")
+        assert request and cpu.mem_read(health_parent + 0x118, 4) == bytes(4)
+        assert (int.from_bytes(cpu.mem_read(request + 32, 4), "little") << 9) & 0xffffffff == health_parent
+        events.append(dict(event="HEALTH lookup queued after PJFS registration", task=health_parent,
+                           request=request, retained=retained, transferred=transferred))
     return events
 
 
@@ -547,11 +559,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             assert struct.unpack("<4I", cpu.mem_read(response, 16)) == (0, 0 if name == "MRSRAM_CFG" else 138, 1024, 1)
                             events.append(dict(event="PJFS resource lookup", name=name, descriptor=local, response_word=reply_word))
                 elif timer_waiters is not None:
-                    assert (handle, operation) == (5, 152)
                     if task in timer_waiters:
+                        assert (handle, operation) == (5, 152)
                         assert word(task + 0x158) == 21 and word(task + 0x118) == 0
                     else:
-                        assert partition == 3 and word(task + 0x158) == 0
+                        assert (partition, handle, operation) in ((3, 5, 152), (14, 46, 8))
+                        assert word(task + 0x158) == 0
                     assert selected in timer_waiters and word(selected + 0x158) == 0
                     target_sp, entry = timer_waiters[selected]
                     assert word(selected + 24) == target_sp and word(selected + 28) == entry
