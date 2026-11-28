@@ -62,7 +62,7 @@ class RuntimeLookup:
         name = field[5:].decode("ascii")
         allowed = {CLIENT_SERVICE}
         allowed.update(f"__{part}_{filename}" for part in ("args", "env", "fds"))
-        if partition in (3, 10, 13, 16, 22, 23, 38, 44):
+        if partition in (1, 3, 10, 13, 16, 22, 23, 38, 44):
             allowed.add("MRFYIRAM")
         if partition in (3, 12, 13, 16, 22, 44):
             allowed.add("iLOEvents")

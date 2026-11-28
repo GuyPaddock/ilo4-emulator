@@ -64,6 +64,14 @@ def check_clock_readers(image: bytes) -> None:
     assert invoke(0x30fa8, stable) == value // 1000
     assert invoke(0x30fcc, stable) == value // 1000000
 
+    # The DHCPv6 caller passes the raw result straight to a libc initializer.
+    for low_word, high_word in ((0x80000000, 0xffffffff), (0x71234567, 0), (0xf1234567, 19)):
+        cpu.reg_write(UC_ARM_REG_SP, stack + 8192)
+        samples.extend([(0x88, 4, low_word), (0x8c, 4, high_word)])
+        cpu.emu_start(0x10178, 0x10180, count=128)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x10180 and not samples
+        assert struct.unpack("<3I", cpu.mem_read(0x17d8ec8, 12)) == (1, low_word & 0xffff, (low_word >> 16) & 0x7fff)
+
 
 if __name__ == "__main__":
     check_clock_readers(Path(sys.argv[1]).read_bytes())

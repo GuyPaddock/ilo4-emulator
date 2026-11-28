@@ -267,7 +267,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                     copy_stacks: bool = False, boot_clocks: bool = False, publish_request: bool = False,
                     startup_stage: str | None = None, board_page: BoardHandoff | None = None,
                     hold_retry_clock: bool = False, sram_fill: int | None = None,
-                    i2c_inputs: tuple[int, int] | None = None) -> None:
+                    i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -416,7 +416,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                 assert int.from_bytes(cpu.mem_read(source, 4), "little") & 63 == 1
                 assert int.from_bytes(cpu.mem_read(target, 4), "little") & 63 == 2
                 boot_events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base,
-                                                          dram, startup_stage=startup_stage, hold_retry_clock=hold_retry_clock, sram_fill=sram_fill, i2c_inputs=i2c_inputs))
+                                                          dram, startup_stage=startup_stage, hold_retry_clock=hold_retry_clock, sram_fill=sram_fill, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter))
                 transfers = [row for row in boot_events if row.get("name") == "CONGKIMG" and "reference" in row]
                 entered_peer_startup = any(row.get("event") == "platform provider pending during peer initialization"
                                            for row in boot_events)
@@ -612,7 +612,11 @@ if __name__ == "__main__":
                         help="initialize disposable PJFS configuration SRAM with this byte and follow HEALTH past its first PJFS reply")
     parser.add_argument("--i2c-inputs", type=int, nargs=2, metavar=("HALFWORD", "BYTE"),
                         help="continue with two synthetic decimal i2c register samples")
+    parser.add_argument("--dhcp-counter", type=int, metavar="UINT64",
+                        help="supply one synthetic 64-bit board sample when the DHCPv6 child first reads it")
     args = parser.parse_args()
+    if args.dhcp_counter is not None and (args.i2c_inputs is None or not 0 <= args.dhcp_counter < 1 << 64):
+        parser.error("--dhcp-counter requires --i2c-inputs and an unsigned 64-bit decimal value")
     if args.i2c_inputs is not None:
         halfword, byte = args.i2c_inputs
         if args.pjfs_sram_fill is None or not (0 <= halfword <= 65535 and 0 <= byte <= 255):
@@ -641,7 +645,7 @@ if __name__ == "__main__":
         parser.error("--prepare-regions requires the archived application ELF")
     board_page = produce_board_page(args.firmware, HEADER_STAGES[args.startup_stage]) if args.startup_stage in HEADER_STAGES else None
     check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage, board_page, args.hold_retry_clock, args.pjfs_sram_fill,
-                    tuple(args.i2c_inputs) if args.i2c_inputs is not None else None)
+                    tuple(args.i2c_inputs) if args.i2c_inputs is not None else None, args.dhcp_counter)
     if args.startup_stage in MANAGER_STAGES:
         print(f"Matched {args.startup_stage} after native ResourceManager creation")
         raise SystemExit(0)

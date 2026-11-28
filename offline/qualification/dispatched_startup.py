@@ -40,7 +40,7 @@ class PendingReply:
 
 def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int, dram_base: int,
                              dram: ctypes.Array[ctypes.c_char], hold_retry_clock: bool = False, sram_fill: int | None = None,
-                             i2c_inputs: tuple[int, int] | None = None) -> list[dict[str, int | str]]:
+                             i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None) -> list[dict[str, int | str]]:
     """Check the initial tasks, queued replies and scheduler-driven HEALTH parent/child exchange."""
     def initial_task(partition: int) -> int:
         """Resolve the task through the partition’s boot record and its object owner."""
@@ -181,7 +181,7 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
             raise AssertionError("Retry waiters did not finish sending")
         assert client_sent and not lookups.requests
         events.extend(check_server_registration(cpu, image, partitions, dram_base, dram, runnable_tasks,
-                                                pending, health_parent, transferred, retained, sram_fill, lookups.client_sends, i2c_inputs))
+                                                pending, health_parent, transferred, retained, sram_fill, lookups.client_sends, i2c_inputs, dhcp_counter))
     return events
 
 
@@ -190,7 +190,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                               pending: dict[int, PendingReply], health: int,
                               client: int, original_peer: int, sram_fill: int | None = None,
                               client_sends: list[ClientSend] | None = None,
-                              i2c_inputs: tuple[int, int] | None = None) -> list[dict[str, int | str]]:
+                              i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None) -> list[dict[str, int | str]]:
     """Follow the native scheduler while HEALTH waits for the server endpoint."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -290,7 +290,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                 waiting_receive, = waiting_receives
                 assert waiting_receive.worker == worker and waiting_receive.request == worker_request
                 events.extend(check_runtime_retries(cpu, image, partitions, dram_base, dram, tasks, pending,
-                                                    client_sends, health, parent, client, waiting_receive, sram, i2c_inputs))
+                                                    client_sends, health, parent, client, waiting_receive, sram, i2c_inputs, dhcp_counter))
                 return events
             if row["event"] == "PJFS configuration SRAM read requested":
                 assert server and word(server + 12) == queue
@@ -316,7 +316,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                           pending: dict[int, PendingReply], clients: list[ClientSend],
                           health: int, pjfs_parent: int, pjfs_client: int,
                           waiting_receive: WaitingReceive, sram: SyntheticSram,
-                          i2c_inputs: tuple[int, int] | None) -> list[dict[str, int | str]]:
+                          i2c_inputs: tuple[int, int] | None, dhcp_counter: int | None = None) -> list[dict[str, int | str]]:
     """Follow the scheduled clients through their lookups, deadlines and HEALTH's repeated request."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -338,7 +338,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             paired_client = next((send for send in reversed(backup_sends + rom_sends) if send.request == peer), None)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
-                                       after_filesystem=True, filename=filenames[tasks[task]], waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs,
+                                       after_filesystem=True, filename=filenames[tasks[task]], waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter,
                                        fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
@@ -1001,8 +1001,34 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                 assert word(0x203b5b4c) == child["child"]
                                 events.extend(platform)
                                 startup = run(int(child["child"]), counter=counter)
-                                assert startup[-1]["event"] == "DHCPv6 child board input pending"
                                 events.extend(startup)
+                                if dhcp_counter is None:
+                                    assert startup[-1]["event"] == "DHCPv6 child board input pending"
+                                    break
+                                wait = startup[-1]
+                                assert wait["event"] == "DHCPv6 client timer wait" and wait["selected"] == owner
+                                assert wait["remaining_q32"] == 1 << 32
+                                platform_wait = run(owner, int(platform[-1]["descriptor"]) + 20, counter=counter)
+                                assert platform_wait[-2]["remaining_q32"] == 1 << 29
+                                control_task = int(wait["control_task"])
+                                assert platform_wait[-1]["next_task"] == control_task and word(0x203b5b4c) == control_task
+                                events.extend(platform_wait)
+                                control = run(control_task, counter=counter, expect_idle=True)
+                                assert control[-1]["event"] == "timer waiter entered Idle"
+                                control_reply, = [row for row in control if row["event"] == "runtime resource lookup reply"]
+                                assert (control_reply["name"], control_reply["response_word"]) == ("iLOEvents", 138)
+                                events.extend(control)
+                                latest.update({parent: switch, int(child["child"]): wait, owner: platform_wait[-1],
+                                               control_task: control[-1]})
+                                assert word(health + 0x158) == 21
+                                assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                                counter += 125000
+                                events.append(resume_from_idle(cpu, health, reporter, counter))
+                            if tasks[owner] == 1 and result.get("name") == "MRFYIRAM":
+                                assert dhcp_counter is not None and previous_attempt == 3 and result["response_word"] == 0
+                                frame, = [row for row in scheduled if row["event"] == "initial task entered submitted frame"]
+                                events.append(dict(event="DVI entered application and acquired FYI", task=owner,
+                                                   entry=frame["entry"], provider_remaining=previous_attempt, board_counter=counter))
                                 break
                         else:
                             raise AssertionError("Peer did not reach its named endpoint lookup")
@@ -1036,7 +1062,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
                             paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False, observe_tcpip_retry: bool = False, vsp_timeout: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
-                            fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
+                            fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1181,6 +1207,22 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            size=size, sample=i2c_inputs[register]))
         return i2c_inputs[register]
 
+    counter_reads: list[int] = []
+    counter_state_checked = False
+
+    def read_dhcp_counter(machine: Uc, offset: int, size: int, data: object) -> int:
+        """Present one explicitly supplied sample as the two reads of the raw accessor."""
+        assert dhcp_counter is not None and len(counter_reads) < 2
+        index = len(counter_reads)
+        pc = machine.reg_read(UC_ARM_REG_PC)
+        assert (offset, size, pc) == (0x88 + 4 * index, 4, 0x30f5c + 4 * index)
+        assert machine.reg_read(UC_ARM_REG_LR) == 0x1017c
+        value = (dhcp_counter >> (32 * index)) & 0xffffffff
+        counter_reads.append(value)
+        events.append(dict(event="synthetic DHCPv6 counter word", task=task, pc=pc,
+                           physical=0xc0000000 + offset, size=size, value=value))
+        return value
+
     def reject_i2c_write(machine: Uc, offset: int, size: int, value: int, register: int) -> None:
         """The two modeled registers support only the observed startup reads."""
         raise AssertionError(f"Unexpected i2c register write at offset {offset:#x}")
@@ -1207,7 +1249,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 fyi.check_labels(cpu)
                 events.append(dict(event="DHCPv6 child board input pending", task=task, pc=pc,
                                    local=address - prefix, physical=0xc0000088, size=size))
-                return False
+                if dhcp_counter is None:
+                    return False
+                guest.mmio_map(page, 4096, read_dhcp_counter, None, reject_i2c_write, None)
+                return True
             assert machine is guest and current == task and pc == {8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640, 3: 0x30e1c}[partition]
             assert access == UC_MEM_READ_UNMAPPED and size == 2 and address == page + 12
             assert machine.reg_read(UC_ARM_REG_R5) == address - prefix
@@ -1502,6 +1547,18 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             handle = guest.reg_read(UC_ARM_REG_R0)
             operation = guest.reg_read(UC_ARM_REG_R1)
             resume = guest.reg_read(UC_ARM_REG_PC)
+            if counter_reads and not counter_state_checked:
+                assert len(counter_reads) == 2 and (handle, operation) == (57, 94)
+                state_address = prefix + 0x17d8ec8
+                state = bytes(guest.mem_read(state_address, 12))
+                low = counter_reads[0]
+                assert state == struct.pack("<3I", 1, low & 0xffff, (low >> 16) & 0x7fff)
+                descriptor = page_descriptor(cpu, state_address & ~4095)
+                assert descriptor & 4095 == 0xffe
+                assert cpu.mem_read((descriptor & ~4095) + state_address % 4096, 12) == state
+                events.append(dict(event="DHCPv6 counter-derived libc state", task=task,
+                                   local=0x17d8ec8, words_hex=state.hex()))
+                counter_state_checked = True
             status = guest.reg_read(UC_ARM_REG_CPSR)
             assert status & 0x3f == 0x10
             assert int.from_bytes(guest.mem_read(prefix + resume - 4, 4), "little") >> 24 == 0xef
@@ -1779,7 +1836,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             assert fyi.last_lookup == b"svcsILO"
                             fyi.check_labels(cpu)
                         else:
-                            fyi.verify_lookup(cpu, b"svcsILO")
+                            if partition == 3 and word(object_record(65) + 16) == task:
+                                fyi.verify_lookup(cpu, b"exit", b"svcsILO")
+                                events.append(dict(event="DHCPv6 control FYI label read", task=task, label="exit", offset=36))
+                            else:
+                                fyi.verify_lookup(cpu, b"svcsILO")
                             events.append(dict(event={13: "FSS FYI label read", 16: "VSP FYI label read", 3: "DHCPv6 FYI label read", 44: "SSH FYI label read", 22: "romchf monitor FYI label read"}[partition], task=task, label="svcsILO", offset=20))
                     if partition == 22 and fyi is not None and resource_lookup.name == "MR80200":
                         fyi.verify_lookup(cpu, b"exit")
@@ -1860,6 +1921,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     labels += (b"exit",)
                 fyi = FyiRegion.before_mapping(cpu, object_record(acquired), object_record(handle), word(task + 0x78),
                                                local_base, labels)
+            if counter_reads and (handle, operation) == (67, 70):
+                assert dhcp_counter == (counter_reads[1] << 32 | counter_reads[0])
+                assert any(row.get("operation") == 67 and row.get("r3") == handle and row.get("status") == 0 for row in events)
+                packet = guest.reg_read(UC_ARM_REG_R3)
+                assert word(task + 0x1ec) <= packet <= word(task + 0x1f0) - 32
+                seconds, fraction = struct.unpack("<2I", guest.mem_read(prefix + packet, 8))
+                assert guest.mem_read(prefix + packet + 28, 4) == struct.pack("<I", 2)
+                interval_q32 = (seconds << 32) + fraction
             if (backup_startup or (reply_address and (partition != 22 or handle == 78))) and operation == 70:
                 if platform_retry:
                     assert [row["pc"] for row in events if row["event"] == "platform lookup retry branch"] == [
@@ -2170,6 +2239,19 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 if armed_handle and operation == 153:
                     assert handle == armed_handle and word(task + 0x158) == 21
                     return events
+                if counter_reads and (handle, operation) == (67, 153):
+                    assert word(task + 0x158) == 21 and word(task + 28) == resume
+                    assert ready_tasks is not None and ready_tasks[selected] == 23
+                    assert len(created_children) == 1 and word(created_children[65] + 0x158) == 0
+                    timer = object_record(handle)
+                    assert word(timer) == (handle << 6) | 7 and word(timer + 48) == 0x200ef33c
+                    seconds, fraction = struct.unpack("<II", cpu.mem_read(0x200ef3dc, 8))
+                    remaining = ((word(timer + 32) - seconds) << 32) + word(timer + 36) - fraction
+                    assert remaining == interval_q32 and remaining > 0
+                    events.append(dict(event="DHCPv6 client timer wait", task=task, timer=handle, record=timer,
+                                       remaining_q32=remaining, selected=selected, control_task=created_children[65],
+                                       board_counter=runtime_counter))
+                    return events
                 if after_filesystem and partition == 3 and (handle, operation) == (4, 98):
                     assert word(word(object_record(4) + 32) + 16) == task and word(task + 0x158) == 5
                     assert ready_tasks is not None and ready_tasks[selected] == 23 and word(selected + 0x158) == 0
@@ -2233,9 +2315,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
-            if (health_platform or (after_filesystem and partition in (3, 16, 23, 44))) and (handle, operation) == (5, 152):
+            if (health_platform or (after_filesystem and partition in (1, 3, 16, 23, 44))) and (handle, operation) == (5, 152):
                 assert result == 0 and word(0x203b5b4c) == task
                 events.append(resource_lookup.complete(cpu, task, request, partition))
+                if partition == 1 and resource_lookup.name == "MRFYIRAM":
+                    return events
             if armed_handle and operation == 153:
                 assert handle == armed_handle and remaining <= 0 and result == 0 and word(task + 0x158) == 0
                 events.append(dict(event="elapsed timer wait returned", task=task, handle=handle,
@@ -2260,7 +2344,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     child_name = bytes(cpu.mem_read(word(child + 0xc4), word(child + 0xc8))).decode("ascii")
                     entry = word(child + 28)
                     if partition == 3:
-                        assert (local_handle, entry, child_name) == (57, 0x10130, "DHCPv6_client")
+                        expected_child = (65, 0x1dee0, "DHCPv6_ctl") if counter_reads else (57, 0x10130, "DHCPv6_client")
+                        assert (local_handle, entry, child_name) == expected_child
                     else:
                         assert (entry, child_name) == {
                             57: (0x118a8, "backup_service"), 62: (0x10650, "romchf_daemon"), 68: (0x10608, "romchf_service_TASK"),

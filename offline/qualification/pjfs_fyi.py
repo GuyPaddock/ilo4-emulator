@@ -92,16 +92,20 @@ class FyiRegion:
         self.reads.clear()
         self.writes.clear()
 
-    def verify_lookup(self, cpu: Uc, label: bytes) -> None:
-        """Check the scan to an existing label, its status access, and the full table."""
+    def verify_lookup(self, cpu: Uc, first: bytes, *following: bytes) -> None:
+        """Check each completed scan, its status access, and the full shared table."""
         names = (b"svcsILO", b"exit", b"backup", b"zlib", b"fum")
         assert 2 <= len(self.labels) - 1 <= len(names) and self.labels[1:] == names[:len(self.labels) - 1]
-        slot = self.labels.index(label)
-        start = slot * 16 + 4
-        scanned = [(16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels[:slot + 1]) for _ in range(2)]
-        suffix = [(start + i, 1, byte) for i, byte in enumerate(label[1:] + bytes(1), start=1)]
-        assert self.reads == scanned + suffix + [(start, 1, label[0]), (start - 4, 4, 0)]
-        assert self.writes == [(start - 4, 4, 0)]
+        reads = []
+        writes = []
+        for label in (first, *following):
+            slot = self.labels.index(label)
+            start = slot * 16 + 4
+            reads.extend((16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels[:slot + 1]) for _ in range(2))
+            reads.extend((start + i, 1, byte) for i, byte in enumerate(label[1:] + bytes(1), start=1))
+            reads.extend([(start, 1, label[0]), (start - 4, 4, 0)])
+            writes.append((start - 4, 4, 0))
+        assert self.reads == reads and self.writes == writes
         self.check_labels(cpu)
         self.reads.clear()
         self.writes.clear()
