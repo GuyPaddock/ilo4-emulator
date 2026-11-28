@@ -9,6 +9,7 @@ from unicorn import UC_ARCH_ARM, UC_MODE_ARM, Uc
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP
 
 from health_lifecycle import map_partition
+from runtime_lookup import launch_filenames
 from stock_tail import IMAGE_HASH
 
 
@@ -18,11 +19,7 @@ def check_platform_provider(image: bytes) -> None:
     offset = 0x16596fc
     translate = offset - 0x3d85000
     partitions, = struct.unpack_from("<I", image, offset + 4)
-    count, table = struct.unpack_from("<II", image, offset + 8)
-    record, = [translate + table + i * 64 for i in range(count)
-               if struct.unpack_from("<I", image, translate + table + i * 64)[0] == 17]
-    pathname, = struct.unpack_from("<I", image, record + 36)
-    assert image[translate + pathname:image.index(0, translate + pathname)].endswith(b"\\svcsHost.elf")
+    assert launch_filenames(image)[17] == "svcsHost.elf"
     stack = 0x4000000
 
     def new_partition() -> Uc:

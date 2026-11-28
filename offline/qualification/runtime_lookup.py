@@ -13,7 +13,24 @@ PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 
                       "MRD1000": (122, 0xd1000000, 0xd1000fff), "MRC0000": (88, 0xc0000000, 0xc0000fff),
                       "MR80000": (25, 0x80000000, 0x80000fff),
                       "MR80200": (36, 0x80200000, 0x80200fff)}
-ARGUMENT_CLIENTS = {8: "health", 9: "i2c", 10: "backup", 13: "fss", 16: "vsp", 22: "romchf", 38: "discovery_svcs"}
+
+def launch_filenames(image: bytes) -> dict[int, str]:
+    """Index application filenames by the owner in each stock launch record."""
+    offset = 0x16596fc
+    translate = offset - 0x3d85000
+    count, table = struct.unpack_from("<II", image, offset + 8)
+    names: dict[int, str] = {}
+    for index in range(count):
+        record = translate + table + index * 64
+        owner, = struct.unpack_from("<I", image, record)
+        pointer, = struct.unpack_from("<I", image, record + 36)
+        start = translate + pointer
+        assert 0 <= start < len(image)
+        path = image[start:image.index(0, start, start + 256)].decode("ascii")
+        name = path.rsplit(chr(92), 1)[-1]
+        assert owner not in names and name.lower().endswith(".elf")
+        names[owner] = name
+    return names
 
 
 @dataclass
@@ -28,7 +45,7 @@ class RuntimeLookup:
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, physical: int,
-                partition: int) -> "RuntimeLookup":
+                partition: int, filename: str) -> "RuntimeLookup":
         """Identify a bounded resource name and verify the caller's reply buffer before submission."""
         bottom, top = struct.unpack("<2I", cpu.mem_read(task + 0x1ec, 8))
         assert bottom <= local <= top - 48
@@ -44,11 +61,10 @@ class RuntimeLookup:
         assert verb == b"procure" and field.startswith(b"name=")
         name = field[5:].decode("ascii")
         allowed = {CLIENT_SERVICE}
-        if partition in ARGUMENT_CLIENTS:
-            allowed.update(f"__{part}_{ARGUMENT_CLIENTS[partition]}.elf" for part in ("args", "env", "fds"))
-        if partition in (10, 13, 16, 22, 38):
+        allowed.update(f"__{part}_{filename}" for part in ("args", "env", "fds"))
+        if partition in (3, 10, 13, 16, 22, 23, 38, 44):
             allowed.add("MRFYIRAM")
-        if partition in (12, 13, 16, 22):
+        if partition in (3, 12, 13, 16, 22, 44):
             allowed.add("iLOEvents")
         if partition == 22:
             allowed.update(("MR80200", "MRC0000", "debug_fyi", "__ghs_VFSClientConnection"))
@@ -56,17 +72,30 @@ class RuntimeLookup:
             allowed.update(("MR80000", "MRD1000", "MR80200", "MRC0000", "xeplat_service"))
         if partition == 9:
             allowed.update(("MR800F0", "MRC0000", "MR80000", "MR80200"))
-        if partition in (4, 9, 14, 38):
+        if partition in (4, 9, 14, 38, 49):
             allowed.add("xeplat_service")
+        if partition == 11:
+            allowed.add("NetworkService")
+        if partition == 23:
+            allowed.add("MRC0000")
         if partition == 18:
             allowed.add("uefi_api")
         assert name in allowed and page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()
         if name in PHYSICAL_RESOURCES:
             namespace = word(cpu, task + 0x78)
-            candidates = range(68, 72) if partition == 8 else range(49, 54)
-            free_handles = tuple(handle for handle in candidates
-                                if word(cpu, local_slot(cpu, namespace, handle)) == handle << 6)
+            total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
+            assert 0 < count <= total
+            blocks = [(1, inline, count)]
+            for leaf, first in enumerate(range(count + 1, total + 1, 64)):
+                base = word(cpu, directory + 4 * leaf)
+                if base:
+                    blocks.append((first, base, min(64, total - first + 1)))
+            free = []
+            for first, base, length in blocks:
+                tags = struct.iter_unpack("<I60x", cpu.mem_read(base, length * 64))
+                free.extend(handle for handle, (tag,) in enumerate(tags, first) if tag == handle << 6)
+            free_handles = tuple(free)
             assert free_handles
         return cls(name, local, physical, page, free_handles)
 
