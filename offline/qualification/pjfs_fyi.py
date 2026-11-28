@@ -25,20 +25,26 @@ class FyiRegion:
 
     last_lookup: bytes | None = None
 
-    @classmethod
-    def before_mapping(cls, cpu: Uc, reference: int, virtual: int, namespace: int,
-                       expected_local: int, labels: tuple[bytes, ...] = ()) -> "FyiRegion":
-        """Match the returned reference to the physical bounds in the original boot table."""
+    @staticmethod
+    def board_bounds(cpu: Uc) -> tuple[int, int]:
+        """Read the shared FYI region bounds from the native board resource table."""
         table, count = struct.unpack("<2I", cpu.mem_read(0x203b5674, 8))
         assert count > 19
         _, _, lower, upper, name = struct.unpack("<5I", cpu.mem_read(table + 19 * 20, 20))
         assert bytes(cpu.mem_read(name, 9)) == b"MRFYIRAM\0"
+        assert (lower, upper) == (0x67ff0000, 0x67ff3fff)
+        return lower, upper
+
+    @classmethod
+    def before_mapping(cls, cpu: Uc, reference: int, virtual: int, namespace: int,
+                       expected_local: int, labels: tuple[bytes, ...] = ()) -> "FyiRegion":
+        """Match the returned reference to the physical bounds in the original boot table."""
+        lower, upper = cls.board_bounds(cpu)
         handle, kind = divmod(word(cpu, reference), 64)
         record = word(cpu, reference + 32)
         assert kind == 1 and word(cpu, reference + 16) == namespace
         assert word(cpu, record) & 63 == 4 and word(cpu, record + 24) == lower
         assert word(cpu, record + 28) == upper
-        assert (lower, upper) == (0x67ff0000, 0x67ff3fff)
         assert word(cpu, virtual) == (256 << 6) | 1 and word(cpu, virtual + 16) == namespace
         virtual = word(cpu, virtual + 32)
         assert word(cpu, virtual) & 63 == 4

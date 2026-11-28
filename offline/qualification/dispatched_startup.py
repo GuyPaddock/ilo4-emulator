@@ -196,7 +196,8 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                               pending: dict[int, PendingReply], health: int,
                               client: int, original_peer: int, sram_fill: int | None = None,
                               client_sends: list[ClientSend] | None = None,
-                              i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> list[dict[str, int | str]]:
+                              i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
+                              xeplat_selector: int | None = None, has_shared_boot_fyi: bool = False) -> list[dict[str, int | str]]:
     """Follow the native scheduler while HEALTH waits for the server endpoint."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -212,7 +213,8 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
     for _ in range(len(tasks)):
         selected = word(0x203b5b4c)
         turn = check_initial_partition(cpu, image, partitions, tasks[selected], dram_base, dram, pending,
-                                       resumed=True, ready_tasks=tasks, after_client_retries=True, published_server=server, synthetic_sram=sram)
+                                       resumed=True, ready_tasks=tasks, after_client_retries=True, published_server=server,
+                                       synthetic_sram=sram, has_shared_boot_fyi=has_shared_boot_fyi)
         events.extend(turn)
         assert word(health + 0x158) == 21 and word(health + 0x124) == request
         assert word(request + 36) == cursor and word(health + 0x118) == 0
@@ -1114,7 +1116,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None, xeplat_selector: int | None = None,
                             xeplat_endpoint: int = 0, platform_receives: list[PlatformReceive] | None = None,
-                            inet_server: int = 0) -> list[dict[str, int | str]]:
+                            inet_server: int = 0, retry_waiter_priorities: dict[int, int] | None = None,
+                            has_shared_boot_fyi: bool = False) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1327,12 +1330,26 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
     platform_send: PlatformSend | None = None
 
     inet_request = 0
+    shared_fyi = FyiRegion.board_bounds(cpu) if has_shared_boot_fyi else None
 
     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
         """Expose an observed small-page translation using the constructor's physical DRAM."""
         nonlocal first_write, copy_destination, sram_read, inet_request
         page = address & ~4095
         current = word(0x203b5b4c)
+        if machine is guest and shared_fyi is not None:
+            descriptor = page_descriptor(cpu, page)
+            physical = descriptor & ~4095
+            if shared_fyi[0] <= physical <= shared_fyi[1]:
+                assert current == task and descriptor & 4095 == 0xff2 and access == UC_MEM_READ_UNMAPPED
+                ram = physical - 0x40000000
+                assert dram_base <= ram <= dram_base + ctypes.sizeof(dram) - 4096
+                assert cpu.mem_read(physical, 4096) == cpu.mem_read(ram, 4096)
+                guest.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + ram - dram_base)
+                pages[page] = descriptor
+                events.append(dict(event="shared boot FYI page mapped", task=task, partition=partition,
+                                   local=page - prefix, physical=physical, first_read=address - page))
+                return True
         if after_filesystem and partition == 17 and page == prefix + 0x1f14000:
             pc = machine.reg_read(UC_ARM_REG_PC)
             assert machine is guest and current == task and word(object_record(56) + 16) == task
@@ -2347,7 +2364,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                         assert entry == 0x1029c and ready_tasks[selected] == 12
                         assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"report_diags"
                         expected_priority = 120
-                    assert word(selected + 0x158) == 0 and word(selected + 0x90) == expected_priority
+                    priority = word(selected + 0x90)
+                    assert word(selected + 0x158) == 0
+                    assert priority == expected_priority or (retry_waiter_priorities is not None
+                                                             and priority == retry_waiter_priorities.get(selected))
                     if partition == 12 and (handle, operation) == (5, 152):
                         assert word(task + 0x118) == request and word(request + 40) == 0
                         reply_word = word(response + 4)

@@ -38,6 +38,7 @@ class LookupPage:
     contents: bytes
     nested: int
     resume: int
+    submitted_address: int
 
 
 @dataclass
@@ -51,6 +52,9 @@ class RetryLookups:
     health_handle: int = 0
     client_sends: list["ClientSend"] = field(default_factory=list)
     installation_pc: int = 0
+    has_preceding_lookup: bool = False
+    preceding_requests: dict[int, LookupPage] = field(default_factory=dict)
+    preceding_aliases: dict[int, int] = field(default_factory=dict)
 
     def capture(self, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, resume: int) -> None:
         """Save the untouched lookup and its nested receive row before the send."""
@@ -63,17 +67,21 @@ class RetryLookups:
         contents = bytes(guest.mem_read(prefix + base, 4096))
         assert cpu.mem_read(physical, 4096) == contents
         kind, payload, length, unused = struct.unpack_from("<4I", contents, offset)
-        assert (kind, length, unused) == (65, 57, 0)
+        assert kind == 65 and 0 < length <= 64 and unused == 0
         assert base <= payload <= base + 4096 - length
-        name = payload - base + 13
-        assert contents[name:name + 20] == b"PJFSClientConnection"
+        packet = contents[payload - base:payload - base + length]
+        request = word(cpu, task + 0x118)
+        assert request and request not in self.requests and request not in self.preceding_requests
         assert contents[offset + 16:offset + 32] == bytes(16)
+        if self.has_preceding_lookup and packet.startswith(b"procure name=__fds_vrd.elf "):
+            assert length == 46 and packet.endswith(b"\0")
+            self.preceding_requests[request] = LookupPage(task, local, physical, contents, 0, resume, prefix + local)
+            return
+        assert length == 57 and packet.startswith(b"procure name=PJFSClientConnection ")
         kind, nested, length, unused = struct.unpack_from("<4I", contents, offset + 32)
         assert (kind, length, unused) == (5, 0, 0) and base <= nested <= base + 4080
         assert struct.unpack_from("<4I", contents, nested - base) == (130, 0, 0, 0)
-        request = word(cpu, task + 0x118)
-        assert request and request not in self.requests
-        self.requests[request] = LookupPage(task, local, physical, contents, nested, resume)
+        self.requests[request] = LookupPage(task, local, physical, contents, nested, resume, prefix + local)
         if task == self.health:
             namespace = word(cpu, task + 0x78)
             self.health_slot = word(cpu, namespace + 0x34)
@@ -88,16 +96,35 @@ class RetryLookups:
         receiver, sender = cpu.reg_read(UC_ARM_REG_R6), cpu.reg_read(UC_ARM_REG_R7)
         assert word(cpu, receiver + 40) == sender and word(cpu, sender + 40) == receiver
         request, peer = (sender, receiver) if sending else (receiver, sender)
-        page = self.requests[request]
+        is_preceding = request in self.preceding_requests
+        page = self.preceding_requests[request] if is_preceding else self.requests[request]
         manager = (word(cpu, peer + 32) << 9) & 0xffffffff
         assert bytes(cpu.mem_read(word(cpu, manager + 0xc4), word(cpu, manager + 0xc8))) == b"ResourceManager"
-        assert word(cpu, 0x203b5b4c) == (page.task if sending else manager)
+        active = word(cpu, 0x203b5b4c)
+        if is_preceding and sending:
+            assert active == manager and request not in self.preceding_aliases
+            self.preceding_aliases[request] = address
+        else:
+            assert active == (page.task if sending else manager)
         assert (word(cpu, request + 32) << 9) & 0xffffffff == page.task
         assert address == cpu.reg_read(UC_ARM_REG_R9 if sending else UC_ARM_REG_R10)
         assert address & 0x1ffffff == word(cpu, request + 36) == page.descriptor + (0 if sending else 16)
         assert page_descriptor(cpu, address & ~4095) == page.physical | 0xffe
         assert cpu.mem_read(page.physical, 4096) == page.contents
         return page.physical
+
+    def check_preceding_reply(self, cpu: Uc) -> dict[str, int | str]:
+        """Verify the native unavailable reply before discarding the retained lookup page."""
+        (request, page), = self.preceding_requests.items()
+        assert word(cpu, request + 40) == 0 and word(cpu, request + 36) == page.descriptor + 32
+        result = bytearray(page.contents)
+        struct.pack_into("<4I", result, page.descriptor % 4096 + 16, 0, 138, 1024, 1)
+        assert cpu.mem_read(page.physical, 4096) == result
+        alias = self.preceding_aliases.pop(request)
+        del self.preceding_requests[request]
+        return dict(event="preceding resource lookup completed", name="__fds_vrd.elf", task=page.task,
+                    request=request, submitted_address=page.submitted_address, kernel_alias=alias,
+                    physical=page.physical, response_word=138)
 
     def observe_install(self, cpu: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
         """Observe the native store of the published endpoint into HEALTH's reference."""

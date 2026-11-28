@@ -8,7 +8,7 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_AR
 
 from check_root_boot import check_root_handoff
 from retry_lookup import local_slot, word
-from root_timer import deliver_clock_interrupt
+from root_timer import deliver_clock_interrupt, queue_next_clock_deadline
 from runtime_lookup import CLIENT_SERVICE
 
 
@@ -44,12 +44,6 @@ class BoardCounter:
             self.is_delivering_interrupt = False
 
 
-def q32(cpu: Uc, address: int) -> int:
-    """Read the native seconds and fraction at a clock or timer record."""
-    seconds, fraction = struct.unpack("<II", cpu.mem_read(address, 8))
-    return seconds << 32 | fraction
-
-
 def dispatch_timer(cpu: Uc, idle: int, counter: BoardCounter) -> int:
     """Deliver the first representable counter tick at the stock timer deadline.
 
@@ -61,27 +55,8 @@ def dispatch_timer(cpu: Uc, idle: int, counter: BoardCounter) -> int:
     Returns:
         Counter value in microseconds at which native deferred work was queued.
     """
-    assert word(cpu, 0x203b5b4c) == idle and word(cpu, 0x203b5b54) == 0
-    assert cpu.reg_read(UC_ARM_REG_PC) == IDLE and word(cpu, 0x200ef3c0) == 0x200ef3c8
-    now, = struct.unpack("<Q", cpu.mem_read(COUNTER, 8))
-    counter.deliver(cpu, now)
-    deadline = q32(cpu, 0x200ef3c8)
-    interval_q32 = deadline - q32(cpu, 0x200ef3dc)
-    assert interval_q32 > 0 and word(cpu, 0x203b5b54) == 0
-    estimate = now + ((interval_q32 * 1000000 + (1 << 32) - 1) >> 32)
-    # Converting the difference between two Q32 values can miss the native tick by one count.
-    before = max(now, estimate - 2)
-    counter.deliver(cpu, before)
-    assert q32(cpu, 0x200ef3dc) < deadline and word(cpu, 0x203b5b54) == 0
-    for tick in range(before + 1, estimate + 2):
-        counter.deliver(cpu, tick)
-        queued = word(cpu, 0x203b5b54)
-        assert word(cpu, 0x203b5b4c) == idle
-        if queued:
-            assert queued == 0x200ef360 and q32(cpu, 0x200ef3dc) >= deadline
-            return tick
-        assert q32(cpu, 0x200ef3dc) < deadline
-    raise AssertionError("Native deadline fell outside the clock conversion bracket")
+    assert word(cpu, 0x203b5b4c) == idle and cpu.reg_read(UC_ARM_REG_PC) == IDLE
+    return queue_next_clock_deadline(cpu, counter.deliver)
 
 
 @dataclass

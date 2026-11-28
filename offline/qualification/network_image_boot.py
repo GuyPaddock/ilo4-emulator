@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from unicorn import UC_HOOK_CODE, Uc
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_SP
 
+from health_boot_retry import check_cold_health_pjfs
 from initial_task_loader import construct_initial_tasks
 from kernel_network_service import IDLE, PUBLISH_RETURN, BoardCounter, dispatch_timer
 from retry_lookup import local_slot, word
@@ -98,7 +99,9 @@ def check_network_application_boot(cpu: Uc, namespace: int, counter: BoardCounte
     image, metadata = check_loaded_image(cpu, trace.buffer, (root, idle, trace.child), trace.events)
     cpu.hook_del(clock_hook)
     partition_table = word(cpu, metadata + 4)
-    trace.events.extend(construct_initial_tasks(cpu, image, metadata, partition_table, namespace, dram,
-                                               startup_stage="image-buffer", hold_retry_clock=True,
-                                               inet_server=inet_server))
+    startup = construct_initial_tasks(cpu, image, metadata, partition_table, namespace, dram,
+                                      startup_stage="image-buffer", hold_retry_clock=True, inet_server=inet_server)
+    trace.events.extend(startup)
+    trace.events.extend(check_cold_health_pjfs(cpu, image, partition_table, namespace, dram, inet_server,
+                                               startup))
     return trace.events

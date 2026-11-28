@@ -1,10 +1,13 @@
 """Exercise the board clock callback and scheduler on root's stock timed wait."""
 
 import struct
+from collections.abc import Callable
 
 from unicorn import UC_HOOK_CODE, Uc
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R12, UC_ARM_REG_SP, UC_ARM_REG_SPSR)
+
+from retry_lookup import word
 
 
 def deliver_clock_interrupt(cpu: Uc, counter: int) -> None:
@@ -17,6 +20,37 @@ def deliver_clock_interrupt(cpu: Uc, counter: int) -> None:
     cpu.emu_start(0x2001e8a8, 0x11000, count=100000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and cpu.reg_read(UC_ARM_REG_R0) == 0
     cpu.context_restore(saved)
+
+
+def q32(cpu: Uc, address: int) -> int:
+    """Read the native seconds and fraction at a clock or timer record."""
+    seconds, fraction = struct.unpack("<II", cpu.mem_read(address, 8))
+    return seconds << 32 | fraction
+
+
+def queue_next_clock_deadline(cpu: Uc, deliver: Callable[[Uc, int], None]) -> int:
+    """Find the first counter tick at which the native callback queues work."""
+    active = word(cpu, 0x203b5b4c)
+    assert word(cpu, 0x203b5b54) == 0 and word(cpu, 0x200ef3c0) == 0x200ef3c8
+    now, = struct.unpack("<Q", cpu.mem_read(0xc0000098, 8))
+    deliver(cpu, now)
+    deadline = q32(cpu, 0x200ef3c8)
+    interval_q32 = deadline - q32(cpu, 0x200ef3dc)
+    assert interval_q32 > 0 and word(cpu, 0x203b5b54) == 0
+    estimate = now + ((interval_q32 * 1000000 + (1 << 32) - 1) >> 32)
+    # Converting the difference between two Q32 values can miss the native tick by one count.
+    before = max(now, estimate - 2)
+    deliver(cpu, before)
+    assert q32(cpu, 0x200ef3dc) < deadline and word(cpu, 0x203b5b54) == 0
+    for tick in range(before + 1, estimate + 2):
+        deliver(cpu, tick)
+        queued = word(cpu, 0x203b5b54)
+        assert word(cpu, 0x203b5b4c) == active
+        if queued:
+            assert queued == 0x200ef360 and q32(cpu, 0x200ef3dc) >= deadline
+            return tick
+        assert q32(cpu, 0x200ef3dc) < deadline
+    raise AssertionError("Native deadline fell outside the clock conversion bracket")
 
 
 def check_root_timer_delivery(cpu: Uc, initial: int, manager: int, idle: int, stepped: bool,
