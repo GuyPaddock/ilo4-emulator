@@ -4,6 +4,8 @@
 
 ### Dependencies for the first PWM dispatch
 
+An exploratory continuation of the cold boot dispatches `bb_service` at `0x207fc`. Its first ResourceManager operation removes the name `BLACKBOX` and receives 138. The scheduler then runs other workers. PJFS handles a queued RDP request while servicing `svcsILO`. RDP reuses its request object with a new descriptor at `0x36dd0`. When the PJFS worker reposts its receive, the kernel has already paired the two request objects and marked RDP runnable. The replay checks the 72-byte header, the 20-byte pathname and the receiver page. RDP receives a 16-byte reply containing four zero words. These later turns require exploratory peer-startup support outside the reproduction archive. The successful publication and HEALTH lookup of `BLACKBOX` remain open.
+
 ```mermaid
 flowchart TD
     boot[Kernel and application loader] --> health[HEALTH libc and its application frame]

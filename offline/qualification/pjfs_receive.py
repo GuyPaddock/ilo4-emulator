@@ -228,6 +228,20 @@ class WaitingReceive:
         assert cpu.mem_read(self.physical, 4096) == self.page
         return self.physical
 
+    def check_single_queued_client(self, cpu: Uc, endpoint: int, client: ClientSend) -> int:
+        """Check a sole queued sender while the worker still owns its previous pair."""
+        server = word(cpu, endpoint + 16)
+        assert word(cpu, server + 16) == endpoint
+        paired = word(cpu, self.request + 40)
+        assert paired != client.request and word(cpu, paired + 40) == self.request
+        assert word(cpu, client.task + 0x158) == 21 and word(cpu, client.task + 0x124) == client.request
+        assert word(cpu, client.request + 36) == client.descriptor and word(cpu, client.request + 40) == 127
+        assert word(cpu, server + 12) & ~63 == client.request
+        assert word(cpu, client.request + 60) & ~3 == server + 12
+        assert cpu.mem_read(client.request + 52, 8) == bytes(8)
+        assert cpu.mem_read(client.physical, 4096) == client.page
+        return paired
+
     def check_delivery(self, cpu: Uc, header: bytes, path: bytes, sender: int, local: int) -> None:
         """Compare the completed receiver page with the sender's header and path."""
         expected = bytearray(self.page)

@@ -58,6 +58,7 @@ class RuntimeLookup:
     free_handles: tuple[int, ...]
     service_endpoint: int
     linked_semaphore: int
+    packet: bytes
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, physical: int,
@@ -159,7 +160,7 @@ class RuntimeLookup:
             free_handles = tuple(handle for handle, slot in namespace_slots(cpu, namespace)
                                  if word(cpu, slot) == handle << 6)
             assert free_handles
-        return cls(name, local, physical, page, free_handles, endpoint, linked)
+        return cls(name, local, physical, page, free_handles, endpoint, linked, packet)
 
     def complete(self, cpu: Uc, task: int, request: int, partition: int,
                  include_physical_reference: bool = False) -> dict[str, int | str]:
