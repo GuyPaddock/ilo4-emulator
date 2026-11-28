@@ -94,7 +94,8 @@ class FyiRegion:
 
     def verify_lookup(self, cpu: Uc, label: bytes) -> None:
         """Check the scan to an existing label, its status access, and the full table."""
-        assert self.labels[1:] in ((b"svcsILO", b"exit"), (b"svcsILO", b"exit", b"backup"), (b"svcsILO", b"exit", b"backup", b"zlib"))
+        names = (b"svcsILO", b"exit", b"backup", b"zlib", b"fum")
+        assert 2 <= len(self.labels) - 1 <= len(names) and self.labels[1:] == names[:len(self.labels) - 1]
         slot = self.labels.index(label)
         start = slot * 16 + 4
         scanned = [(16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels[:slot + 1]) for _ in range(2)]

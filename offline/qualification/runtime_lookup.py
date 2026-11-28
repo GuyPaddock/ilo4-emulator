@@ -72,7 +72,7 @@ class RuntimeLookup:
             allowed.update(("MR80000", "MRD1000", "MR80200", "MRC0000", "xeplat_service"))
         if partition == 9:
             allowed.update(("MR800F0", "MRC0000", "MR80000", "MR80200"))
-        if partition in (4, 9, 14, 38, 49):
+        if partition in (4, 9, 14, 23, 38, 49):
             allowed.add("xeplat_service")
         if partition == 11:
             allowed.add("NetworkService")

@@ -12,6 +12,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 sha256sum --quiet --check evidence/lifecycle/inputs.sha256
 "$python_bin" -B offline/qualification/check_startup_child.py "$elf"
 "$python_bin" -B offline/qualification/check_platform_provider.py "$elf"
+"$python_bin" -B offline/qualification/check_dhcp_clock.py "$elf"
 "$python_bin" -B offline/qualification/check_vsp_fyi.py "$elf"
 "$python_bin" -B offline/qualification/check_initial_stack.py "$elf" > "$scratch/initial-stack.json"
 diff -u evidence/lifecycle/initial-stack.json "$scratch/initial-stack.json"
