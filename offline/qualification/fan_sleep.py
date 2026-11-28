@@ -138,6 +138,27 @@ def check_deadline(cpu: Uc, task: int, record: int, deadline_us: int, worker: st
     return events
 
 
+def dispatch_root_on_wait(cpu: Uc, task: int) -> tuple[int, int]:
+    """Run the stock scheduler to the staged root entry while the caller waits."""
+    head_before = word(cpu, word(cpu, 0x203b5b48))
+    entry = word(cpu, head_before + 28)
+    assert head_before != task and entry == 0x2009d6e0 and word(cpu, head_before + 0xac) == 255
+
+    def stop_at_entry(machine: Uc, address: int, size: int, data: object) -> None:
+        """Stop before root executes its staged initial entry a second time."""
+        machine.emu_stop()
+
+    hook = cpu.hook_add(UC_HOOK_CODE, stop_at_entry, begin=entry, end=entry)
+    try:
+        cpu.emu_start(0x200b0a00, entry, count=30000)
+    finally:
+        cpu.hook_del(hook)
+    assert cpu.reg_read(UC_ARM_REG_PC) == entry and word(cpu, 0x203b5b4c) == head_before
+    assert cpu.reg_read(UC_ARM_REG_SP) == word(cpu, head_before + 24)
+    assert word(cpu, task + 0x158) == 21
+    return head_before, entry
+
+
 def check_scan_receive(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], create_endpoint: bool) -> list[dict[str, int | str]]:
     """Enter the scanner's first receive on the initialized HEALTH caller."""
     task = word(cpu, 0x203b5b4c)
@@ -211,22 +232,7 @@ def check_scan_receive(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], 
         cpu.emu_start(0x20001008, 0x200b0a00, count=20000)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0a00 and word(cpu, task + 0x158) == 21
         events.append(dict(event="scanner receive blocked", owner=owner, user_return=pc, state=21))
-        head_before = word(cpu, word(cpu, 0x203b5b48))
-        entry = word(cpu, head_before + 28)
-        assert head_before != task and entry == 0x2009d6e0 and word(cpu, head_before + 0xac) == 255
-
-        def stop_at_entry(machine: Uc, address: int, size: int, data: object) -> None:
-            """Stop before root executes its staged initial entry a second time."""
-            machine.emu_stop()
-
-        hook = cpu.hook_add(UC_HOOK_CODE, stop_at_entry, begin=entry, end=entry)
-        try:
-            cpu.emu_start(0x200b0a00, entry, count=30000)
-        finally:
-            cpu.hook_del(hook)
-        assert cpu.reg_read(UC_ARM_REG_PC) == entry and word(cpu, 0x203b5b4c) == head_before
-        assert cpu.reg_read(UC_ARM_REG_SP) == word(cpu, head_before + 24)
-        assert word(cpu, task + 0x158) == 21
+        head_before, entry = dispatch_root_on_wait(cpu, task)
         events.append(dict(event="dispatch on scanner wait", selected=head_before, entry=entry, selected_priority=255,
                            receiver_priority=word(cpu, task + 0xac), receiver_state=21))
         events.extend(check_deadline(cpu, task, record, 1000000, "scan"))

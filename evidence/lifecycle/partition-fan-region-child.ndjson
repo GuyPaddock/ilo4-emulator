@@ -221,6 +221,8 @@
 {"event": "child timer arguments", "packet": 1413952, "physical_page": 579993600}
 {"event": "child sleep service", "target": 49, "operation": 70, "status": 0, "value": 1413952}
 {"event": "constructed fan child asleep", "child": 581005312, "timer": 49, "deadline_seconds": 62}
+{"event": "dispatch during child sleep", "selected": 572264448, "entry": 537515744, "priority": 255, "child_priority": 127, "peers": 0}
 {"event": "fan deadline callback", "counter": 1999999, "queued": 0, "state": 21}
 {"event": "fan deadline callback", "counter": 2000000, "queued": 537850720, "state": 21}
 {"event": "sleep owner runnable", "owner": 581005312, "state": 0}
+{"event": "fan child queue after expiry", "child": 581005312, "current": 572264448, "priority": 127, "peer_tasks_ahead": 0, "ready_in_bucket": 1, "saved_pc": 24644136, "saved_sp": 1414040, "saved_lr": 24646068}

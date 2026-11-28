@@ -7,7 +7,7 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
                                UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R6, UC_ARM_REG_R12,
                                UC_ARM_REG_SP)
 
-from fan_sleep import check_deadline, return_task_service, word
+from fan_sleep import check_deadline, dispatch_root_on_wait, return_task_service, word
 from child_association import enter_task_supervisor
 from initial_task_services import page_descriptor, publish_current_request
 
@@ -179,7 +179,22 @@ def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], 
         timer_record = table + (timer - 1) * 64
         assert struct.unpack("<II", cpu.mem_read(timer_record + 32, 8)) == (62, 0)
         events.append(dict(event="constructed fan child asleep", child=child, timer=timer, deadline_seconds=62))
+        buckets = word(cpu, 0x200c2e24)
+        child_queue = buckets + 127 * 16
+        assert bytes(cpu.mem_read(child_queue, 8)) == bytes(8)
+        parked_frame = bytes(cpu.mem_read(child + 0x14, 12))
+        root, root_pc = dispatch_root_on_wait(cpu, child)
+        events.append(dict(event="dispatch during child sleep", selected=root, entry=root_pc,
+                           priority=word(cpu, root + 0xac), child_priority=127, peers=0))
         events.extend(check_deadline(cpu, child, timer_record, micros, "fan"))
+        assert struct.unpack("<II", cpu.mem_read(child_queue, 8)) == (child, child)
+        assert struct.unpack("<III", cpu.mem_read(child + 0xa0, 12)) == (child_queue, 0, 0)
+        assert bytes(cpu.mem_read(child + 0x14, 12)) == parked_frame
+        resume_lr, resume_sp, resume_pc = struct.unpack("<III", parked_frame)
+        assert word(cpu, 0x203b5b4c) == root and word(cpu, word(cpu, 0x203b5b48)) == root
+        events.append(dict(event="fan child queue after expiry", child=child, current=root, priority=127,
+                           peer_tasks_ahead=0, ready_in_bucket=1, saved_pc=resume_pc, saved_sp=resume_sp,
+                           saved_lr=resume_lr))
         return events
     assert accesses == [(0x9dd70, 0x1f48, 2)]
     assert guest.reg_read(UC_ARM_REG_R3) == 0xd63f4 and word(guest, 0xd63f4) == 0
