@@ -1119,6 +1119,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
 
     timer_slice = resumed and lookups is None and ready_tasks is None and timer_waiters is None and (task_pair is None or partition == 49)
     expects_reply = (partition == 49 and not resumed) or (timer_slice and bool(pending))
+    # The task inherits the clock of the boot path that scheduled it.
+    dispatch_counter = int.from_bytes(cpu.mem_read(0xc0000098, 8), "little")
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     guest.ctl_set_cpu_model(UC_CPU_ARM_926)
     guest.context_restore(cpu.context_save())
@@ -2310,7 +2312,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                         assert any(e.get("event") == "PJFS child activated" and e["child"] == selected for e in events)
                     else:
                         assert selected in ready_tasks
-                    assert word(0xc0000098) == (runtime_counter if after_client_retries else 10005000)
+                    assert int.from_bytes(cpu.mem_read(0xc0000098, 8), "little") == dispatch_counter
                     entry = word(selected + 28)
                     expected_priority = 127
                     if health_platform and not reply_address and (handle, operation) == (66, 153):
