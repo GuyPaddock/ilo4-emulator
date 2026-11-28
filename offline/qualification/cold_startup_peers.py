@@ -19,6 +19,49 @@ SVCSILO_BOARD_COUNTER_READS = {
 
 
 @dataclass
+class GpioStartupProbe:
+    """Retain the halfword cleared by GPIO startup until its first timed wait."""
+
+    writes: int = 0
+    reads: int = 0
+
+    def map_view(self, cpu: Uc, guest: Uc, page: int) -> None:
+        """Model an unresponsive peripheral at the verified physical mapping."""
+        assert page_descriptor(cpu, page) == 0x80000ff2
+
+        def read(machine: Uc, offset: int, size: int, data: object) -> int:
+            """Return the cleared value during the stock polling loop."""
+            assert (machine.reg_read(UC_ARM_REG_PC), offset, size) == (0x10cd8, 0xb8, 2)
+            assert self.writes == 1 and self.reads < 256
+            self.reads += 1
+            return 0
+
+        def write(machine: Uc, offset: int, size: int, value: int, data: object) -> None:
+            """Accept the startup clear at its issuing instruction."""
+            assert (machine.reg_read(UC_ARM_REG_PC), offset, size, value) == (0x10cd0, 0xb8, 2, 0)
+            assert self.writes == self.reads == 0
+            self.writes += 1
+
+        guest.mmio_map(page, 4096, read, None, write, None)
+
+
+def peer_wait(cpu: Uc, task: int, handle: int, record: int) -> dict[str, int | str]:
+    """Witness a native wait on a future timer or a semaphore held by another task."""
+    assert word(cpu, task + 0x158) == 21
+    kind = word(cpu, record) & 63
+    assert word(cpu, record) == handle << 6 | kind
+    if kind == 9:
+        owner = word(cpu, record + 32)
+        assert word(cpu, record + 28) > 0 and owner != 0 and owner != task
+        return dict(event="native peer semaphore wait", task=task, handle=handle, owner=owner)
+    assert kind == 7 and word(cpu, record + 48) == 0x200ef33c
+    seconds, fraction = struct.unpack("<2I", cpu.mem_read(0x200ef3dc, 8))
+    remaining = ((word(cpu, record + 32) - seconds) << 32) + word(cpu, record + 36) - fraction
+    assert remaining > 0
+    return dict(event="native peer timer wait", task=task, handle=handle, remaining_q32=remaining)
+
+
+@dataclass
 class SvcsIloStartupRegisters:
     """Retain the three observed platform bytes across scheduled svcsILO turns."""
 

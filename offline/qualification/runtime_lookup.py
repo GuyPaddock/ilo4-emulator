@@ -144,6 +144,16 @@ class RuntimeLookup:
         assert page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()
         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+        if observe_cold_absence and name == "romchf_service":
+            directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))
+            key = name.encode("ascii") + bytes(1)
+            offset, = (offset for offset in range(0, len(directory), 100) if directory.startswith(key, offset))
+            registration, = struct.unpack_from("<I", directory, offset + 88)
+            assert word(cpu, registration) & 63 == 3
+            endpoint = word(cpu, registration + 4)
+            assert word(cpu, endpoint) & 63 == 2
+            peer = word(cpu, endpoint + 16)
+            assert word(cpu, peer) & 63 == 2 and word(cpu, peer + 16) == endpoint
         if name in PHYSICAL_RESOURCES or name in ROOT_DEVICE_DRIVERS or name == "CONGKIMG" or endpoint or linked:
             namespace = word(cpu, task + 0x78)
             free_handles = tuple(handle for handle, slot in namespace_slots(cpu, namespace)

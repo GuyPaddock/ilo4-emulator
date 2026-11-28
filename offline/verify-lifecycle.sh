@@ -45,7 +45,7 @@ if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" eeprom \
         --through-health-network --svcsilo-board-word 0 > "$scratch/kernel-network-platform-registers.ndjson"
     gzip -dc evidence/lifecycle/kernel-network-platform-registers.ndjson.gz | cmp - "$scratch/kernel-network-platform-registers.ndjson"
-    echo "Matched HEALTH's platform reply, UEFI queue publication and the RDP filesystem response"
+    echo "Matched HEALTH's platform reply and subsequent native BLACKBOX service worker activation"
     for variant in unbacked zero ff; do
         args=(--prepare-regions --iterate --elf-source --board-mib 128 --translation-tables --copy-stacks
             --boot-clocks --publish-request --startup-stage linked-devices)
