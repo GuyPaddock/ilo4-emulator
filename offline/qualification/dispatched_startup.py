@@ -328,7 +328,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     fyi_views: dict[int, FyiRegion] = {}
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
-            platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
+            expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
             armed_handle: int = 0, interval_q32: int = 1 << 29, collect_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
         paired_client = None
@@ -341,7 +341,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
-                                       runtime_counter=counter, armed_handle=armed_handle, health_platform=platform_started and task == health,
+                                       runtime_counter=counter, expect_idle=expect_idle, armed_handle=armed_handle, health_platform=platform_started and task == health,
                                        retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
                                        interval_q32=interval_q32)
 
@@ -826,6 +826,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                         assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
                         counter += 125000
                         events.append(resume_from_idle(cpu, health, reporter, counter))
+                        resumed_replies: dict[int, dict[str, int | str]] = {}
                         for expected in (CLIENT_SERVICE, CLIENT_SERVICE, CLIENT_SERVICE, "xeplat_service"):
                             selected = word(0x203b5b4c)
                             assert (selected == health) == (expected == "xeplat_service")
@@ -833,9 +834,42 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                 assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == health_frame
                             after_idle = run(selected, counter=counter)
                             assert (after_idle[-1]["name"], after_idle[-1]["response_word"]) == (expected, 138)
+                            resumed_replies[selected] = after_idle[-1]
                             events.extend(after_idle)
                         events.append(dict(event="HEALTH repeated platform lookup after Idle", task=health,
                                            name="xeplat_service", board_counter=counter, response_word=138))
+                        while (selected := word(0x203b5b4c)) not in resumed_replies:
+                            assert selected in tasks and selected != reporter
+                            lookup = run(selected, counter=counter)
+                            result = lookup[-1]
+                            assert result["event"] == "runtime resource lookup reply" and result["response_word"] == 138
+                            resumed_replies[selected] = result
+                            events.extend(lookup)
+                        for selected, lookup_reply in resumed_replies.items():
+                            assert selected == word(0x203b5b4c)
+                            interval = (5 << 32) if lookup_reply["name"] == "iLOEvents" else (1 << 29)
+                            parent_wait = selected == pjfs_parent
+                            assert parent_wait == (lookup_reply["name"] == "iLOEvents")
+                            wait = run(selected, int(lookup_reply["descriptor"]) + 20, counter=counter,
+                                       interval_q32=interval, expect_idle=parent_wait)
+                            assert wait[-2]["remaining_q32"] == interval
+                            if parent_wait:
+                                assert wait[-1]["event"] == "PJFS parent entered Idle" and wait[-1]["timer"] == 90
+                            else:
+                                assert (wait[-1]["operation"], wait[-1]["state"]) == (153, 21)
+                            events.extend(wait)
+                            if selected == health:
+                                assert wait[-1]["handle"] == 66 and wait[-2]["record"] == wake["record"]
+                                assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                                events.append(dict(event="HEALTH rearmed platform retry after Idle", task=health,
+                                                   timer=66, board_counter=counter, responding_tasks=len(resumed_replies)))
+                        assert selected == pjfs_parent and word(health + 0x158) == 21
+                        assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                        assert time_q32(parent_timer + 32) - time_q32(0x200ef3dc) == 5 << 32
+                        counter += 125000
+                        events.append(resume_from_idle(cpu, health, reporter, counter))
+                        events.append(dict(event="second Idle wake during HEALTH platform retry", task=health,
+                                           parent=pjfs_parent, reporter=reporter, board_counter=counter))
                         break
                 else:
                     raise AssertionError("HEALTH did not reach its platform resource lookup within the scheduler budget")
@@ -864,7 +898,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             retry_witness: RetryWitness | None = None, pjfs_parent: int = 0, pjfs_client: int = 0,
                             waiting_receives: list[WaitingReceive] | None = None,
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
-                            paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False,
+                            paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
@@ -1709,10 +1743,16 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 continue
             reporter_wait = (after_filesystem and partition == 12 and (handle, operation) == (91, 153)
                              and task == word(local_slot(cpu, word(pjfs_parent + 0x78), 87) + 16))
-            cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait else target, count=200000)
+            cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or (expect_idle and operation == 153) else target, count=200000)
             for page in kernel_pages:
                 cpu.mem_unmap(page, 4096)
             kernel_pages.clear()
+            if expect_idle and operation == 153:
+                assert not switched and (task, handle) == (pjfs_parent, 90)
+                assert word(task + 0x158) == 21 and word(task + 28) == resume
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+                events.append(dict(event="PJFS parent entered Idle", task=task, timer=handle, idle=word(0x203b5b4c)))
+                return events
             if reporter_wait:
                 assert not switched and word(task + 0x158) == 21 and word(task + 28) == resume
                 assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
@@ -1811,7 +1851,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert word(0xc0000098) == (runtime_counter if after_client_retries else 10005000)
                     entry = word(selected + 28)
                     expected_priority = 127
-                    if health_platform and (handle, operation) == (66, 153):
+                    if health_platform and not reply_address and (handle, operation) == (66, 153):
                         assert entry == 0x1029c and ready_tasks[selected] == 12
                         assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"report_diags"
                         expected_priority = 120
