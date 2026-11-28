@@ -409,6 +409,10 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     health_wait_reported = False
     platform_registers_read = False
     platform_attributes = XeplatAttributeSelection()
+    platform_queue_registered = False
+    platform_receives: list[PlatformReceive] = []
+    platform_endpoint = 0
+    platform_reporter = 0
     asm_sram: ctypes.Array[ctypes.c_char] | None = None
     svcsilo_mr802f0 = 0
     retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
@@ -451,7 +455,9 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                        svcsilo_board_word=svcsilo_board_word if is_exploratory_provider else None,
                                        asm_sram=asm_sram if is_exploratory_provider else None,
                                        xeplat_selector=platform_selector, platform_task=platform_child,
-                                       platform_attributes=platform_attributes if platform_selector is not None else None)
+                                       platform_attributes=platform_attributes if platform_selector is not None else None,
+                                       platform_receives=platform_receives if platform_queue_registered else None,
+                                       xeplat_endpoint=platform_endpoint, root_switch_expected=active == platform_reporter)
         events.extend(turn)
         if reposted is not None:
             replacement, = reposted
@@ -481,6 +487,16 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                 assert platform_attributes.group == platform_attributes.reads == 3
                 events.append(dict(event="exploratory cold platform queue registered", task=platform_child,
                                    attributes=platform_attributes.reads, cursor=row["cursor"]))
+                platform_queue_registered = True
+            if event == "xeplat registration reply":
+                assert active == platform_child and platform_queue_registered and not platform_endpoint
+                assert row["response_word"] == 0
+                platform_endpoint = int(row["target"])
+            if event == "xeplat listener waiting with reporter selected":
+                assert platform_endpoint and len(platform_receives) == 1
+                platform_reporter = int(row["selected"])
+            if event == "PJFS reporter yielded to kernel root":
+                assert active == platform_reporter and platform_endpoint
                 return events
             if event != "runtime resource lookup reply":
                 continue
@@ -512,7 +528,7 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                 semaphore, = (entry for entry in turn if entry["event"] == "native svcsILO semaphore acquire")
                 events.append(dict(event="exploratory cold platform board reads completed", task=platform_child,
                                    svcsilo=provider, sram_target=row["target"], semaphore=semaphore["handle"]))
-            if name in retry_intervals and status == 138:
+            if name in retry_intervals and status == 138 and (active != platform_child or row is turn[-1]):
                 pending_retries[active] = row
             if active in targets and name == CLIENT_SERVICE:
                 assert status == 0 and row["target"] == tcpip_endpoint and active not in lookups
@@ -1414,7 +1430,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             svcsilo_board_word: int | None = None,
                             platform_task: int = 0,
                             platform_attributes: XeplatAttributeSelection | None = None,
-                            asm_sram: ctypes.Array[ctypes.c_char] | None = None) -> list[dict[str, int | str]]:
+                            asm_sram: ctypes.Array[ctypes.c_char] | None = None,
+                            root_switch_expected: bool = False) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1667,6 +1684,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            physical=physical + offset, size=size, value=value))
 
     platform_send: PlatformSend | None = None
+    server = 0
     readings_probe: DeviceReadingsProbe | None = None
     readings_registration: ReadingsSemaphoreRegistration | None = None
 
@@ -2056,9 +2074,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
     switched = False
 
     def on_return(machine: Uc, pc: int, size: int, data: object) -> None:
-        """Stop before the scheduler returns to a different user context."""
+        """Stop before the scheduler returns to a different task context."""
         nonlocal switched
-        if word(0x203b5b4c) != task and machine.reg_read(UC_ARM_REG_SPSR) & 31 == 16:
+        mode = machine.reg_read(UC_ARM_REG_SPSR) & 31
+        if word(0x203b5b4c) != task and (mode == 16 or root_switch_expected and mode == 31):
             switched = True
             machine.emu_stop()
 
@@ -2183,9 +2202,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                         events.append(dict(event="exploratory modeled HEALTH logging failure", task=task,
                                            name=name, status=12, resume=resume))
                         continue
-            if (after_filesystem and partition == 17 and xeplat_selector is not None and (handle, operation) == (63, 59)):
+            is_platform_receive = server and operation == 59 and object_record(guest.reg_read(UC_ARM_REG_R3)) == server
+            if after_filesystem and partition == 17 and xeplat_selector is not None and is_platform_receive:
                 assert platform_receives is not None and not platform_receives
-                assert object_record(69) == server and guest.reg_read(UC_ARM_REG_R3) == 69
+                assert is_cold_platform_task or (handle, guest.reg_read(UC_ARM_REG_R3)) == (63, 69)
                 platform_receives.append(PlatformReceive.capture(
                     cpu, guest, task, server, object_record(handle), prefix, guest.reg_read(UC_ARM_REG_R5)))
             if collect_sends is not None and operation == 152:
@@ -2447,12 +2467,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     region_row, = [r for r in matches if r[0] == 1 and r[2] <= local <= r[2] + r[3] - 48]
                     if partition == 17:
                         assert region_row[2:5] == (0x5b000, 0x20000, 236)
-                        registration_name, registration_handle, registration_label = "xeplat_service", 70, "xeplat"
-                        server = object_record(69)
+                        registration_name, registration_label = "xeplat_service", "xeplat"
+                        server_handle, = (int(row["r3"]) for row in events
+                                          if row.get("operation") == 58 and row.get("status") == 0)
+                        registration_handle, = struct.unpack("<I", guest.mem_read(prefix + local + 20, 4))
+                        assert is_cold_platform_task or (server_handle, registration_handle) == (69, 70)
+                        server = object_record(server_handle)
                         peer = object_record(registration_handle)
-                        assert (word(server), word(peer)) == (69 << 6 | 2, 70 << 6 | 2)
+                        assert (word(server), word(peer)) == (server_handle << 6 | 2, registration_handle << 6 | 2)
                         assert word(server + 16) == peer and word(peer + 16) == server
-                        assert any(row.get("operation") == 58 and row.get("r3") == 69 and row["status"] == 0 for row in events)
                     elif partition == 13:
                         assert region_row[2:5] == (0xd4000, 0x300000, 192)
                         registration_name, registration_handle, registration_label = "fss_VAS", 0, "FSS"
@@ -2734,7 +2757,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             reporter_wait = (after_filesystem and partition == 12 and (handle, operation) == (91, 153)
                              and task == word(local_slot(cpu, word(pjfs_parent + 0x78), 87) + 16))
             idle_timer_wait = expect_idle and operation == 153 and word(object_record(handle)) & 63 == 7
-            xeplat_listen = expect_idle and partition == 17 and (handle, operation) == (1, 56)
+            xeplat_listen = (expect_idle or is_cold_platform_task and server) and partition == 17 and (handle, operation) == (1, 56)
             cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait or xeplat_listen else target, count=200000)
             for page in kernel_pages:
                 cpu.mem_unmap(page, 4096)
@@ -2749,14 +2772,33 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                    sender_selected=int(not switched), cursor=word(request + 36)))
                 inet_request = 0
             if xeplat_listen:
-                assert not switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
                 assert word(task + 0x158) == 21 and word(task + 28) == resume and word(task + 0x118) == 0
                 posted = [row for row in events if row.get("operation") == 59]
-                assert [(row["handle"], row["r3"], row["status"]) for row in posted] == [(63, 69, 0), (68, 67, 0)]
-                for record in (object_record(63), object_record(68)):
+                assert len(posted) == 2 and all(row["status"] == 0 for row in posted)
+                receive_handle, notify_request_handle = (int(row["handle"]) for row in posted)
+                assert object_record(int(posted[0]["r3"])) == server
+                for record in (object_record(receive_handle), object_record(notify_request_handle)):
                     assert (word(record + 32) << 9) & 0xffffffff == task
-                events.append(dict(event="xeplat listener entered Idle", task=task, server=server,
-                                   receive=object_record(63), idle=word(0x203b5b4c)))
+                if is_cold_platform_task:
+                    assert switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b0b0c
+                    assert platform_receives is not None and len(platform_receives) == 1
+                    assert platform_receives[0].request == object_record(receive_handle)
+                    selected = word(0x203b5b4c)
+                    assert ready_tasks is not None and ready_tasks[selected] == 12 and word(selected + 0x90) == 120
+                    assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"report_diags"
+                    stack, entry = struct.unpack("<2I", cpu.mem_read(selected + 24, 8))
+                    assert cpu.reg_read(UC_ARM_REG_LR) == entry
+                    cpu.hook_del(dispatch_hook)
+                    dispatch_hook = None
+                    cpu.emu_start(0x200b0b0c, entry, count=1)
+                    assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == (stack, entry)
+                    events.append(dict(event="xeplat listener waiting with reporter selected", task=task,
+                                       selected=selected, server=server, receive=object_record(receive_handle)))
+                else:
+                    assert not switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+                    assert [(row["handle"], row["r3"]) for row in posted] == [(63, 69), (68, 67)]
+                    events.append(dict(event="xeplat listener entered Idle", task=task, server=server,
+                                       receive=object_record(receive_handle), idle=word(0x203b5b4c)))
                 return events
             if idle_timer_wait:
                 assert not switched and word(task + 0x90) == 127
@@ -2767,11 +2809,25 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 events.append(dict(event=label, task=task, timer=handle, idle=word(0x203b5b4c)))
                 return events
             if reporter_wait:
-                assert not switched and word(task + 0x158) == 21 and word(task + 28) == resume
-                assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+                assert word(task + 0x158) == 21 and word(task + 28) == resume
                 calls = [(r["handle"], r["operation"], r["status"]) for r in events if r["event"] == "initial task supervisor reply"]
                 assert calls == [(6, 72, 0), (6, 67, 0), (91, 70, 0)]
-                events.append(dict(event="PJFS reporter entered Idle", task=task, timer=91, idle=word(0x203b5b4c)))
+                selected = word(0x203b5b4c)
+                if root_switch_expected:
+                    assert switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b0b0c
+                    assert cpu.reg_read(UC_ARM_REG_SPSR) & 31 == 31 and word(selected + 0x90) == 50
+                    assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"Initial"
+                    stack, entry = struct.unpack("<2I", cpu.mem_read(selected + 24, 8))
+                    assert cpu.reg_read(UC_ARM_REG_LR) == entry
+                    cpu.hook_del(dispatch_hook)
+                    dispatch_hook = None
+                    cpu.emu_start(0x200b0b0c, entry, count=1)
+                    assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == (stack, entry)
+                    events.append(dict(event="PJFS reporter yielded to kernel root", task=task, timer=91,
+                                       selected=selected, pc=entry, stack=stack))
+                else:
+                    assert not switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+                    events.append(dict(event="PJFS reporter entered Idle", task=task, timer=91, idle=selected))
                 return events
             if switched:
                 stop = cpu.reg_read(UC_ARM_REG_PC)
