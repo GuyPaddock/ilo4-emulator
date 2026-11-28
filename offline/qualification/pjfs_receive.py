@@ -22,8 +22,9 @@ class ClientSend:
     page: bytes
     header: bytes
     resume: int
-    buffer_physical: int
-    buffer_page: bytes
+    capacity: int
+    destination: int
+    buffers: dict[int, tuple[int, bytes]]
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int) -> "ClientSend":
@@ -37,13 +38,16 @@ class ClientSend:
         kind, payload, size, completed = struct.unpack_from("<4I", page, offset)
         assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
-        assert (kind, count, done) == (129, 64, 0) and destination % 4096 <= 4096 - count
-        buffer_pte = page_descriptor(cpu, prefix + (destination & ~4095))
-        assert buffer_pte & 4095 == 0xffe and buffer_pte != pte
-        buffer_physical = buffer_pte & ~4095
+        assert (kind, done) == (129, 0) and count in (40, 64)
+        buffers = {}
+        for address in range(destination & ~4095, destination + count, 4096):
+            entry = page_descriptor(cpu, prefix + address)
+            assert entry & 4095 == 0xffe
+            physical = entry & ~4095
+            buffers[address] = physical, bytes(cpu.mem_read(physical, 4096))
         return cls(task, word(cpu, task + 0x118), local, pte & ~4095, page,
                    page[payload - base:payload - base + size], guest.reg_read(UC_ARM_REG_PC),
-                   buffer_physical, bytes(cpu.mem_read(buffer_physical, 4096)))
+                   count, destination, buffers)
 
 
 @dataclass
@@ -105,9 +109,8 @@ class ServiceReply:
 
     receive: ServiceReceive
     worker_page: bytes
-    expected_stack: bytes
-    expected_buffer: bytes
-    buffer_address: int
+    expected: dict[int, bytearray]
+    final_length: int
     mapped: int = 0
 
     @classmethod
@@ -115,26 +118,33 @@ class ServiceReply:
         """Build expected client pages solely from the submitted descriptors and worker data."""
         client = receive.client
         assert cpu.mem_read(client.physical, 4096) == client.page
-        assert cpu.mem_read(client.buffer_physical, 4096) == client.buffer_page
+        pages = {client.physical: bytearray(client.page)}
+        for physical, original in client.buffers.values():
+            assert cpu.mem_read(physical, 4096) == original
+            pages[physical] = bytearray(original)
         worker = bytes(cpu.mem_read(receive.physical, 4096))
-        expected = bytearray(client.page)
-        buffer = bytearray(client.buffer_page)
-        for index, size, kind in ((4, 16, 1), (5, 64, 129)):
+        expected = pages[client.physical]
+        for index, size, kind in ((4, 16, 1), (5, client.capacity, 129)):
             offset = client.descriptor % 4096 + index * 16
             source_kind, source, length, completed = struct.unpack_from("<4I", worker, receive.descriptor % 4096 + index * 16)
             dest_kind, dest, capacity, previous = struct.unpack_from("<4I", expected, offset)
-            assert (source_kind, length, completed) == (kind, size, 0)
+            assert (source_kind, completed) == (kind, 0) and 0 < length <= size
+            if index == 4 or client.capacity == 64:
+                assert length == size
             assert (dest_kind, capacity, previous) == (kind, size, 0)
+            size = length
             assert source // 4096 == receive.descriptor // 4096 and source % 4096 <= 4096 - size
             if index == 4:
                 assert dest // 4096 == client.descriptor // 4096 and dest % 4096 <= 4096 - size
-            destination = expected if index == 4 else buffer
-            destination[dest % 4096:dest % 4096 + size] = worker[source % 4096:source % 4096 + size]
+            for position in range(size):
+                address = dest + position
+                physical = client.physical if index == 4 else client.buffers[address & ~4095][0]
+                pages[physical][address % 4096] = worker[source % 4096 + position]
             struct.pack_into("<I", expected, offset + 12, size)
-        return cls(receive, worker, bytes(expected), bytes(buffer), dest)
+        return cls(receive, worker, pages, length)
 
     def backing(self, cpu: Uc, address: int) -> int:
-        """Admit each of the three reply aliases against its owner's captured physical page."""
+        """Verify the descriptor aliases and any additional destination pages before access."""
         receive, client = self.receive, self.receive.client
         pc = cpu.reg_read(UC_ARM_REG_PC)
         if self.mapped < 2:
@@ -148,22 +158,25 @@ class ServiceReply:
                 assert pc == 0x200a38a8 and cpu.reg_read(UC_ARM_REG_R10) == address
                 physical, local, prior = client.physical, client.descriptor + 64, client.page
         else:
-            assert self.mapped == 2 and pc == 0x200b2fec and cpu.reg_read(UC_ARM_REG_R0) == address
+            assert pc in (0x200b2fec, 0x200b301c) and cpu.reg_read(UC_ARM_REG_R0) == address
             assert word(cpu, 0x203b5b4c) == client.task
-            physical, local, prior = client.buffer_physical, self.buffer_address, client.buffer_page
+            local = address & 0x1ffffff
+            assert client.destination <= local < client.destination + client.capacity
+            physical, prior = client.buffers[local & ~4095]
         assert address & 0x1ffffff == local and page_descriptor(cpu, address & ~4095) == physical | 0xffe
         assert cpu.mem_read(physical, 4096) == prior
         self.mapped += 1
         return physical
 
     def completed(self, cpu: Uc) -> dict[str, int | str]:
-        """Check both client pages and the return of its original request object."""
+        """Check every client page and the return of its original request object."""
         receive, client = self.receive, self.receive.client
-        assert self.mapped == 3 and cpu.mem_read(client.physical, 4096) == self.expected_stack
-        assert cpu.mem_read(client.buffer_physical, 4096) == self.expected_buffer
+        assert self.mapped == 1 + len(self.expected)
+        for physical, expected in self.expected.items():
+            assert cpu.mem_read(physical, 4096) == expected
         assert word(cpu, client.task + 0x118) == client.request and word(cpu, client.task + 28) == client.resume
         assert word(cpu, receive.request + 40) == word(cpu, client.request + 40) == 0
         assert word(cpu, receive.request + 36) == receive.descriptor + 96
         assert word(cpu, client.request + 36) == client.descriptor + 96
         return dict(event="PJFS client reply completed", task=client.task, worker=receive.worker,
-                    status=0, first_bytes=16, second_bytes=64, resume=client.resume)
+                    status=0, first_bytes=16, second_bytes=self.final_length, resume=client.resume)
