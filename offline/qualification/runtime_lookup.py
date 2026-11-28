@@ -14,7 +14,9 @@ PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 
                       "MRD1000": (122, 0xd1000000, 0xd1000fff), "MRC0000": (88, 0xc0000000, 0xc0000fff),
                       "MR80000": (25, 0x80000000, 0x80000fff),
                       "MR80200": (36, 0x80200000, 0x80200fff),
-                      "MR802F0": (38, 0x802f0000, 0x802f0fff)}
+                      "MR802F0": (38, 0x802f0000, 0x802f0fff),
+                      "MR80FC0": (72, 0x80fc0000, 0x80fc0fff),
+                      "MRC0010": (101, 0xc0010000, 0xc0010fff)}
 
 def launch_filenames(image: bytes) -> dict[int, str]:
     """Index application filenames by the owner in each stock launch record."""
@@ -102,7 +104,7 @@ class RuntimeLookup:
         if tcpip_endpoint:
             allowed.update(PHYSICAL_RESOURCES)
             allowed.update(("xeplat_service", "iLOEvents", "NetworkService", "uefi_api"))
-            if partition == 26:
+            if partition in (2, 26):
                 allowed.add(NETWORK_CONFIGURATION)
         if xeplat_endpoint:
             if partition in (4, 8, 9, 14, 23, 27, 38, 47, 49):
