@@ -94,7 +94,7 @@ class FyiRegion:
 
     def verify_lookup(self, cpu: Uc, first: bytes, *following: bytes) -> None:
         """Check each completed scan, its status access, and the full shared table."""
-        names = (b"svcsILO", b"exit", b"backup", b"zlib", b"fum")
+        names = (b"svcsILO", b"exit", b"backup", b"zlib", b"fum", b"VCom")
         assert 2 <= len(self.labels) - 1 <= len(names) and self.labels[1:] == names[:len(self.labels) - 1]
         reads = []
         writes = []

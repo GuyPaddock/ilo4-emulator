@@ -89,6 +89,15 @@ class RuntimeLookup:
             allowed.add("MRD1000")
         if partition == 18:
             allowed.add("uefi_api")
+        if xeplat_endpoint:
+            if partition in (4, 8, 9, 14, 23, 27, 38, 47, 49):
+                allowed.add("BB_VCOM_MSG_Q")
+            if partition in (2, 4, 5, 8, 9, 14, 27, 43, 47, 49):
+                allowed.add("MRFYIRAM")
+            if partition in (20, 28, 32, 39):
+                allowed.add("xeplat_service")
+            if partition == 25:
+                allowed.add("MR80000")
         assert name in allowed and page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()
         endpoint = xeplat_endpoint if name == "xeplat_service" else 0

@@ -21,6 +21,7 @@ from root_timer import check_retry_deadline, resume_from_idle
 from runtime_lookup import CLIENT_SERVICE, RuntimeLookup, launch_filenames
 from runtime_retry_bound import RetryWitness
 from startup_region import SenderPacket, StartupRegion
+from xeplat_receive import PlatformReceive, PlatformSend
 
 
 @dataclass(frozen=True)
@@ -328,6 +329,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     rom_sends: list[ClientSend] = []
     fyi_views: dict[int, FyiRegion] = {}
     xeplat_endpoint = 0
+    platform_receives: list[PlatformReceive] = []
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
             observe_tcpip_retry: bool = False, vsp_timeout: bool = False, expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
@@ -340,6 +342,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
                                        after_filesystem=True, filename=filenames[tasks[task]], waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter, xeplat_selector=xeplat_selector, xeplat_endpoint=xeplat_endpoint,
+                                       platform_receives=platform_receives,
                                        fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
@@ -967,7 +970,9 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                             before = latest.get(owner, {})
                             interval = (5 << 32) if before.get("name") in ("iLOEvents", "TM_SVC") else (1 << 29)
                             address = 0
-                            if before.get("name") in (CLIENT_SERVICE, "xeplat_service", "__ghs_VFSClientConnection", "NetworkService", "uefi_api", "iLOEvents", "TM_SVC"):
+                            if before.get("response_word") == 138 and before.get("name") in (
+                                    CLIENT_SERVICE, "xeplat_service", "__ghs_VFSClientConnection",
+                                    "NetworkService", "uefi_api", "iLOEvents", "TM_SVC"):
                                 address = int(before["descriptor"]) + 20
                             solitary = word(owner + 0xa4) == 0 and word(owner + 0xa8) == 0
                             scheduled = run(owner, address, counter=counter, interval_q32=interval,
@@ -1060,6 +1065,15 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                 events.append(dict(event="HEALTH acquired published xeplat endpoint", task=owner,
                                                    handle=result["handle"], target=xeplat_endpoint, server=server,
                                                    board_counter=counter))
+                            if owner == health and result["event"] == "xeplat request queued":
+                                platform, = platform_receives
+                                partitions_in_order = [tasks[int(row["task"])] for row in events
+                                                       if row["event"] in ("xeplat received request", "xeplat request queued")]
+                                assert partitions_in_order == [47, 4, 23, 27, 49, 8]
+                                assert len(platform.waiting) == 5 and word(platform.worker + 0x158) == 0
+                                events.append(dict(event="HEALTH blocked on first xeplat request", task=health,
+                                                   request=result["request"], receiver=platform.request,
+                                                   board_counter=counter))
                                 break
                         else:
                             raise AssertionError("Peer did not reach its named endpoint lookup")
@@ -1094,7 +1108,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False, observe_tcpip_retry: bool = False, vsp_timeout: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None, xeplat_selector: int | None = None,
-                            xeplat_endpoint: int = 0) -> list[dict[str, int | str]]:
+                            xeplat_endpoint: int = 0, platform_receives: list[PlatformReceive] | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1302,6 +1316,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            physical=physical + offset, size=size, value=value))
         return value
 
+    platform_send: PlatformSend | None = None
+
     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
         """Expose an observed small-page translation using the constructor's physical DRAM."""
         nonlocal first_write, copy_destination, sram_read
@@ -1369,6 +1385,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             assert machine is guest and current == task and access == UC_MEM_READ_UNMAPPED
             assert address == page + 8 and size == 1 and page_descriptor(cpu, page) == 0x800f0ff2
             guest.mmio_map(page, 4096, read_i2c_sample, 1, reject_i2c_write, 1)
+            return True
+        if machine is cpu and platform_send is not None and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8):
+            assert platform_receives is not None and access == UC_MEM_READ_UNMAPPED and size == 4
+            platform, = platform_receives
+            physical = platform.backing(cpu, address, platform_send)
+            assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+            kernel_pages.append(page)
             return True
         if machine is cpu and filesystem_path and page & ~0x1ffffff != prefix:
             assert access == UC_MEM_READ_UNMAPPED and size == 4 and waiting_receive is not None
@@ -1670,6 +1694,24 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 record = object_record(handle)
                 assert word(record + 32) == lookups.endpoint
                 lookups.client_sends.append(ClientSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3)))
+            if (xeplat_endpoint and operation == 152 and handle != 5
+                    and word(object_record(handle) + 32) == xeplat_endpoint):
+                assert platform_receives is not None and fyi is not None and fyi_views is not None
+                if partition == 47:
+                    fyi.verify_append(cpu, b"VCom")
+                    for view in fyi_views.values():
+                        if view.physical_record == fyi.physical_record:
+                            view.labels = fyi.labels
+                    events.append(dict(event="NVDIMM FYI append", task=task, label="VCom", offset=100))
+                else:
+                    fyi.verify_lookup(cpu, b"VCom")
+                    events.append(dict(event="xeplat client FYI lookup", task=task, partition=partition, offset=100))
+                platform_send = PlatformSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3))
+            if (after_filesystem and partition == 17 and xeplat_selector is not None and (handle, operation) == (63, 59)):
+                assert platform_receives is not None and not platform_receives
+                assert object_record(69) == server and guest.reg_read(UC_ARM_REG_R3) == 69
+                platform_receives.append(PlatformReceive.capture(
+                    cpu, guest, task, server, object_record(handle), prefix, guest.reg_read(UC_ARM_REG_R5)))
             if collect_sends is not None and operation == 152:
                 collect_sends.append(ClientSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3)))
             if posix is not None and operation == 153:
@@ -1810,7 +1852,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert any(row.get("operation") == 19 and row.get("r3") == source and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source), object_record(handle), prefix,
                                                   (source, handle), {6: 0x1000, 10: 0x4000, 17: 0x3000, 22: 0x8000}[partition])
-            if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition in (3, 22, 23) and handle == 26)):
+            if after_filesystem and operation == 21 and handle != 256 and (health_platform or partition == 9 or (partition in (3, 22, 23) and handle == 26)):
                 source_handle, device_local, device_physical, device_name = {
                     10: (52, 0x1f00000, 0x80000000, "MR80000"),
                     12: (53, 0x1f02000, 0x80200000, "MR80200"),
@@ -2035,7 +2077,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            e["handle"] == guest.reg_read(UC_ARM_REG_R3) for e in events)
                 fyi = FyiRegion.before_mapping(cpu, object_record(guest.reg_read(UC_ARM_REG_R3)),
                                                object_record(handle), word(task + 0x78), 0x5d000)
-            if after_filesystem and partition in (1, 3, 10, 13, 16, 22, 23, 31, 37, 38, 42, 44) and (handle, operation) == (256, 21):
+            fyi_remap = xeplat_endpoint and partition == 23 and (handle, operation) == (256, 21)
+            platform_client = xeplat_endpoint and partition in (4, 8, 27, 47, 49)
+            if fyi_remap:
+                assert fyi is not None and word(object_record(handle) + 32) == fyi.virtual_record
+                assert word(object_record(guest.reg_read(UC_ARM_REG_R3)) + 32) == fyi.physical_record
+                fyi.check_mapping(cpu, prefix)
+            if (after_filesystem and not fyi_remap and (platform_client or partition in (1, 3, 10, 13, 16, 22, 23, 31, 37, 38, 42, 44))
+                    and (handle, operation) == (256, 21)):
                 acquired = guest.reg_read(UC_ARM_REG_R3)
                 assert pjfs_parent
                 labels = (f"{pjfs_parent:08x}".encode("ascii"), b"svcsILO")
@@ -2046,7 +2095,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, owner) == (3, partition) and index < region_count
                 kind, attributes, local_base, length, segment = struct.unpack("<5I", cpu.mem_read(regions + index * 32, 20))
                 assert (kind, attributes, length, segment) == (0, 263, 16384, 0xffffffff)
-                if partition in (1, 3, 31, 37, 42):
+                if platform_client or partition in (1, 3, 31, 37, 42):
                     assert fyi_views is not None
                     target = word(object_record(acquired) + 32)
                     labels, = {view.labels for view in fyi_views.values() if view.physical_record == target}
@@ -2380,6 +2429,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                        receive_request=waiting_receive.request, client=task, selected=selected,
                                        header_bytes=72, path_bytes=len(filesystem_path)))
                     return events
+                if platform_send is not None:
+                    assert platform_receives is not None
+                    platform, = platform_receives
+                    events.append(platform.complete(cpu, platform_send))
+                    return events
                 if health_platform and (handle, operation) == (66, 153):
                     assert word(task + 0x158) == 21
                     return events
@@ -2552,18 +2606,23 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, unused, count) == (130, 0, 1)
                 assert word(request + 36) == nested + 16
                 events.append(dict(event="PJFS FYI reference returned", handle=acquired, name=name))
-            if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition in (3, 22, 23) and handle == 26)):
+            if after_filesystem and operation == 21 and handle != 256 and (health_platform or partition == 9 or (partition in (3, 22, 23) and handle == 26)):
                 assert result == 0 and word(device_view + 48) == device_region and word(device_view + 60) == 1
                 assert page_descriptor(cpu, prefix + device_local) == device_physical | 0xff2
                 owner_name = {8: "HEALTH", 9: "i2c", 22: "romchf", 23: "FUM", 3: "DHCPv6"}[partition]
                 events.append(dict(event=f"{owner_name} {device_name} mapping", local=device_local, physical=device_physical, pages=1))
-            if fyi is not None and (handle, operation) == (256, 21):
+            if fyi_remap:
+                assert fyi is not None and result == 37
+                fyi.check_mapping(cpu, prefix)
+                events.append(dict(event="FUM FYI binding retained", task=task, status=result, local=fyi.local))
+            if fyi is not None and not fyi_remap and (handle, operation) == (256, 21):
                 assert result == 0
                 fyi.check_mapping(cpu, prefix)
-                if fyi_views is not None and partition in (1, 3, 10, 16, 22, 23, 31, 37, 42, 44):
+                if fyi_views is not None and (platform_client or partition in (1, 3, 10, 16, 22, 23, 31, 37, 42, 44)):
                     assert task not in fyi_views
                     fyi_views[task] = fyi
-                events.append(dict(event={1: "DVI FYI mapping", 12: "PJFS FYI mapping", 38: "discovery FYI mapping",
+                events.append(dict(event={1: "DVI FYI mapping", 4: "embedded media FYI mapping", 8: "HEALTH FYI mapping",
+                                          27: "console FYI mapping", 47: "NVDIMM FYI mapping", 49: "PMCI FYI mapping", 12: "PJFS FYI mapping", 38: "discovery FYI mapping",
                                           31: "SNTP FYI mapping", 37: "rsyslog FYI mapping", 42: "REST events FYI mapping",
                                           3: "DHCPv6 FYI mapping", 23: "FUM FYI mapping", 44: "SSH FYI mapping",
                                           13: "FSS FYI mapping", 16: "VSP FYI mapping", 10: "backup FYI mapping", 22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
