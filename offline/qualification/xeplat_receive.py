@@ -2,12 +2,15 @@
 
 import struct
 from dataclasses import dataclass, field
+from typing import Literal
 
 from unicorn import Uc
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
 
 from initial_task_services import page_descriptor
 from retry_lookup import word
+
+HealthStartupBoundary = Literal["blackbox", "device-readings"]
 
 
 @dataclass

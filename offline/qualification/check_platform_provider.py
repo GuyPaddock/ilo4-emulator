@@ -1,4 +1,4 @@
-"""Check the stock platform and network service callers in their own partitions."""
+"""Check the stock platform, network and logging service callers in their partitions."""
 
 import hashlib
 import struct
@@ -13,14 +13,44 @@ from runtime_lookup import launch_filenames
 from stock_tail import IMAGE_HASH
 
 
+def check_blackbox_worker(cpu: Uc, stack: int, registration: int) -> None:
+    """Run BLACKBOX's worker constructor and its entry through registration arguments.
+
+    Args:
+        cpu: Fresh stock blackbox partition machine.
+        stack: Base of the staged 8 KiB stack mapping.
+        registration: Process-local address of the shared service registrar.
+    """
+    registers = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
+    flag, = struct.unpack("<I", cpu.mem_read(0x68120, 4))
+    assert flag == 0x68750
+    cpu.reg_write(UC_ARM_REG_SP, stack + 4096)
+    cpu.emu_start(0x20904, 0x17a54d8, count=32)
+    assert cpu.reg_read(UC_ARM_REG_PC) == 0x17a54d8
+    priority, entry, argument, stack_size = (cpu.reg_read(register) for register in registers)
+    assert (priority, entry, argument, stack_size) == (127, 0x207fc, 0, 12288)
+    name, result = struct.unpack("<II", cpu.mem_read(cpu.reg_read(UC_ARM_REG_SP), 8))
+    assert bytes(cpu.mem_read(name, 11)) == b"bb_service\0" and result == 0x83dc4
+    assert cpu.mem_read(flag, 4) == struct.pack("<I", 1)
+
+    cpu.mem_write(flag, bytes(4))
+    cpu.reg_write(UC_ARM_REG_SP, stack + 8192 - 4)
+    cpu.emu_start(entry, registration, count=32)
+    assert cpu.reg_read(UC_ARM_REG_PC) == registration
+    name, handler, request_size, response_size = (cpu.reg_read(register) for register in registers)
+    assert bytes(cpu.mem_read(name, 9)) == b"BLACKBOX\0"
+    assert (handler, request_size, response_size) == (0x20598, 4164, 4164)
+    assert cpu.mem_read(flag, 4) == struct.pack("<I", 1)
+
+
 def check_platform_provider(image: bytes) -> None:
-    """Execute argument preparation at both calls, stopping before each callee executes."""
+    """Execute the service callers up to their shared registration routine."""
     assert __debug__ and hashlib.sha256(image).hexdigest() == IMAGE_HASH
     offset = 0x16596fc
     translate = offset - 0x3d85000
     partitions, = struct.unpack_from("<I", image, offset + 4)
     filenames = launch_filenames(image)
-    assert (filenames[17], filenames[2]) == ("svcsHost.elf", "stackvas.elf")
+    assert (filenames[17], filenames[2], filenames[34]) == ("svcsHost.elf", "stackvas.elf", "blackbox.elf")
     stack = 0x4000000
 
     def new_partition(partition: int) -> Uc:
@@ -94,7 +124,9 @@ def check_platform_provider(image: bytes) -> None:
         network.emu_start(0x125b0, destination, count=4)
         assert network.reg_read(UC_ARM_REG_PC) == destination
 
+    check_blackbox_worker(new_partition(34), stack, registration)
+
 
 if __name__ == "__main__":
     check_platform_provider(Path(sys.argv[1]).read_bytes())
-    print("Matched svcsHost and STACKVAS task operands and shared registration target")
+    print("Matched svcsHost, STACKVAS and BLACKBOX task operands and shared registration target")

@@ -19,24 +19,25 @@ from check_root_boot import check_root_boot
 from runtime_lookup import CLIENT_SERVICE
 from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel
+from xeplat_receive import HealthStartupBoundary
 
 
 def check_network_startup(firmware: Path, elf: Path, through_health: bool,
-                          explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
+                          explore_health_to: HealthStartupBoundary | None = None) -> list[dict[str, int | str]]:
     """Verify the stock launcher decision and, optionally, the client-visible result.
 
     Args:
         firmware: Pinned v2.77 firmware image.
         elf: Pinned stock application ELF.
         through_health: Continue to HEALTH's first request to xeplat.
-        explore_health_platform_reply: Supply the observed platform reply and check the native BLACKBOX lookup.
+        explore_health_to: Supply the observed platform reply and check the selected later boundary.
 
     Returns:
         Native instruction observations in execution order.
     """
     image = elf.read_bytes()
     assert __debug__ and hashlib.sha256(image).hexdigest() == IMAGE_HASH
-    assert through_health or not explore_health_platform_reply
+    assert through_health or not explore_health_to
     events: list[dict[str, int | str]] = []
     exploration: list[dict[str, int | str]] = []
 
@@ -91,7 +92,7 @@ def check_network_startup(firmware: Path, elf: Path, through_health: bool,
             board_page=produce_board_page(firmware, 0x1B1C), hold_retry_clock=through_health,
             sram_fill=0 if through_health else None, i2c_inputs=(4, 5) if through_health else None,
             dhcp_counter=12885025344 if through_health else None, xeplat_selector=234 if through_health else None,
-            attach_observers=attach, explore_health_platform_reply=explore_health_platform_reply,
+            attach_observers=attach, explore_health_to=explore_health_to,
         )
         if through_health:
             rows = [json.loads(line) for line in trace.read_text().splitlines()]
@@ -101,13 +102,25 @@ def check_network_startup(firmware: Path, elf: Path, through_health: bool,
                 and row.get("partition") == 8 and row.get("name") == CLIENT_SERVICE
             ]
             assert lookup_replies == [138] * 80
-            if explore_health_platform_reply:
+            if explore_health_to:
                 model, = [row for row in rows if row.get("event") == "exploratory modeled HEALTH platform reply"]
-                native, = [row for row in rows if row.get("name") == "BLACKBOX" and row.get("partition") == 8]
-                assert native["event"] == "runtime resource lookup reply" and native["response_word"] == 138
-                assert model["task"] == native["task"] and rows.index(model) < rows.index(native)
                 assert not any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
-                exploration.extend((model, native))
+                continuation = rows[rows.index(model) + 1:]
+                exploration.append(model)
+                if explore_health_to == "blackbox":
+                    native, = [row for row in continuation if row.get("name") == "BLACKBOX" and row.get("partition") == 8]
+                    assert native["event"] == "runtime resource lookup reply" and native["response_word"] == 138
+                    assert model["task"] == native["task"]
+                    exploration.append(native)
+                else:
+                    failures = [row for row in continuation if row.get("event") == "exploratory modeled HEALTH logging failure"]
+                    assert {row["name"] for row in failures} == {"BLACKBOX", "MRFYIRAM"}
+                    native, = [row for row in continuation if row.get("event") == "native HEALTH device readings initialized"]
+                    assert model["task"] == native["task"] and all(row["task"] == native["task"] for row in failures)
+                    assert native["pc"] == 0x6ed90
+                    assert native["stores"][0] == [0x6ece0, 0xbd000, 4]
+                    assert native["stores"][-1] == [0x6ed8c, 0xbe271, 1]
+                    exploration.extend((*failures, native))
             else:
                 assert any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
                 evidence = Path(__file__).resolve().parents[2] / "evidence/lifecycle/xeplat-selector.json.gz"
@@ -130,7 +143,13 @@ if __name__ == "__main__":
     stage = parser.add_mutually_exclusive_group()
     stage.add_argument("--through-health", action="store_true", help="also verify the longer selector replay")
     stage.add_argument("--explore-health-reply", action="store_true", help="replay an observed platform reply and run the BLACKBOX lookup")
+    stage.add_argument("--explore-device-readings", action="store_true", help="model logging failures and run the first HEALTH device-readings writes")
     options = parser.parse_args()
-    for event in check_network_startup(options.firmware, options.elf, options.through_health or options.explore_health_reply,
-                                       explore_health_platform_reply=options.explore_health_reply):
+    boundary: HealthStartupBoundary | None = None
+    if options.explore_device_readings:
+        boundary = "device-readings"
+    elif options.explore_health_reply:
+        boundary = "blackbox"
+    for event in check_network_startup(options.firmware, options.elf, options.through_health or boundary is not None,
+                                       explore_health_to=boundary):
         print(json.dumps(event))

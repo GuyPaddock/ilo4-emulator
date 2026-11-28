@@ -8,13 +8,16 @@
 flowchart TD
     boot[Kernel and application loader] --> health[HEALTH libc and its application frame]
     boot --> net[Native InetServer publication]
+    net --> logTask[BLACKBOX provider startup]
     boot --> pjfs[Native PJFS registration and configuration SRAM read]
     pjfs --> firstReply[First PJFS reply observed in exploratory boot]
     health --> request[Native HEALTH platform request]
     platform[xeplat provider with modeled board attributes] --> request
     request --> reply[Platform reply and parent continuation]
     reply --> blackbox[BLACKBOX lookup and logging-service initialization]
-    blackbox --> init[Continuous fan configuration and semaphore initialization]
+    logTask --> blackbox
+    blackbox --> readings[Shared device-readings initialization]
+    readings --> init[Continuous fan configuration and semaphore initialization]
     init --> fan[Fan child creation and scheduling]
     table[Populated board thermal table] --> pwm[First native PWM dispatch]
     fan --> pwm
@@ -1099,3 +1102,17 @@ cmp evidence/lifecycle/health-platform-reply.ndjson /tmp/holoshed-health-platfor
 `--through-health` checks the original trace, including the real queued platform request. [Explorer and control](offline/qualification/check_network_startup.py) · [Exploratory trace](evidence/lifecycle/health-platform-reply.ndjson)
 
 A separate probe supplied the same absence result and followed the retry branch. HEALTH armed timer 66 through operation 70 with Q32 arguments `(0, 536870912)`, corresponding to 125 ms, and waited on it in operation 153. The stock lookup code at local `0x188185c`–`0x18818c4` repeats status 138, reports repeated attempts and resets its diagnostic counter. The branch does not turn absence into success. The boot metadata names `blackbox.elf` in partition 34. HEALTH’s caller at `0x15574` enters the logging setup before the call at `0x15580` to the native fan initializer. Finding a reproducible route through the logging dependency is now on the path to that initializer.
+
+### BLACKBOX provider and the device-readings region
+
+The staged provider check runs partition 34’s stock constructor at `0x20904`. It requests a priority-127 `bb_service` child at `0x207fc` with a 12 KiB stack. The child’s entry writes 1 through the stock data pointer at `0x68120` and calls the shared registration routine at `0x1881164`. The verified call arguments are `BLACKBOX`, handler `0x20598`, and 4,164 bytes for both request and response. The check verifies the constructor operands and worker entry on one loaded partition. The emulator supplies the stack and selects each entry. The test stops before publication. In the older boot fixture, partition 34 is still in a TCP/IP-service retry when HEALTH requests `BLACKBOX`. [Provider check](offline/qualification/check_platform_provider.py)
+
+An exploratory run models a transport failure of 12 for the logging path’s `BLACKBOX` and `MRFYIRAM` lookups after the observed platform reply. The stock failure branches continue to the device-readings initializer. HEALTH’s operation 7 on handle 12 returns `0xbd000`. The stock page table maps the two declared `health_device_readings` pages to `0x22889000` and `0x2288a000` under this boot fixture. The explorer maps both guest pages onto the existing DRAM backing and records the stock stores on both pages. Loader metadata identifies the 8 KiB zero-initialized segment. The handle itself reports a one-page range, so the second page is checked against its own installed translation. The run stops after the final clear. Native logging-service publication, execution of the fan initializer and PWM dispatch remain open.
+
+Continuing that exploratory state reached a native operation-93 allocation followed by `reglink` for `health_device_readings_mutex_sem`, offering handle 75. The registration descriptor resides in HEALTH’s writable data at `0x157d44`. The generic lookup probe expects a stack descriptor and stopped before submitting this registration. The next check needs to follow the native ResourceManager transfer and the returned registration status.
+
+```sh
+python -B offline/qualification/check_network_startup.py /path/to/firmware.bin /path/to/app.elf \
+  --explore-device-readings > /tmp/holoshed-health-device-readings.ndjson
+cmp evidence/lifecycle/health-device-readings.ndjson /tmp/holoshed-health-device-readings.ndjson
+```

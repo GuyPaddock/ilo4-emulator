@@ -14,6 +14,7 @@ from fan_worker_creation import check_fan_creation, check_platform_region
 from fan_sleep import check_fan_sleep, check_scan_receive
 from initial_task_services import check_frame_admission, check_startup_services
 from dispatched_startup import check_dispatched_startup
+from xeplat_receive import HealthStartupBoundary
 
 
 def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp: int,
@@ -61,7 +62,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
                             startup_stage: str | None = None, hold_retry_clock: bool = False, sram_fill: int | None = None,
                             i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
                             xeplat_selector: int | None = None, inet_server: int = 0,
-                            explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
+                            explore_health_to: HealthStartupBoundary | None = None) -> list[dict[str, int | str]]:
     """Verify native stack initialization and the saved frames in their owning spaces."""
     bind_companions = startup_stage is not None
     activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "scan-endpoint", "scan-receive", "fan-epoch", "fan-create", "fan-region-child", "fan-platform", "fan-reload", "fan-path", "fan-broker")
@@ -222,7 +223,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         events.append(dict(event="first partition dispatch", partition=1, task=selected, pc=entry, sp=sp))
         events.extend(check_dispatched_startup(cpu, image, partitions, tasks, dram_base, dram, hold_retry_clock,
                                               sram_fill, i2c_inputs, dhcp_counter, xeplat_selector, inet_server,
-                                              explore_health_platform_reply=explore_health_platform_reply))
+                                              explore_health_to=explore_health_to))
         return events
     guests: dict[int, Uc] = {}
     assert len(health_buffer) == 1

@@ -10,6 +10,7 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
 
+from health_device_readings import DeviceReadingsProbe
 from i2c_board_sample import check_board_sample
 from initial_task_services import page_descriptor
 from posix_startup import PosixStartup
@@ -21,7 +22,7 @@ from root_timer import check_retry_deadline, resume_from_idle
 from runtime_lookup import CLIENT_SERVICE, RuntimeLookup, launch_filenames
 from runtime_retry_bound import RetryWitness
 from startup_region import SenderPacket, StartupRegion
-from xeplat_receive import PlatformReceive, PlatformSend
+from xeplat_receive import HealthStartupBoundary, PlatformReceive, PlatformSend
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
                              dram: ctypes.Array[ctypes.c_char], hold_retry_clock: bool = False, sram_fill: int | None = None,
                              i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
                              xeplat_selector: int | None = None, inet_server: int = 0,
-                             explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
+                             explore_health_to: HealthStartupBoundary | None = None) -> list[dict[str, int | str]]:
     """Check the initial tasks, queued replies and scheduler-driven HEALTH parent/child exchange."""
     def initial_task(partition: int) -> int:
         """Resolve the task through the partition’s boot record and its object owner."""
@@ -189,7 +190,7 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
         assert client_sent and not lookups.requests
         events.extend(check_server_registration(cpu, image, partitions, dram_base, dram, runnable_tasks,
                                                 pending, health_parent, transferred, retained, sram_fill, lookups.client_sends, i2c_inputs, dhcp_counter, xeplat_selector,
-                                                explore_health_platform_reply=explore_health_platform_reply))
+                                                explore_health_to=explore_health_to))
     return events
 
 
@@ -200,7 +201,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                               client_sends: list[ClientSend] | None = None,
                               i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
                               xeplat_selector: int | None = None, has_shared_boot_fyi: bool = False,
-                              explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
+                              explore_health_to: HealthStartupBoundary | None = None) -> list[dict[str, int | str]]:
     """Follow the native scheduler while HEALTH waits for the server endpoint."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -302,7 +303,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                 assert waiting_receive.worker == worker and waiting_receive.request == worker_request
                 events.extend(check_runtime_retries(cpu, image, partitions, dram_base, dram, tasks, pending,
                                                     client_sends, health, parent, client, waiting_receive, sram, i2c_inputs, dhcp_counter, xeplat_selector,
-                                                    explore_health_platform_reply=explore_health_platform_reply))
+                                                    explore_health_to=explore_health_to))
                 return events
             if row["event"] == "PJFS configuration SRAM read requested":
                 assert server and word(server + 12) == queue
@@ -329,7 +330,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                           health: int, pjfs_parent: int, pjfs_client: int,
                           waiting_receive: WaitingReceive, sram: SyntheticSram,
                           i2c_inputs: tuple[int, int] | None, dhcp_counter: int | None = None, xeplat_selector: int | None = None,
-                          explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
+                          explore_health_to: HealthStartupBoundary | None = None) -> list[dict[str, int | str]]:
     """Follow the scheduled clients through their lookups, deadlines and HEALTH's repeated request."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -361,7 +362,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        runtime_counter=counter, observe_tcpip_retry=observe_tcpip_retry, vsp_timeout=vsp_timeout, expect_idle=expect_idle, armed_handle=armed_handle, health_platform=platform_started and task == health,
                                        retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
                                        interval_q32=interval_q32,
-                                       explore_health_platform_reply=explore_health_platform_reply and task == health)
+                                       explore_health_to=explore_health_to if task == health else None)
 
     def health_queue_position(expected_ahead: int, expected_runnable: int = 48) -> dict[str, int | str]:
         """Walk the native priority-127 queue from the selected task to the recorded tail."""
@@ -993,8 +994,11 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                             events.extend(scheduled)
                             result = scheduled[-1]
                             latest[owner] = result
-                            if explore_health_platform_reply and owner == health and result.get("name") == "BLACKBOX":
+                            if explore_health_to == "blackbox" and owner == health and result.get("name") == "BLACKBOX":
                                 assert result["event"] == "runtime resource lookup reply" and result["response_word"] == 138
+                                return events + witness.controls
+                            if explore_health_to == "device-readings" and result["event"] == "native HEALTH device readings initialized":
+                                assert owner == health
                                 return events + witness.controls
                             if tasks[owner] == 17 and result.get("name") == CLIENT_SERVICE:
                                 attempt, = [r for r in scheduled if r["event"] == "svcsHost TCP/IP retry counter"]
@@ -1127,7 +1131,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             xeplat_endpoint: int = 0, platform_receives: list[PlatformReceive] | None = None,
                             inet_server: int = 0, retry_waiter_priorities: dict[int, int] | None = None,
                             has_shared_boot_fyi: bool = False,
-                            explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
+                            explore_health_to: HealthStartupBoundary | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1338,6 +1342,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         return value
 
     platform_send: PlatformSend | None = None
+    readings_probe: DeviceReadingsProbe | None = None
 
     inet_request = 0
     shared_fyi = FyiRegion.board_bounds(cpu) if has_shared_boot_fyi else None
@@ -1715,6 +1720,13 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     events.extend(check_sram_copy(cpu, guest, prefix, dram_base, ctypes.sizeof(dram)))
                     return events
                 raise
+            if readings_probe is not None and readings_probe.initialization_done:
+                assert not traps and word(0x203b5b4c) == task
+                events.append(dict(event="native HEALTH device readings initialized", task=task,
+                                   pc=guest.reg_read(UC_ARM_REG_PC),
+                                   physical_pages=readings_probe.mapped_pages,
+                                   stores=[list(store) for store in readings_probe.stores]))
+                return events
             assert traps == [2]
             traps.clear()
             handle = guest.reg_read(UC_ARM_REG_R0)
@@ -1755,11 +1767,23 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     fyi.verify_lookup(cpu, b"VCom")
                     events.append(dict(event="xeplat client FYI lookup", task=task, partition=partition, offset=100))
                 platform_send = PlatformSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3))
-                if explore_health_platform_reply:
+                if explore_health_to:
                     assert partition == 8
                     events.append(platform_send.replay_health_reply(cpu, guest, prefix))
+                    if explore_health_to == "device-readings":
+                        assert readings_probe is None
+                        readings_probe = DeviceReadingsProbe(task, prefix)
                     platform_send = None
                     continue
+            if readings_probe is not None and (handle, operation) == (5, 152):
+                local = guest.reg_read(UC_ARM_REG_R3)
+                lower, upper = word(task + 0x1ec), word(task + 0x1f0)
+                if lower <= local <= upper - 32:
+                    name = readings_probe.fail_logging_lookup(guest, local, lower, upper)
+                    if name is not None:
+                        events.append(dict(event="exploratory modeled HEALTH logging failure", task=task,
+                                           name=name, status=12, resume=resume))
+                        continue
             if (after_filesystem and partition == 17 and xeplat_selector is not None and (handle, operation) == (63, 59)):
                 assert platform_receives is not None and not platform_receives
                 assert object_record(69) == server and guest.reg_read(UC_ARM_REG_R3) == 69
@@ -2721,6 +2745,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             if frame_rows is None:
                 events.append(dict(event="initial task supervisor reply", partition=partition, handle=handle,
                                    operation=operation, resume=resume, status=result, r3=output))
+            if readings_probe is not None and (handle, operation) == (12, 7):
+                assert result == 0 and not readings_probe.mapped_pages
+                readings_probe.map_readings(cpu, guest, word(object_record(12) + 32), output, dram_base, dram, pages)
             for page, old in list(pages.items()):
                 if page_descriptor(cpu, page) != old:
                     guest.mem_unmap(page, 4096)
