@@ -3,7 +3,7 @@
 import ctypes
 import hashlib
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_READ_UNMAPPED, UC_MEM_WRITE_UNMAPPED, UC_ERR_READ_UNMAPPED, UC_MODE_ARM, Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
@@ -477,13 +477,50 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             assert (turn[-1]["handle"], turn[-1]["operation"], turn[-1]["state"]) == (4, 98, 5)
             assert i2c_inputs is not None
             if i2c_inputs[1] <= 5:
-                assert tasks[word(0x203b5b4c)] == 9
-            else:
-                assert word(0x203b5b4c) == waiting_receive.worker and len(backup_sends) == 2
-                selected = answer_backup()
-                daemon, = [r for r in turn if r.get("name") == "romchf_daemon"]
-                assert selected == daemon["child"] and tasks[selected] == 22
-                assert events[-1]["pc"] == daemon["entry"] and events[-1]["next_task"] == selected
+                i2c_task = word(0x203b5b4c)
+                assert tasks[i2c_task] == 9
+                following = run(i2c_task, counter=10192500)
+                assert (following[-1]["name"], following[-1]["response_word"]) == ("xeplat_service", 138)
+                events.extend(following)
+            assert word(0x203b5b4c) == waiting_receive.worker and len(backup_sends) == 2
+            selected = answer_backup()
+            activations = [row for row in turn if row["event"] == "romchf child activated"]
+            for child, resource in zip(activations, ("debug_fyi", "debug_fyi", "iLOEvents"), strict=True):
+                assert selected == child["child"] and tasks[selected] == 22
+                assert word(selected + 28) == child["entry"] and word(selected + 0x78) == word(task + 0x78)
+                if resource == "iLOEvents":
+                    fyi_views[selected] = replace(fyi_views[task], reads=[], writes=[])
+                child_turn = run(selected, counter=10192500)
+                reply = child_turn[-1]
+                assert (reply["event"], reply["task"], reply["name"], reply["response_word"]) == (
+                    "runtime resource lookup reply", selected, resource, 138)
+                events.extend(child_turn)
+                selected = word(0x203b5b4c)
+            if i2c_inputs[1] <= 5:
+                assert selected == i2c_task and health_blocked
+                fss, = [owner for owner, partition in tasks.items() if partition == 13]
+                wake = next(r for r in reversed(events) if r["event"] == "runtime lookup timer armed" and r["task"] == health)
+                later = next(r for r in reversed(events) if r["event"] == "runtime lookup timer armed" and r["task"] == fss)
+
+                def time_q32(address: int) -> int:
+                    seconds, fraction = struct.unpack("<II", cpu.mem_read(address, 8))
+                    return (seconds << 32) + fraction
+
+                now = time_q32(0x200ef3dc)
+                deadline = time_q32(int(wake["record"]) + 32)
+                fss_deadline = time_q32(int(later["record"]) + 32)
+                assert deadline - now == 1 << 29 and fss_deadline - now == 5 << 32
+                events.extend(check_retry_deadline(cpu, {health: waiters[health]}, deadline - now))
+                resume = run(i2c_task, int(following[-1]["descriptor"]) + 20, counter=10317500)
+                events.extend(resume)
+                assert (resume[-1]["operation"], resume[-1]["handle"], resume[-1]["state"]) == (70, 47, 0)
+                next_task = word(0x203b5b4c)
+                assert tasks[next_task] == 10 and time_q32(0x200ef3dc) == deadline
+                assert word(0x203b5b54) == 0 and word(health + 0x158) == 0 and word(fss + 0x158) == 21
+                assert struct.unpack("<II", cpu.mem_read(health + 24, 8)) == waiters[health]
+                assert witness.attempts == [80, 79]
+                events.append(dict(event="second HEALTH retry deadline processed", health=health, timer=wake["record"],
+                                   health_state=0, selected=next_task, fss_state=21, fss_remaining_q32=fss_deadline - deadline))
         if turn[-1]["event"] == "isolated i2c board sample" or rom_started:
             assert backup_delivered and {4, 14, 18, 38} <= service_waiters
             assert rom_started or (tasks[task] == 9 and name == "MRC0000")
@@ -1033,6 +1070,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             if after_filesystem and operation == 21 and (partition == 9 or (partition == 22 and handle == 26)):
                 source_handle, device_local, device_physical, device_name = {
                     10: (52, 0x1f00000, 0x80000000, "MR80000"),
+                    12: (53, 0x1f02000, 0x80200000, "MR80200"),
                     11: (49, 0x1f01000, 0x800f0000, "MR800F0"),
                     26: (50 if partition == 9 else 51, 0x1f10000, 0xc0000000, "MRC0000"),
                 }[handle]
@@ -1102,19 +1140,22 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition)
                     if i2c_inputs is not None and partition == 9 and resource_lookup.name in ("MR80000", "xeplat_service"):
                         halfword, byte = i2c_inputs
-                        assert partition == 9 and [row["sample"] for row in events
-                                                   if row["event"] == "synthetic i2c register input"] == [halfword, byte]
+                        samples = [row["sample"] for row in events if row["event"] == "synthetic i2c register input"]
+                        if samples:
+                            assert samples == [halfword, byte]
+                            assert resource_lookup.name == ("MR80000" if byte <= 5 else "xeplat_service")
+                        else:
+                            assert byte <= 5 and device_name == "MR80200" and resource_lookup.name == "xeplat_service"
                         count, flag, stored = struct.unpack("<2IB", guest.mem_read(prefix + 0x54000, 9))
                         assert (count, flag, stored) == (6 if byte <= 4 else 8, int(byte >= 6), byte)
-                        assert resource_lookup.name == ("MR80000" if byte <= 5 else "xeplat_service")
                         result = int.from_bytes(guest.mem_read(prefix + 0x6ca24, 4), "little")
                         assert result == ((halfword >> 2) & 255) * 1000 + (halfword & 3) * 1000 // 3
                         events.append(dict(event="i2c startup fields before lookup", task=task, word0=count, word4=flag,
                                            byte8=stored, result=result, name=resource_lookup.name))
-                    if partition == 13 and fyi is not None:
+                    if fyi is not None and (partition == 13 or (partition == 22 and resource_lookup.name == "iLOEvents")):
                         assert resource_lookup.name == "iLOEvents"
                         fyi.verify_lookup(cpu, b"svcsILO")
-                        events.append(dict(event="FSS FYI label read", task=task, label="svcsILO", offset=20))
+                        events.append(dict(event="FSS FYI label read" if partition == 13 else "romchf monitor FYI label read", task=task, label="svcsILO", offset=20))
                     if partition == 22 and fyi is not None and resource_lookup.name == "MR80200":
                         fyi.verify_lookup(cpu, b"exit")
                         events.append(dict(event="romchf FYI label read", task=task, label="exit", offset=36))

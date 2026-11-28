@@ -48,7 +48,7 @@ class RuntimeLookup:
             allowed.update(f"__{part}_{ARGUMENT_CLIENTS[partition]}.elf" for part in ("args", "env", "fds"))
         if partition in (10, 13, 22, 38):
             allowed.add("MRFYIRAM")
-        if partition == 13:
+        if partition in (13, 22):
             allowed.add("iLOEvents")
         if partition == 22:
             allowed.update(("MR80200", "MRC0000", "debug_fyi"))
