@@ -5,12 +5,13 @@ import hashlib
 import struct
 from dataclasses import dataclass
 
-from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_MEM_WRITE_UNMAPPED, UC_MODE_ARM, Uc
+from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UC_MEM_WRITE_UNMAPPED, UC_MODE_ARM, Uc
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
 
 from initial_task_services import page_descriptor
+from retry_lookup import RetryLookups, local_slot
 from root_timer import check_retry_deadline
 from startup_region import SenderPacket, StartupRegion
 
@@ -132,16 +133,20 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
                        health_parent=health_parent, health_state=0, selected=events[-1]["next_task"]))
     selected = int(events[-1]["selected"])
     visited: set[int] = set()
+    lookups = None
+    if hold_retry_clock:
+        registration, = [row for row in events if row["event"] == "PJFS registration reply"]
+        lookups = RetryLookups(health_parent, int(registration["transferred"]))
     while health_parent not in visited:
         assert selected in waiters and selected not in visited
         visited.add(selected)
         partition = initial_partitions[selected]
         events.extend(check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending,
-                                              resumed=True, timer_waiters=waiters))
+                                              resumed=True, timer_waiters=waiters, lookups=lookups))
         selected = int(events[-1]["next_task"])
     assert events[-1]["state"] == 21
     if hold_retry_clock:
-        registration, = [row for row in events if row["event"] == "PJFS registration reply"]
+        assert lookups is not None
         retained, transferred = int(registration["retained"]), int(registration["transferred"])
         assert cpu.mem_read(retained + 16, 4) == struct.pack("<I", transferred)
         assert cpu.mem_read(transferred + 16, 4) == struct.pack("<I", retained)
@@ -151,6 +156,18 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
         assert (int.from_bytes(cpu.mem_read(request + 32, 4), "little") << 9) & 0xffffffff == health_parent
         events.append(dict(event="HEALTH lookup queued after PJFS registration", task=health_parent,
                            request=request, retained=retained, transferred=transferred))
+        for _ in range(2 * len(waiters)):
+            assert selected in waiters
+            turn = check_initial_partition(cpu, image, partitions, initial_partitions[selected], dram_base,
+                                           dram, pending, resumed=True, lookups=lookups)
+            events.extend(turn)
+            if selected == health_parent:
+                assert lookups.health_handle and turn[-1]["handle"] == lookups.health_handle
+                assert turn[-1]["operation"] == 152 and turn[-1]["state"] == 21
+                break
+            selected = int(turn[-1]["next_task"])
+        else:
+            raise AssertionError("HEALTH did not use its returned PJFS reference")
     return events
 
 
@@ -159,22 +176,17 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             pending: dict[int, PendingReply], resumed: bool = False,
                             task_pair: tuple[int, int] | None = None,
                             timer_waiters: dict[int, tuple[int, int]] | None = None,
-                            ready_tasks: dict[int, int] | None = None) -> list[dict[str, int | str]]:
+                            ready_tasks: dict[int, int] | None = None,
+                            lookups: RetryLookups | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
 
     def object_record(handle: int) -> int:
         """Resolve a local handle through the running task's inline or paged table."""
-        namespace = word(task + 0x78)
-        total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
-        assert 0 < handle <= total
-        if handle <= count:
-            return inline + (handle - 1) * 64
-        leaf, slot = divmod(handle - count - 1, 64)
-        return word(directory + leaf * 4) + slot * 64
+        return local_slot(cpu, word(task + 0x78), handle)
 
-    timer_slice = resumed and ready_tasks is None and timer_waiters is None and (task_pair is None or partition == 49)
+    timer_slice = resumed and lookups is None and ready_tasks is None and timer_waiters is None and (task_pair is None or partition == 49)
     expects_reply = (partition == 49 and not resumed) or (timer_slice and bool(pending))
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     guest.ctl_set_cpu_model(UC_CPU_ARM_926)
@@ -225,8 +237,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         """Expose an observed small-page translation using the constructor's physical DRAM."""
         nonlocal first_write, copy_destination
         page = address & ~4095
-        assert page & ~0x1ffffff == prefix
         current = word(0x203b5b4c)
+        if lookups is not None and current != task:
+            assert machine is cpu
+            physical = lookups.checked_backing(cpu, address)
+            assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+            kernel_pages.append(page)
+            return True
+        assert page & ~0x1ffffff == prefix
         if current != task and ready_tasks is not None:
             assert machine is cpu
             pc = machine.reg_read(UC_ARM_REG_PC)
@@ -386,6 +405,22 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             machine.emu_stop()
 
     dispatch_hook = cpu.hook_add(UC_HOOK_CODE, on_return, begin=0x200b0b0c, end=0x200b0b0c)
+    dispatched_endpoint = 0
+    endpoint_hook = None
+
+    def observe_submit(machine: Uc, pc: int, size: int, data: object) -> None:
+        """Observe the endpoint selected by the native operation-152 dispatcher."""
+        nonlocal dispatched_endpoint
+        assert lookups is not None and word(0x203b5b4c) == lookups.health
+        dispatched_endpoint = machine.reg_read(UC_ARM_REG_R0)
+        assert dispatched_endpoint == lookups.endpoint
+        peer = word(dispatched_endpoint + 16)
+        assert word(peer + 16) == dispatched_endpoint
+
+    slot_hook = None
+    if lookups is not None and lookups.health_slot and not lookups.installation_pc:
+        field = lookups.health_slot + 32
+        slot_hook = cpu.hook_add(UC_HOOK_MEM_WRITE, lookups.observe_install, begin=field, end=field+3)
     try:
         timer = None
         for index in range(256):
@@ -399,6 +434,26 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             assert status & 0x3f == 0x10
             assert int.from_bytes(guest.mem_read(prefix + resume - 4, 4), "little") >> 24 == 0xef
             assert word(0x203b5b4c) == word(0x200c2eb4) == task
+            if lookups is not None and (handle, operation) == (5, 152):
+                lookups.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3), resume)
+            if lookups is not None and task == lookups.health and lookups.health_handle:
+                assert (handle, operation) == (lookups.health_handle, 152)
+                local = guest.reg_read(UC_ARM_REG_R3)
+                assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
+                rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
+                assert [row[0] for row in rows] == [1, 1, 1, 65, 1, 129]
+                assert [row[2] for row in rows] == [72, 0, 0, 0, 16, 64]
+                _, payload, length, _ = rows[0]
+                assert word(task + 0x1ec) <= payload <= word(task + 0x1f0) - length
+                header = bytes(guest.mem_read(prefix + payload, length))
+                command, = struct.unpack_from("<I", header)
+                assert command == 1
+                entry_pc = 0x200a4bd4
+                endpoint_hook = cpu.hook_add(UC_HOOK_CODE, observe_submit, begin=entry_pc, end=entry_pc)
+                events.append(dict(event="HEALTH send on received PJFS reference", handle=handle,
+                                   command=command, payload_size=length, header_sha256=hashlib.sha256(header).hexdigest(),
+                                   reference=object_record(handle),
+                                   endpoint=lookups.endpoint))
             if first_verified and sender_packet is None:
                 assert region is not None and (handle, operation) == (5, 152)
                 assert page_descriptor(cpu, region.page) == region.physical | 0xff2
@@ -558,6 +613,23 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                         else:
                             assert struct.unpack("<4I", cpu.mem_read(response, 16)) == (0, 0 if name == "MRSRAM_CFG" else 138, 1024, 1)
                             events.append(dict(event="PJFS resource lookup", name=name, descriptor=local, response_word=reply_word))
+                elif lookups is not None and timer_waiters is None:
+                    entry = word(selected + 28)
+                    assert operation == 152 and word(task + 0x158) == 21
+                    assert word(task + 0x124) == request and not word(task + 0x118)
+                    assert word(selected + 0x158) == 0 and cpu.reg_read(UC_ARM_REG_R0) == 0
+                    if task == lookups.health and lookups.health_handle:
+                        assert dispatched_endpoint == lookups.endpoint and word(request + 36) == local
+                        assert (word(request + 32) << 9) & 0xffffffff == task
+                        events.append(dict(event="HEALTH PJFS send blocked", endpoint=dispatched_endpoint,
+                                           peer=word(dispatched_endpoint + 16), request=request, descriptor=local))
+                    if word(selected + 0x118) in lookups.requests:
+                        acquired = lookups.check_reply(cpu, selected)
+                        events.append(dict(event="PJFS client reference received", task=selected, handle=acquired,
+                                           endpoint=lookups.endpoint))
+                        if selected == lookups.health:
+                            events.append(dict(event="HEALTH native reference installation", handle=acquired,
+                                               record=lookups.health_slot, pc=lookups.installation_pc))
                 elif timer_waiters is not None:
                     if task in timer_waiters:
                         assert (handle, operation) == (5, 152)
@@ -657,6 +729,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     del pages[page]
             guest.context_restore(cpu.context_save())
     finally:
+        if endpoint_hook is not None:
+            cpu.hook_del(endpoint_hook)
+        if slot_hook is not None:
+            cpu.hook_del(slot_hook)
         if copy_hook is not None:
             cpu.hook_del(copy_hook)
         if send_hook is not None:
