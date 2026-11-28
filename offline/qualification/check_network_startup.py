@@ -121,6 +121,10 @@ def check_network_startup(firmware: Path, elf: Path, through_health: bool,
                     assert native["stores"][0] == [0x6ece0, 0xbd000, 4]
                     assert native["stores"][-1] == [0x6ed8c, 0xbe271, 1]
                     exploration.extend((*failures, native))
+                    if explore_health_to == "device-mutex":
+                        mutex, = [row for row in continuation if row.get("event") == "native HEALTH device-readings mutex registration reply"]
+                        assert mutex["task"] == model["task"]
+                        exploration.append(mutex)
             else:
                 assert any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
                 evidence = Path(__file__).resolve().parents[2] / "evidence/lifecycle/xeplat-selector.json.gz"
@@ -144,9 +148,12 @@ if __name__ == "__main__":
     stage.add_argument("--through-health", action="store_true", help="also verify the longer selector replay")
     stage.add_argument("--explore-health-reply", action="store_true", help="replay an observed platform reply and run the BLACKBOX lookup")
     stage.add_argument("--explore-device-readings", action="store_true", help="model logging failures and run the first HEALTH device-readings writes")
+    stage.add_argument("--explore-device-mutex", action="store_true", help="also follow the device-readings mutex registration")
     options = parser.parse_args()
     boundary: HealthStartupBoundary | None = None
-    if options.explore_device_readings:
+    if options.explore_device_mutex:
+        boundary = "device-mutex"
+    elif options.explore_device_readings:
         boundary = "device-readings"
     elif options.explore_health_reply:
         boundary = "blackbox"

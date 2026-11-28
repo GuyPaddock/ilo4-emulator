@@ -17,7 +17,8 @@ flowchart TD
     reply --> blackbox[BLACKBOX lookup and logging-service initialization]
     logTask --> blackbox
     blackbox --> readings[Shared device-readings initialization]
-    readings --> init[Continuous fan configuration and semaphore initialization]
+    readings --> readingsMutex[Device-readings mutex registration]
+    readingsMutex --> init[Continuous fan configuration and semaphore initialization]
     init --> fan[Fan child creation and scheduling]
     table[Populated board thermal table] --> pwm[First native PWM dispatch]
     fan --> pwm
@@ -1109,10 +1110,14 @@ The staged provider check runs partition 34’s stock constructor at `0x20904`. 
 
 An exploratory run models a transport failure of 12 for the logging path’s `BLACKBOX` and `MRFYIRAM` lookups after the observed platform reply. The stock failure branches continue to the device-readings initializer. HEALTH’s operation 7 on handle 12 returns `0xbd000`. The stock page table maps the two declared `health_device_readings` pages to `0x22889000` and `0x2288a000` under this boot fixture. The explorer maps both guest pages onto the existing DRAM backing and records the stock stores on both pages. Loader metadata identifies the 8 KiB zero-initialized segment. The handle itself reports a one-page range, so the second page is checked against its own installed translation. The run stops after the final clear. Native logging-service publication, execution of the fan initializer and PWM dispatch remain open.
 
-Continuing that exploratory state reached a native operation-93 allocation followed by `reglink` for `health_device_readings_mutex_sem`, offering handle 75. The registration descriptor resides in HEALTH’s writable data at `0x157d44`. The generic lookup probe expects a stack descriptor and stopped before submitting this registration. The next check needs to follow the native ResourceManager transfer and the returned registration status.
+Continuing the exploratory state reaches a native operation-93 allocation followed by `reglink` for `health_device_readings_mutex_sem`, offering handle 75. The registration descriptor resides in HEALTH’s writable data at `0x157d44`. Its command buffer is on a separate stack page. The emulator exposes each page through its existing native translation when ResourceManager reads it.
+
+The native request advances to `0x157d64`, unpairs and leaves HEALTH runnable. The response status is zero. The kernel frees HEALTH’s original slot. The directory entry in bucket 29, slot 96, refers to a newly moved class-9 object with the same semaphore contents. The verifier compares the entire descriptor page and semaphore body. It stops at the native scheduler handoff, before HEALTH consumes the reply. The preceding platform reply and logging failures remain modeled. The stock initializer shows a lookup for the same name at local `0x6edf8` and a later registration call for `health_device_readings_bmc_vas_sem` at `0x6ee48`. These calls and the fan initializer remain outside the checked trace.
 
 ```sh
 python -B offline/qualification/check_network_startup.py /path/to/firmware.bin /path/to/app.elf \
   --explore-device-readings > /tmp/holoshed-health-device-readings.ndjson
 cmp evidence/lifecycle/health-device-readings.ndjson /tmp/holoshed-health-device-readings.ndjson
 ```
+
+Use `--explore-device-mutex` with the same stock inputs and compare against [the mutex replay trace](evidence/lifecycle/health-device-mutex.ndjson) to check the native registration and ownership transfer.
