@@ -1,0 +1,121 @@
+"""Observe the stock TCP/IP prerequisite in the root boot replay.
+
+The short run stops at the board handoff. The longer run reaches HEALTH's first
+platform request and checks that the same kernel service stayed unavailable.
+"""
+
+import argparse
+import gzip
+import hashlib
+import json
+import tempfile
+from pathlib import Path
+
+from unicorn import UC_HOOK_CODE, Uc
+from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1
+
+from board_record_producer import produce_board_page
+from check_root_boot import check_root_boot
+from runtime_lookup import CLIENT_SERVICE
+from stock_tail import IMAGE_HASH
+from verify_processor_query import load_kernel
+
+
+def check_network_startup(firmware: Path, elf: Path, through_health: bool) -> list[dict[str, int | str]]:
+    """Verify the stock launcher decision and, optionally, the client-visible result.
+
+    Args:
+        firmware: Pinned v2.77 firmware image.
+        elf: Pinned stock application ELF.
+        through_health: Continue to HEALTH's first request to xeplat.
+
+    Returns:
+        Native instruction observations in execution order.
+    """
+    image = elf.read_bytes()
+    assert __debug__ and hashlib.sha256(image).hexdigest() == IMAGE_HASH
+    events: list[dict[str, int | str]] = []
+
+    def observe(cpu: Uc, pc: int, size: int, name: str) -> None:
+        """Capture the lookup operand, service statuses and launcher flags.
+
+        Args:
+            cpu: Boot kernel machine.
+            pc: Current instruction's linked address.
+            size: Size of the instruction in bytes.
+            name: Description of the observation.
+        """
+        assert size == 4
+        row: dict[str, int | str] = dict(event=name, pc=pc)
+        if pc == 0x20040BA0:
+            row["name"] = bytes(cpu.mem_read(cpu.reg_read(UC_ARM_REG_R1), 10)).rstrip(b"\0").decode("ascii")
+        elif pc == 0x20040C2C:
+            row.update(interface0_flags=cpu.reg_read(UC_ARM_REG_R0), interface1_flags=cpu.reg_read(UC_ARM_REG_R1))
+        elif pc in (0x20040BA4, 0x20040938, 0x20044B74):
+            row["status"] = cpu.reg_read(UC_ARM_REG_R0)
+        events.append(row)
+
+    def attach(cpu: Uc) -> None:
+        """Install read-only observations before any kernel code executes.
+
+        Args:
+            cpu: Fresh boot kernel machine.
+        """
+        sites = {
+            0x200967A4: "linked device initializer list",
+            0x2001D994: "IODNETCFG initializer",
+            0x20044B64: "InetServer launcher",
+            0x20040BA0: "network configuration lookup",
+            0x20040BA4: "network configuration lookup result",
+            0x20040938: "network configuration read result",
+            0x20040C2C: "native network flags",
+            0x20044B74: "InetServer prerequisite result",
+            0x20044B7C: "InetServer constructor call",
+            0x20044FC4: "InetServer entry",
+            0x200715B4: "TCP/IP client manager",
+            0x20071774: "TCP/IP client publication",
+        }
+        for pc, name in sites.items():
+            cpu.hook_add(UC_HOOK_CODE, observe, user_data=name, begin=pc, end=pc)
+
+    with tempfile.TemporaryDirectory() as scratch:
+        trace = Path(scratch) / "boot.ndjson"
+        check_root_boot(
+            load_kernel(firmware), image, trace, prepare=True, elf_source=True, iterate=True,
+            board_mib=128, translation_tables=True, copy_stacks=True, boot_clocks=True,
+            publish_request=True, startup_stage="image-buffer" if through_health else "board-outer",
+            board_page=produce_board_page(firmware, 0x1B1C), hold_retry_clock=through_health,
+            sram_fill=0 if through_health else None, i2c_inputs=(4, 5) if through_health else None,
+            dhcp_counter=12885025344 if through_health else None, xeplat_selector=234 if through_health else None,
+            attach_observers=attach,
+        )
+        if through_health:
+            rows = [json.loads(line) for line in trace.read_text().splitlines()]
+            lookup_replies = [
+                row["response_word"] for row in rows
+                if row.get("event") == "runtime resource lookup reply"
+                and row.get("partition") == 8 and row.get("name") == CLIENT_SERVICE
+            ]
+            assert lookup_replies == [138] * 80
+            assert any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
+            evidence = Path(__file__).resolve().parents[2] / "evidence/lifecycle/xeplat-selector.json.gz"
+            assert hashlib.sha256(trace.read_bytes()).hexdigest() == json.loads(gzip.decompress(evidence.read_bytes()))["sha256"]
+    assert events == [
+        dict(event="InetServer launcher", pc=0x20044B64),
+        dict(event="network configuration lookup", pc=0x20040BA0, name="IODNETCFG"),
+        dict(event="network configuration lookup result", pc=0x20040BA4, status=138),
+        *[dict(event="network configuration read result", pc=0x20040938, status=16)] * 4,
+        dict(event="native network flags", pc=0x20040C2C, interface0_flags=0, interface1_flags=0),
+        dict(event="InetServer prerequisite result", pc=0x20044B74, status=1),
+    ]
+    return events
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("firmware", type=Path)
+    parser.add_argument("elf", type=Path)
+    parser.add_argument("--through-health", action="store_true", help="also verify the longer selector replay")
+    options = parser.parse_args()
+    for event in check_network_startup(options.firmware, options.elf, options.through_health):
+        print(json.dumps(event))

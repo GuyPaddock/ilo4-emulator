@@ -18,6 +18,8 @@ sha256sum --quiet --check evidence/lifecycle/inputs.sha256
 diff -u evidence/lifecycle/initial-stack.json "$scratch/initial-stack.json"
 if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/verify_processor_query.py "$firmware"
+    "$python_bin" -B offline/qualification/check_network_startup.py "$firmware" "$elf" > "$scratch/network-startup.ndjson"
+    cmp evidence/lifecycle/network-startup.ndjson "$scratch/network-startup.ndjson"
     "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --trace "$scratch/root-boot.ndjson"
     cmp evidence/lifecycle/root-boot.ndjson "$scratch/root-boot.ndjson"
     "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --prepare-regions --trace "$scratch/root-prepared.ndjson"

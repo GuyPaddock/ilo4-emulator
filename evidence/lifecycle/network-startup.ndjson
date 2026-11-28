@@ -1,0 +1,9 @@
+{"event": "InetServer launcher", "pc": 537152356}
+{"event": "network configuration lookup", "pc": 537136032, "name": "IODNETCFG"}
+{"event": "network configuration lookup result", "pc": 537136036, "status": 138}
+{"event": "network configuration read result", "pc": 537135416, "status": 16}
+{"event": "network configuration read result", "pc": 537135416, "status": 16}
+{"event": "network configuration read result", "pc": 537135416, "status": 16}
+{"event": "network configuration read result", "pc": 537135416, "status": 16}
+{"event": "native network flags", "pc": 537136172, "interface0_flags": 0, "interface1_flags": 0}
+{"event": "InetServer prerequisite result", "pc": 537152372, "status": 1}

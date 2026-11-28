@@ -5,6 +5,7 @@ import ctypes
 import hashlib
 import json
 import struct
+from collections.abc import Callable
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE, Uc
@@ -267,9 +268,12 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                     copy_stacks: bool = False, boot_clocks: bool = False, publish_request: bool = False,
                     startup_stage: str | None = None, board_page: BoardHandoff | None = None,
                     hold_retry_clock: bool = False, sram_fill: int | None = None,
-                    i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> None:
+                    i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
+                    xeplat_selector: int | None = None, attach_observers: Callable[[Uc], None] | None = None) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
+    if attach_observers is not None:
+        attach_observers(cpu)
     milestones: list[dict[str, int | str]] = []
 
     def observe_phase(machine: Uc, pc: int, size: int, phase: str) -> None:
