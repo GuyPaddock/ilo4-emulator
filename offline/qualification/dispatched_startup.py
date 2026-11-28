@@ -395,23 +395,31 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     i2c_reference = 0
     backup_delivered = False
     backup_replied = False
+    def answer_backup() -> int:
+        """Complete the latest paired request and wait for another PJFS client."""
+        nonlocal waiting_receive
+        worker = waiting_receive.worker
+        turn = run(worker, counter=10192500)
+        assert turn[-1]["event"] == "PJFS client reply completed" and turn[-1]["task"] == backup_sends[-1].task
+        events.extend(turn)
+        assert word(0x203b5b4c) == worker
+        reposted: list[WaitingReceive] = []
+        turn = run(worker, counter=10192500, reposted=reposted)
+        next_receive, = reposted
+        assert (next_receive.request, next_receive.worker) == (waiting_receive.request, worker)
+        waiting_receive = next_receive
+        assert (turn[-1]["operation"], turn[-1]["state"]) == (56, 21)
+        assert any(row.get("operation") == 59 and row.get("handle") == 89 and row["status"] == 0 for row in turn)
+        events.extend(turn)
+        return word(0x203b5b4c)
+
     for _ in range(len(tasks) * 2):
         task = word(0x203b5b4c)
         if task == waiting_receive.worker:
-            assert i2c_inputs is not None and backup_delivered and len(backup_sends) == 1
-            turn = run(task, counter=10192500)
-            assert turn[-1]["event"] == "PJFS client reply completed" and turn[-1]["task"] == backup_sends[0].task
-            events.extend(turn)
-            assert not backup_replied and word(0x203b5b4c) == task
+            assert i2c_inputs is not None and backup_delivered and len(backup_sends) == 1 and not backup_replied
+            selected = answer_backup()
+            assert tasks[selected] == 13
             backup_replied = True
-            reposted: list[WaitingReceive] = []
-            turn = run(task, counter=10192500, reposted=reposted)
-            next_receive, = reposted
-            assert (next_receive.request, next_receive.worker) == (waiting_receive.request, waiting_receive.worker)
-            waiting_receive = next_receive
-            assert (turn[-1]["operation"], turn[-1]["state"], tasks[word(0x203b5b4c)]) == (56, 21, 13)
-            assert any(row.get("operation") == 59 and row.get("handle") == 89 and row["status"] == 0 for row in turn)
-            events.extend(turn)
             continue
         previous = next(row for row in reversed(events) if row.get("task") == task and
                         row["event"] in ("runtime resource lookup reply", "native task switch"))
@@ -467,7 +475,15 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             assert [r["name"] for r in turn if r["event"] == "romchf child activated"] == [
                 "romchf_daemon", "romchf_service_TASK", "romchf_service_MON"]
             assert (turn[-1]["handle"], turn[-1]["operation"], turn[-1]["state"]) == (4, 98, 5)
-            assert tasks[word(0x203b5b4c)] == (9 if i2c_inputs[1] <= 5 else 12)
+            assert i2c_inputs is not None
+            if i2c_inputs[1] <= 5:
+                assert tasks[word(0x203b5b4c)] == 9
+            else:
+                assert word(0x203b5b4c) == waiting_receive.worker and len(backup_sends) == 2
+                selected = answer_backup()
+                daemon, = [r for r in turn if r.get("name") == "romchf_daemon"]
+                assert selected == daemon["child"] and tasks[selected] == 22
+                assert events[-1]["pc"] == daemon["entry"] and events[-1]["next_task"] == selected
         if turn[-1]["event"] == "isolated i2c board sample" or rom_started:
             assert backup_delivered and {4, 14, 18, 38} <= service_waiters
             assert rom_started or (tasks[task] == 9 and name == "MRC0000")
@@ -948,7 +964,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                    header_size=len(header), final_buffer_size=rows[-1][2]))
             if after_filesystem and partition == 12 and operation == 167:
                 assert waiting_receive is not None and task == waiting_receive.worker and backup_sends
-                client, = backup_sends
+                client = backup_sends[-1]
                 receive = ServiceReceive(client, task, waiting_receive.request, waiting_receive.descriptor,
                                          waiting_receive.physical, waiting_receive.page)
                 assert word(receive.request + 40) == client.request
