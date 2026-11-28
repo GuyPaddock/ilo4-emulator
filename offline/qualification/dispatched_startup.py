@@ -322,16 +322,21 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         return int.from_bytes(cpu.mem_read(address, 4), "little")
 
     backup_sends: list[ClientSend] = []
+    rom_sends: list[ClientSend] = []
     fyi_views: dict[int, FyiRegion] = {}
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
             platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
-            interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
+            interval_q32: int = 1 << 29, collect_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
+        paired_client = None
+        if task == waiting_receive.worker:
+            peer = word(waiting_receive.request + 40)
+            paired_client = next((send for send in reversed(backup_sends + rom_sends) if send.request == peer), None)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
                                        after_filesystem=True, waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs,
-                                       fyi_views=fyi_views,
+                                       fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
                                        runtime_counter=counter,
@@ -550,7 +555,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                 assert word(0x203b5b4c) == daemon
                 lookup = next(r for r in reversed(events) if r["event"] == "runtime resource lookup reply" and r["task"] == daemon)
                 assert lookup["name"] == "debug_fyi"
-                daemon_turn = run(daemon, int(lookup["descriptor"]) + 20, counter=10317500)
+                daemon_turn = run(daemon, int(lookup["descriptor"]) + 20, counter=10317500, collect_sends=rom_sends)
                 assert daemon_turn[-1]["event"] == "romchf filesystem header and path delivered"
                 assert daemon_turn[-1]["selected"] == activations[1]["child"] and word(health + 0x158) == 0
                 events.extend(daemon_turn)
@@ -606,6 +611,20 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                 registration = run(int(backup_child["child"]), counter=10317500)
                 assert registration[-1]["event"] == "backup queue registration reply"
                 events.extend(registration)
+                assert word(0x203b5b4c) == waiting_receive.worker and len(rom_sends) == 1
+                response = run(waiting_receive.worker, counter=10317500)
+                prepared, = [row for row in response if row["event"] == "romchf filesystem reply prepared"]
+                assert [prepared[key] for key in ("first", "second", "third", "fourth")] == [0xffffffff, 0xffffffff, 2, 28]
+                result = response[-1]
+                assert (result["event"], result["task"], result["second_bytes"]) == ("PJFS client reply completed", daemon, 28)
+                events.extend(response)
+                reposted = []
+                sleep = run(waiting_receive.worker, counter=10317500, reposted=reposted)
+                next_receive, = reposted
+                assert (next_receive.worker, next_receive.request) == (waiting_receive.worker, waiting_receive.request)
+                assert (sleep[-1]["operation"], sleep[-1]["state"]) == (56, 21)
+                assert sleep[-1]["next_task"] == service and word(0x203b5b4c) == service
+                events.extend(sleep)
         if turn[-1]["event"] == "isolated i2c board sample" or rom_started:
             assert backup_delivered and {4, 14, 18, 38} <= service_waiters
             assert rom_started or (tasks[task] == 9 and name == "MRC0000")
@@ -631,6 +650,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             retry_witness: RetryWitness | None = None, pjfs_parent: int = 0, pjfs_client: int = 0,
                             waiting_receives: list[WaitingReceive] | None = None,
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
+                            paired_client: ClientSend | None = None,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
@@ -1089,8 +1109,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                    command=command, header_sha256=hashlib.sha256(header).hexdigest(),
                                    header_size=len(header), final_buffer_size=rows[-1][2]))
             if after_filesystem and partition == 12 and operation == 167:
-                assert waiting_receive is not None and task == waiting_receive.worker and backup_sends
-                client = backup_sends[-1]
+                assert waiting_receive is not None and task == waiting_receive.worker and paired_client is not None
+                client = paired_client
                 receive = ServiceReceive(client, task, waiting_receive.request, waiting_receive.descriptor,
                                          waiting_receive.physical, waiting_receive.page)
                 assert word(receive.request + 40) == client.request
@@ -1098,7 +1118,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 _, source, length, done = struct.unpack("<4I", cpu.mem_read(receive.physical + reply_offset, 16))
                 assert length == 16 and done == 0 and source // 4096 == receive.descriptor // 4096
                 words = struct.unpack("<4I", cpu.mem_read(receive.physical + source % 4096, length))
-                events.append(dict(event="backup filesystem reply prepared", task=task, command=8,
+                command, = struct.unpack_from("<I", client.header)
+                assert command in (8, 18)
+                label = "backup" if command == 8 else "romchf"
+                events.append(dict(event=f"{label} filesystem reply prepared", task=task, command=command,
                                    first=words[0], second=words[1], third=words[2], fourth=words[3]))
             if receive is not None and operation == 167:
                 assert object_record(handle) == receive.request

@@ -38,7 +38,9 @@ class ClientSend:
         kind, payload, size, completed = struct.unpack_from("<4I", page, offset)
         assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
-        assert (kind, done) == (129, 0) and count in (0, 40, 64, 512)
+        assert (kind, done) == (129, 0) and count in (0, 28, 40, 64, 512)
+        if count == 28:
+            assert struct.unpack_from("<I", page, payload - base) == (18,)
         if count == 0:
             assert destination == 0 and struct.unpack_from("<I", page, payload - base) == (8,)
         buffers = {}
