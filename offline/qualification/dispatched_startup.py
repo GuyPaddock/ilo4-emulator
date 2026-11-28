@@ -512,8 +512,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             for child, resource in zip(activations, ("debug_fyi", "debug_fyi", "iLOEvents"), strict=True):
                 assert selected == child["child"] and tasks[selected] == 22
                 assert word(selected + 28) == child["entry"] and word(selected + 0x78) == word(task + 0x78)
-                if resource == "iLOEvents":
-                    fyi_views[selected] = replace(fyi_views[task], reads=[], writes=[])
+                # All three children share the parent's mapping. Track each child's accesses separately.
+                fyi_views[selected] = replace(fyi_views[task], reads=[], writes=[], last_lookup=None)
                 child_turn = run(selected, counter=10192500)
                 reply = child_turn[-1]
                 assert (reply["event"], reply["task"], reply["name"], reply["response_word"]) == (
