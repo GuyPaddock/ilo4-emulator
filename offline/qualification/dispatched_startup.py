@@ -11,6 +11,7 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
 
 from initial_task_services import page_descriptor
+from posix_startup import PosixStartup
 from pjfs_receive import ClientSend, ServiceReceive, ServiceReply
 from pjfs_fyi import FyiRegion
 from pjfs_sram import SyntheticSram, check_sram_copy
@@ -221,7 +222,10 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                 tasks[worker] = 12
                 worker_request = 0
                 second_sends: list[ClientSend] = []
-                for batch, command in ((client_sends, 1), (second_sends, 2)):
+                third_sends: list[ClientSend] = []
+                health_reprioritized = False
+                for command, batch, submissions in ((1, client_sends, second_sends), (2, second_sends, third_sends),
+                                                    (3, third_sends, None)):
                     for queued in batch:
                         assert int.from_bytes(queued.header[:4], "little") == command
                         assert word(0x203b5b4c) == worker and word(queued.task + 0x124) == queued.request
@@ -233,24 +237,60 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                         worker_request = int(received["receive_request"])
                         assert worker_turn[-1]["event"] == "PJFS client reply completed"
                         worker_turn[-1]["client_partition"] = tasks[queued.task]
-                        if command == 2:
+                        if command >= 2:
                             worker_turn[-1]["command"] = command
                         events.extend(worker_turn)
-                        if queued.task == health:
+                        if health_reprioritized or queued.task == health:
                             assert word(health + 0x118) == request and word(health + 0x158) == 0
                         else:
                             assert word(health + 0x124) == request and word(health + 0x158) == 21
-                        capture = command == 1 and (not second_sends or second_sends[-1].task != health)
+                        posix = PosixStartup(queued.task, worker) if command == 3 else None
                         turn = check_initial_partition(cpu, image, partitions, tasks[queued.task], dram_base, dram,
                                                        pending, resumed=True, ready_tasks=tasks, after_client_retries=True,
                                                        published_server=server, waiting_worker=worker,
-                                                       collect_sends=second_sends if capture else None,
-                                                       health_command=command + 1)
+                                                       collect_sends=submissions, posix=posix,
+                                                       previous_command=command)
                         events.extend(turn)
-                        if command == 2 and queued.task == health:
-                            return events
-                    assert second_sends and second_sends[-1].task == health
-                raise AssertionError("missing HEALTH second reply")
+                        if posix is not None and posix.child:
+                            for outgoing, incoming in ((posix.child, posix.parent), (posix.parent, posix.child),
+                                                       (posix.child, worker)):
+                                assert word(0x203b5b4c) == outgoing
+                                turn = check_initial_partition(cpu, image, partitions, tasks[queued.task], dram_base, dram, pending,
+                                                               resumed=True, ready_tasks=tasks, after_client_retries=True,
+                                                               waiting_worker=worker, posix=posix, previous_command=3)
+                                events.extend(turn)
+                                assert turn[-1]["next_task"] == incoming
+                        if command == 3 and queued.task == health:
+                            assert turn[-1]["operation"] == 33 and turn[-1]["next_task"] == worker
+                            health_reprioritized = True
+                    if submissions is not None:
+                        assert [s.task for s in submissions] == [s.task for s in client_sends]
+                assert health_reprioritized and word(0x203b5b4c) == worker
+                turn = check_initial_partition(cpu, image, partitions, 12, dram_base, dram, pending, resumed=True,
+                                               ready_tasks=tasks, after_client_retries=True, published_server=server,
+                                               synthetic_sram=sram)
+                assert any(e.get("operation") == 59 and e.get("handle") == 89 and e.get("status") == 0 for e in turn)
+                assert turn[-1]["operation"] == 56 and turn[-1]["state"] == 21
+                assert turn[-1]["next_task"] == int(row["task"])
+                events.extend(turn)
+                parent = int(row["task"])
+                turn = check_initial_partition(cpu, image, partitions, 12, dram_base, dram, pending, resumed=True,
+                                               ready_tasks=tasks, after_client_retries=True, published_server=server)
+                assert turn[-1]["task"] == parent and turn[-1]["operation"] == 153 and turn[-1]["state"] == 21
+                timer = turn[-1]["handle"]
+                assert any(e.get("operation") == 67 and e.get("r3") == timer and e.get("status") == 0 for e in turn)
+                assert any(e.get("operation") == 70 and e.get("handle") == timer and e.get("status") == 0 for e in turn)
+                events.extend(turn)
+                for queued in client_sends:
+                    assert word(0x203b5b4c) == queued.task
+                    turn = check_initial_partition(cpu, image, partitions, tasks[queued.task], dram_base, dram,
+                                                   pending, resumed=True, ready_tasks=tasks, after_client_retries=True,
+                                                   after_filesystem=True)
+                    events.extend(turn)
+                    assert turn[-1]["event"] == "runtime resource lookup reply"
+                    if queued.task == health:
+                        return events
+                raise AssertionError("missing HEALTH runtime resource request")
             if row["event"] == "PJFS configuration SRAM read requested":
                 assert server and word(server + 12) == queue
                 creation, = [item for item in turn if item.get("operation") == 24 and item["status"] == 0]
@@ -280,7 +320,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             after_client_retries: bool = False, published_server: int = 0,
                             synthetic_sram: SyntheticSram | None = None, queued_client: ClientSend | None = None,
                             worker_request: int = 0, waiting_worker: int = 0,
-                            collect_sends: list[ClientSend] | None = None, health_command: int = 2) -> list[dict[str, int | str]]:
+                            collect_sends: list[ClientSend] | None = None, previous_command: int = 0,
+                            posix: PosixStartup | None = None, after_filesystem: bool = False) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -601,18 +642,29 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 lookups.client_sends.append(ClientSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3)))
             if collect_sends is not None and operation == 152:
                 collect_sends.append(ClientSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3)))
-            if waiting_worker and partition == 8:
+            if posix is not None and operation == 153:
+                assert task == posix.parent and handle == 49
+                posix.before_wait(cpu, events, handle)
+            if posix is not None and operation == 88:
+                assert task == posix.child and handle == 49
+                posix.check_waiter(cpu, handle)
+            if waiting_worker and previous_command == 3 and (handle, operation) == (4, 33):
+                target_slot = word(object_record(handle) + 32)
+                assert word(target_slot) & 63 == 6 and word(target_slot + 16) == task
+                assert word(task + 0x90) == 255
+                assert guest.reg_read(UC_ARM_REG_R3) == 127
+            if waiting_worker and partition == 8 and previous_command in (1, 2):
                 assert (handle, operation) == (67, 152)
                 address = guest.reg_read(UC_ARM_REG_R3)
                 assert word(task + 0x1ec) <= address <= word(task + 0x1f0) - 96
                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + address, 96)))
                 assert [r[0] for r in rows] == [1, 1, 1, 65, 1, 129]
-                assert [r[2] for r in rows] == [72, 0, 0, 0, 16, {2: 40, 3: 512}[health_command]]
+                assert [r[2] for r in rows] == [72, 0, 0, 0, 16, {1: 40, 2: 512}[previous_command]]
                 assert all(row[3] == 0 for row in rows)
                 assert word(task + 0x1ec) <= rows[0][1] <= word(task + 0x1f0) - 72
                 header = bytes(guest.mem_read(prefix + rows[0][1], 72))
                 command, = struct.unpack_from("<I", header)
-                assert command == health_command
+                assert command == previous_command + 1
                 label = "HEALTH request after first PJFS reply" if command == 2 else "HEALTH request after second PJFS reply"
                 events.append(dict(event=label, task=task, handle=handle,
                                    command=command, header_sha256=hashlib.sha256(header).hexdigest(),
@@ -669,7 +721,25 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert guest.reg_read(UC_ARM_REG_R3) == 48
                 assert any(row.get("operation") == 19 and row.get("r3") == 48 and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(48), object_record(49), prefix)
-            if (handle, operation) == (5, 152) and partition in (1, 2, 8):
+            if after_filesystem and (handle, operation) == (5, 152):
+                local = guest.reg_read(UC_ARM_REG_R3)
+                assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 48
+                page = prefix + (local & ~4095)
+                pte = page_descriptor(cpu, page)
+                assert pte & 4095 == 0xffe and pages[page] == pte
+                resource_page = pte & ~4095
+                expected_resource = bytearray(guest.mem_read(page, 4096))
+                assert cpu.mem_read(resource_page, 4096) == expected_resource
+                offset = local % 4096
+                kind, payload, length, reserved = struct.unpack_from("<4I", expected_resource, offset)
+                assert (kind, length, reserved) == (65, 64, 0)
+                assert word(task + 0x1ec) <= payload <= word(task + 0x1f0) - length
+                name = "__ghs_TCPIPClientConnection"
+                assert bytes(guest.mem_read(prefix + payload, length)).startswith(
+                    b"procure name=" + name.encode("ascii") + b" ")
+                assert expected_resource[offset + 16:offset + 32] == bytes(16)
+                struct.pack_into("<4I", expected_resource, offset + 16, 0, 138, 1024, 1)
+            elif (handle, operation) == (5, 152) and partition in (1, 2, 8):
                 local = guest.reg_read(UC_ARM_REG_R3)
                 kind, payload, length, reserved = struct.unpack("<4I", guest.mem_read(prefix + local, 16))
                 assert (kind, length, reserved) == (65, 57, 0)
@@ -818,6 +888,26 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                        descriptor_word3=1))
                     if resumed:
                         assert word(task + 0x158) == 21
+                elif posix is not None and (handle, operation) == (49, 153):
+                    posix.check_waiter(cpu, handle)
+                    assert selected == posix.child and word(selected + 0x158) == 0
+                    entry = word(selected + 28)
+                    events.append(dict(event="PosixServer starts with parent waiting", parent=posix.parent,
+                                       child=selected, semaphore=posix.semaphore, request=posix.request, entry=entry))
+                elif posix is not None and (handle, operation) == (49, 88):
+                    posix.check_release(cpu)
+                    assert selected == posix.parent and cpu.reg_read(UC_ARM_REG_R0) == 0
+                    entry = word(selected + 28)
+                    events.append(dict(event="PosixServer releases parent", child=task, parent=selected,
+                                       semaphore=posix.semaphore, request=posix.request))
+                elif waiting_worker and previous_command == 3 and (handle, operation) == (4, 33):
+                    assert any(e.get("operation") == 32 and e.get("r3") == 255 and e.get("status") == 0 for e in events)
+                    assert word(task + 0x158) == 0 and word(task + 0x90) == 127
+                    assert selected == (posix.child if posix and posix.child else waiting_worker) and word(selected + 0x158) == 0
+                    entry = word(selected + 28)
+                elif posix is not None and (handle, operation) == (1, 56):
+                    assert task == posix.child and selected == posix.worker and word(task + 0x158) == 21
+                    entry = word(selected + 28)
                 elif waiting_worker:
                     assert selected == waiting_worker and operation == 152
                     assert word(task + 0x124) == request and word(task + 0x158) == 21
@@ -927,6 +1017,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 events.append(dict(event="native task switch", state=word(task + 0x158), priority=word(task + 0x90), partition=partition, task=task, handle=handle,
                                    operation=operation, resume=resume, next_task=selected,
                                    pc=entry, sp=cpu.reg_read(UC_ARM_REG_SP), pages=len(pages)))
+                if after_filesystem:
+                    assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
+                    assert word(task + 0x118) == request and word(request + 40) == 0
+                    assert word(request + 36) == local + 32 and cpu.mem_read(resource_page, 4096) == expected_resource
+                    events.append(dict(event="runtime resource lookup reply", task=task, partition=partition,
+                                       name=name, descriptor=local, response_word=138))
                 if reply is not None:
                     assert cpu.reg_read(UC_ARM_REG_SP) == word(selected + 24)
                     events.append(reply.completed(cpu))

@@ -38,7 +38,7 @@ class ClientSend:
         kind, payload, size, completed = struct.unpack_from("<4I", page, offset)
         assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
-        assert (kind, done) == (129, 0) and count in (40, 64)
+        assert (kind, done) == (129, 0) and count in (40, 64, 512)
         buffers = {}
         for address in range(destination & ~4095, destination + count, 4096):
             entry = page_descriptor(cpu, prefix + address)
@@ -158,10 +158,10 @@ class ServiceReply:
                 assert pc == 0x200a38a8 and cpu.reg_read(UC_ARM_REG_R10) == address
                 physical, local, prior = client.physical, client.descriptor + 64, client.page
         else:
-            assert pc in (0x200b2fec, 0x200b301c) and cpu.reg_read(UC_ARM_REG_R0) == address
+            assert pc in (0x200b2fec, 0x200b301c, 0x200b3038) and cpu.reg_read(UC_ARM_REG_R0) == address
             assert word(cpu, 0x203b5b4c) == client.task
             local = address & 0x1ffffff
-            assert client.destination <= local < client.destination + client.capacity
+            assert client.destination <= local < client.destination + self.final_length
             physical, prior = client.buffers[local & ~4095]
         assert address & 0x1ffffff == local and page_descriptor(cpu, address & ~4095) == physical | 0xffe
         assert cpu.mem_read(physical, 4096) == prior
@@ -171,7 +171,11 @@ class ServiceReply:
     def completed(self, cpu: Uc) -> dict[str, int | str]:
         """Check every client page and the return of its original request object."""
         receive, client = self.receive, self.receive.client
-        assert self.mapped == 1 + len(self.expected)
+        touched = {client.physical}
+        for address, (physical, _) in client.buffers.items():
+            if address < client.destination + self.final_length:
+                touched.add(physical)
+        assert self.mapped == 1 + len(touched)
         for physical, expected in self.expected.items():
             assert cpu.mem_read(physical, 4096) == expected
         assert word(cpu, client.task + 0x118) == client.request and word(cpu, client.task + 28) == client.resume
