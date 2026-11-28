@@ -197,6 +197,20 @@ With `--fault`, the scan at 1 s asserts blowout and the scan at 2 s clears it. T
 
 Sleep expiry resumes the fan loop immediately in this fixture. Acquisition, execution and semaphore wait take zero simulated time. The scan schedule assumes idle message traffic, and reporting follows each fan pass. The two-second result supplies the sleep component of cadence under the stock initial configuration. HoloShed's active rate, task wake latency and elapsed time from acquisition to dispatch remain unknown. This fixture exercises one output worker and does not establish system-wide emergency behavior.
 
+### Message-driven scan timing
+
+The `--receive-schedule` variants start the scanner at its stock task entry. The ARM worker prepares a four-byte receive, supplies its timeout, branches on the result, executes the full scan and loops back to prepare the next receive. Its stack, scan counter and sensor state persist. The fan can now resume on the same machine during an outstanding receive. The transport models the queue handle, payload and timeout status; the fixture also supplies the configured-platform flag, semaphore handles, uncontended kernel replies and silent logging. A tie goes to the scanner. Kernel task selection and real processing latency remain open.
+
+Each run presents the same synthetic device fault from 1.75 s through just before 2.75 s. The adapter samples its status at the native acquisition call. All three runs complete 25 scans and the same 13 fan passes. A code-zero message renews the one-second receive.
+
+| Modeled message delivery | Scanner asserts / clears blowout | Fan response |
+|---|---|---|
+| [Idle queue](evidence/lifecycle/receive-idle.json) | 2 s / 3 s | All six channels command 160 at 2 s. |
+| [1.5 s](evidence/lifecycle/receive-message.json) | 2.5 s / 3.5 s | Both edges fall between passes. The rear stays at 110. |
+| [1.9 s](evidence/lifecycle/receive-late-message.json) | Neither edge observed | Acquisitions at 1 s and 2.9 s bracket the entire fault. The rear stays at 110. |
+
+The last two cases produce the same PWM stream through different scanner histories. A register trace alone cannot distinguish them. The pulse is a synthetic, unlatched device status. Whether physical fan faults latch, generate separate notifications, or trigger other protective tasks remains unmeasured.
+
 ### Independent SGEMM and inference captures
 
 The workload replay starts one persistent stock worker per recorded session. At each observation it supplies the archived PCI 3 and PCI 6 temperatures and runs one scan, fan pass and rear cache report. Both PCI 3 segments are present simultaneously. Stock ARM selects the segment at their shared 30°C boundary. The input curves and channel weights come from the earlier fixture. Per-fan PWM readings, GPU temperatures, workload phase and host telemetry supply no input to selection.

@@ -9,7 +9,7 @@ from pathlib import Path
 from unicorn import UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, Uc
 from unicorn.arm_const import (
     UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
-    UC_ARM_REG_R5, UC_ARM_REG_R6,
+    UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_SP,
 )
 
 from arm_policy import build_program, run_events
@@ -78,7 +78,9 @@ def simulate_log_outage(cpu: Uc, image: bytes, calls: list[str]) -> None:
 def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None = None,
               after_scan: Callable[[OutputPasses, Scan], None] | None = None,
               *, retain_scans: bool = True, periodic_sensor_count: int = 1,
-              is_log_unavailable: bool = False, observe_cpu: Callable[[Uc], None] | None = None) -> list[Scan]:
+              is_log_unavailable: bool = False, observe_cpu: Callable[[Uc], None] | None = None,
+              on_receive: Callable[[OutputPasses, int, int], int | None] | None = None,
+              sample_fan_status: Callable[[], int] | None = None) -> list[Scan]:
     """Supply fan samples at acquisition and run the native scan through reporting.
 
     Args:
@@ -90,6 +92,9 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
         periodic_sensor_count: Number of fixture sensor records eligible for periodic publication.
         retain_scans: Keep memory snapshots in the result for later comparisons.
         observe_cpu: Install tracing on the persistent machine before its first scan.
+        on_receive: Run other ready tasks during a modeled receive on the shared
+            machine. Return a message code, or None for expiry, given its requested interval.
+        sample_fan_status: Sample a time-dependent status at the native device read.
         is_log_unavailable: Reject requests at the event-log transport and execute
             native open and recovery wrappers through their error paths.
 
@@ -136,6 +141,7 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
 
     def supply_service(machine: Uc, pc: int, size: int, data: object) -> None:
         """Provide acquisition, log storage, outgoing notification and platform results."""
+        nonlocal sample
         result = 0
         if pc == 0xDFA700:
             address = machine.reg_read(UC_ARM_REG_R1)
@@ -143,6 +149,8 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
             if address == 0x24040:
                 result = 42
             else:
+                if address == 0x24030 and sample_fan_status is not None:
+                    sample = sample_fan_status()
                 result = {0x24020: 1, 0x24030: sample}[address]
         elif pc == 0xDFFC68:
             store(machine, machine.reg_read(UC_ARM_REG_R0) + 2, 0x12345678, 4)
@@ -222,7 +230,29 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
     cpu.hook_add(UC_HOOK_MEM_READ, record_duty_read, begin=state + 8, end=state + 11)
     scans = []
     previous = 1
+    if on_receive is not None:
+        cpu.hook_add(UC_HOOK_CODE, supply_service, begin=0xE77198, end=0xE77198)
+        cpu.mem_map(0x257C000, 0x34000)
+        cpu.mem_write(0x257C000, image[0x40170:0x40170 + 0x33B84])
+        store(cpu, read(cpu, 0xDED194, 4), 1, 4)
+        store(cpu, read(cpu, 0xE4AE5C, 4), 105, 4)
+        store(cpu, read(cpu, 0xDED190, 4), 106, 4)
+        cpu.reg_write(UC_ARM_REG_SP, 0x81000)
+        execute(cpu, 0xDECFE4, 0xDED04C)
     for number, sample in enumerate(samples, 2):
+        if on_receive is not None:
+            while True:
+                transfer = cpu.reg_read(UC_ARM_REG_R1)
+                timer = cpu.reg_read(UC_ARM_REG_R2)
+                assert cpu.reg_read(UC_ARM_REG_R0) == 106 and read(cpu, transfer + 8, 4) == 4
+                message = on_receive(run, read(cpu, timer, 4), read(cpu, timer + 4, 4))
+                if message is None:
+                    cpu.reg_write(UC_ARM_REG_R0, 209)
+                    execute(cpu, 0xDED050, 0xDED260)
+                    break
+                store(cpu, read(cpu, transfer + 4, 4), message << 16, 4)
+                cpu.reg_write(UC_ARM_REG_R0, 0)
+                execute(cpu, 0xDED050, 0xDED04C)
         edges.clear()
         change_stores.clear()
         flag_publications.clear()
@@ -276,6 +306,10 @@ def run_scans(image: bytes, samples: tuple[int, ...], sampled_duty: int | None =
                 raise AssertionError(("reported duty or memory read count", duty_reads))
         if after_scan is not None:
             after_scan(run, scan)
+        if on_receive is not None:
+            kernel_ops.clear()
+            execute(cpu, 0xDED2A4, 0xDED04C)
+            assert kernel_ops == [(153, 105), (88, 105)]
         previous = sample
     return scans
 
