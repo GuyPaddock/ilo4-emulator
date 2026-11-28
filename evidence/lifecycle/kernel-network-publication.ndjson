@@ -151,6 +151,7 @@
 {"event": "modeled clock interrupt at native deadline", "counter": 7839228}
 {"event": "modeled clock interrupt at native deadline", "counter": 7936885}
 {"event": "modeled clock interrupt at native deadline", "counter": 8034542}
+{"event": "native unresponsive sideband NIC diagnostic branch", "pc": 537061144, "task": 572268544, "r0": 1, "channel": 1, "counter": 8034542}
 {"event": "UMAC channel 1 returned", "pc": 537070216, "task": 572268544, "r0": 0}
 {"event": "TCP/IP prerequisite returned", "pc": 537152372, "task": 572268544, "r0": 0}
 {"event": "native InetServer entry", "pc": 537153476, "task": 671064064, "r0": 0}

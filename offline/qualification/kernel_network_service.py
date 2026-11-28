@@ -4,7 +4,7 @@ import struct
 from dataclasses import dataclass, field
 
 from unicorn import UC_HOOK_CODE, Uc
-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R12, UC_ARM_REG_SP
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R12, UC_ARM_REG_SP
 
 from check_root_boot import check_root_handoff
 from retry_lookup import local_slot, word
@@ -15,6 +15,7 @@ from runtime_lookup import CLIENT_SERVICE
 # Idle and publication are the two permitted stopping points during the root replay.
 IDLE = 0x200b72fc
 PUBLISH_RETURN = 0x20071778
+SIDEBAND_NIC_UNRESPONSIVE = 0x2002e718
 COUNTER = 0xc0000098
 
 
@@ -99,7 +100,13 @@ class NetworkServiceTrace:
             return
         task = word(cpu, 0x203b5b4c)
         entry: dict[str, int | str] = dict(event=event, pc=pc, task=task, r0=result)
-        if pc == 0x20044fc4:
+        if pc == SIDEBAND_NIC_UNRESPONSIVE:
+            message = b"%s%d: sideband NIC unresponsive; check firmware version of the sideband NIC\n\0"
+            address = cpu.reg_read(UC_ARM_REG_R1)
+            assert bytes(cpu.mem_read(address, len(message))) == message
+            entry["channel"] = cpu.reg_read(UC_ARM_REG_R3)
+            entry["counter"], = struct.unpack("<Q", cpu.mem_read(COUNTER, 8))
+        elif pc == 0x20044fc4:
             assert not self.server_task and word(cpu, task + 0x90) == 200
             assert bytes(cpu.mem_read(word(cpu, task + 0xc4), word(cpu, task + 0xc8))) == b"InetServer"
             self.server_task = task
@@ -153,6 +160,7 @@ def check_kernel_network_service(cpu: Uc, namespace: int, counter: BoardCounter)
     witness = NetworkServiceTrace(events=handoff)
     for pc, name in ((0x2002f6a4, "IODNETCFG lookup returned"), (0x2002f720, "IODNETCFG read returned"),
                      (0x20011f18, "MAC callback"), (0x20030a74, "UMAC channel 0 returned"),
+                     (SIDEBAND_NIC_UNRESPONSIVE, "native unresponsive sideband NIC diagnostic branch"),
                      (0x20030a88, "UMAC channel 1 returned"), (0x20044b74, "TCP/IP prerequisite returned"),
                      (0x20044fc4, "native InetServer entry"), (0x20071774, "TCP/IP registration requested"),
                      (PUBLISH_RETURN, "TCP/IP registration returned")):
@@ -180,6 +188,12 @@ def check_kernel_network_service(cpu: Uc, namespace: int, counter: BoardCounter)
     assert witness.dispatch_counts == {(0x200c1884, 0x2002f028): 16, (0x200c2110, 0x200054dc): 16}
     for event in ("IODNETCFG lookup returned", "IODNETCFG read returned"):
         assert [row["r0"] for row in witness.events if row.get("event") == event] == [0, 0]
+    sideband, = (index for index, row in enumerate(witness.events) if row.get("pc") == SIDEBAND_NIC_UNRESPONSIVE)
+    assert witness.events[sideband]["task"] == initial and witness.events[sideband]["channel"] == 1
+    assert witness.events[sideband - 1]["event"] == "modeled clock interrupt at native deadline"
+    assert witness.events[sideband - 1]["counter"] == witness.events[sideband]["counter"]
+    assert witness.events[sideband + 1]["event"] == "UMAC channel 1 returned"
+    assert witness.events[sideband + 1]["r0"] == 0
     assert [row["r0"] for row in witness.events if row.get("event") == "TCP/IP prerequisite returned"] == [0]
     witness.events.extend(dict(event="native MAC callback dispatches", record=record, callback=callback, count=count)
                           for (record, callback), count in witness.dispatch_counts.items())
