@@ -591,6 +591,21 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                 events.extend(retry)
                 events.append(dict(event="third HEALTH lookup completed", task=health, counter=witness.attempts[-1],
                                    board_counter=word(0xc0000098), descriptor=retry[-1]["descriptor"], response_word=138))
+                backup_child, = [row for row in backup_turn if row["event"] == "backup child activated"]
+                clients = set()
+                while word(0x203b5b4c) != backup_child["child"]:
+                    client = word(0x203b5b4c)
+                    assert client != health and client not in clients and len(clients) < 24
+                    clients.add(client)
+                    client_turn = run(client, counter=10317500)
+                    result = client_turn[-1]
+                    assert (result["event"], result["name"], result["response_word"]) == (
+                        "runtime resource lookup reply", CLIENT_SERVICE, 138)
+                    events.extend(client_turn)
+                assert len(clients) == 24 and cpu.reg_read(UC_ARM_REG_PC) == backup_child["entry"]
+                registration = run(int(backup_child["child"]), counter=10317500)
+                assert registration[-1]["event"] == "backup queue registration reply"
+                events.extend(registration)
         if turn[-1]["event"] == "isolated i2c board sample" or rom_started:
             assert backup_delivered and {4, 14, 18, 38} <= service_waiters
             assert rom_started or (tasks[task] == 9 and name == "MRC0000")
@@ -719,7 +734,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             assert writer.physical_record == fyi.physical_record and writer.labels == fyi.labels + (b"backup",)
             fyi.labels = writer.labels
         fyi.check_labels(cpu)
-    if partition == 10 and backup_sends:
+    if partition == 10 and backup_sends and task == backup_sends[-1].task:
         prior = backup_sends[-1]
         assert prior.task == task and guest.reg_read(UC_ARM_REG_PC) == prior.resume
         reply_local = struct.unpack_from("<I", prior.page, prior.descriptor % 4096 + 68)[0]
@@ -880,7 +895,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
         if region is not None and page == region.page and machine is guest:
             assert physical == region.physical and descriptor == physical | 0xff2
-            assert access == UC_MEM_WRITE_UNMAPPED and size == 4 and address == page + (0x10c if partition == 22 else 28)
+            assert access == UC_MEM_WRITE_UNMAPPED and size == 4 and address == page + {6: 28, 10: 0x14, 22: 0x10c}[partition]
             assert machine.reg_read(UC_ARM_REG_PC) == 0x1782b98 and first_write is None
             region.verify_mapping(cpu)
             first_write = bytearray(cpu.mem_read(physical, 4096))
@@ -1130,33 +1145,36 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 events.append(dict(event="mapped page verified at next request", partition=partition,
                                    handle=handle, operation=operation, sha256=hashlib.sha256(contents).hexdigest()))
                 assert contents != first_write
-                if partition == 22:
+                if partition in (10, 22):
+                    label = "backup" if partition == 10 else "romchf"
+                    region_handle = 60 if partition == 10 else 83
+                    queue_name = f"{label}_service_queue"
                     local = guest.reg_read(UC_ARM_REG_R3)
                     rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 80)))
                     assert [(k, n) for k, _, _, n in rows] == [(1, 0), (3, 0), (3, 0), (67, 0), (128, 0)]
-                    assert [r[1] for r in rows[1:4]] == [83, 85, 86] and rows[-1] == (128, 0, 0, 0)
+                    assert [r[1] for r in rows[1:4]] == [region_handle, region_handle + 2, region_handle + 3] and rows[-1] == (128, 0, 0, 0)
                     registration_pte = page_descriptor(cpu, prefix + local)
                     assert pages[prefix + (local & ~4095)] == registration_pte and registration_pte & 4095 == 0xffe
                     registration_page = bytearray(cpu.mem_read(registration_pte & ~4095, 4096))
                     assert registration_page == guest.mem_read(prefix + (local & ~4095), 4096)
 
                 sender_packet = SenderPacket.capture(guest, prefix, guest.reg_read(UC_ARM_REG_R3),
-                                              (word(task + 0x1ec), word(task + 0x1f0)), 54 if partition == 22 else 50)
-                if partition == 22:
-                    assert sender_packet.payload == b"reglink name=romchf_service_queue passwd=MessageQueue\0"
-                    events.append(dict(event="romchf queue registration submitted", descriptor=guest.reg_read(UC_ARM_REG_R3),
-                                       task=task, region_handle=83, first_sync_handle=85, second_sync_handle=86))
+                                              (word(task + 0x1ec), word(task + 0x1f0)), 54 if partition in (10, 22) else 50)
+                if partition in (10, 22):
+                    assert sender_packet.payload == f"reglink name={queue_name} passwd=MessageQueue\0".encode("ascii")
+                    events.append(dict(event=f"{label} queue registration submitted", descriptor=guest.reg_read(UC_ARM_REG_R3),
+                                       task=task, region_handle=region_handle, first_sync_handle=region_handle + 2, second_sync_handle=region_handle + 3))
                 copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
             if published_server and partition == 6 and (handle, operation) == (5, 152):
                 local = guest.reg_read(UC_ARM_REG_R3)
                 sender_packet = SenderPacket.capture(guest, prefix, local, (word(task + 0x1ec), word(task + 0x1f0)), 24)
                 copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
-            if ready_tasks is not None and (partition, handle, operation) in ((6, 49, 21), (22, 84, 21)):
+            if ready_tasks is not None and (partition, handle, operation) in ((6, 49, 21), (10, 61, 21), (22, 84, 21)):
                 source = handle - 1
                 assert guest.reg_read(UC_ARM_REG_R3) == source
                 assert any(row.get("operation") == 19 and row.get("r3") == source and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source), object_record(handle), prefix,
-                                                  (source, handle), 0x8000 if partition == 22 else 0x1000)
+                                                  (source, handle), {6: 0x1000, 10: 0x4000, 22: 0x8000}[partition])
             if after_filesystem and operation == 21 and (partition == 9 or (partition == 22 and handle == 26)):
                 source_handle, device_local, device_physical, device_name = {
                     10: (52, 0x1f00000, 0x80000000, "MR80000"),
@@ -1213,7 +1231,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                            first_word13=prior_header[13]))
                     backup_sends.append(ClientSend.capture(cpu, guest, task, prefix, local))
                 filesystem_path = path
-            if after_filesystem and (handle, operation) == (5, 152) and not (partition == 22 and sender_packet is not None):
+            if after_filesystem and (handle, operation) == (5, 152) and registration_page is None:
                 local = guest.reg_read(UC_ARM_REG_R3)
                 if partition == 13 and runtime_counter == 10192500 and local >= word(task + 0x1f0):
                     # This registration uses the partition's writable image region and a separate stack payload.
@@ -1582,7 +1600,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert word(task + 0x158) == 0 and word(request + 36) == local + 64
                     struct.pack_into("<4I", registration_page, local % 4096 + 64, 128, 0, 1024, 1)
                     assert cpu.mem_read(registration_pte & ~4095, 4096) == registration_page
-                    events.append(dict(event="romchf queue registration reply", name="romchf_service_queue", task=task,
+                    events.append(dict(event=f"{label} queue registration reply", name=queue_name, task=task,
                                        cursor=local + 64, response_word=0, selected=selected))
                     return events
                 if filesystem_path:
