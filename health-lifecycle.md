@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** The kernel-side network replay starts native `InetServer`, loads the stock application ELF, and reaches HEALTH’s first filesystem request and PJFS’s first configuration SRAM read. In a separate replay, the stock HEALTH initial task completes libc initialization and sends its first request to `xeplat_service` at 24,817,500 µs of simulated time. That route uses synthetic board values and the fixture in which the internal TCP/IP endpoint stays unavailable. An exploratory continuation reaches both device-readings semaphore registrations and HEALTH's first `iLOService` wait with modeled IPC resumes. The staged constructor checks reach the fan child’s first semaphore wait and empty-platform pass. The persistent worker tests use a separately populated thermal table for PWM dispatch. [Network and filesystem trace](#from-native-network-boot-to-application-startup) · [Platform startup trace](#health-retry-and-pjfs-startup) · [iLOService trace](evidence/lifecycle/health-ilo-service.ndjson) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** The kernel-side network replay starts native `InetServer`, loads the stock application ELF, and completes three batches of PJFS startup replies for 39 partitions, including HEALTH and `svcsILO`. It uses modeled configuration SRAM and board registers. In a separate replay, the stock HEALTH initial task completes libc initialization and sends its first request to `xeplat_service` at 24,817,500 µs of simulated time. That route uses synthetic board values and the fixture in which the internal TCP/IP endpoint stays unavailable. An exploratory continuation reaches both device-readings semaphore registrations and HEALTH's first `iLOService` wait with modeled IPC resumes. The staged constructor checks reach the fan child’s first semaphore wait and empty-platform pass. The persistent worker tests use a separately populated thermal table for PWM dispatch. [Network and filesystem trace](#from-native-network-boot-to-application-startup) · [Platform startup trace](#health-retry-and-pjfs-startup) · [iLOService trace](evidence/lifecycle/health-ilo-service.ndjson) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -9,8 +9,8 @@ flowchart TD
     boot[Kernel and application loader] --> health[HEALTH libc and its application frame]
     boot --> net[Native InetServer publication]
     net --> logTask[BLACKBOX provider startup]
-    boot --> pjfs[Native PJFS registration and configuration SRAM read]
-    pjfs --> firstReply[First PJFS reply observed in exploratory boot]
+    boot --> pjfs[Native PJFS registration and modeled configuration SRAM]
+    pjfs --> firstReply[Three native PJFS reply batches including HEALTH and svcsILO]
     health --> request[Native HEALTH platform request]
     platform[xeplat provider with modeled board attributes] --> request
     request --> reply[Platform reply and parent continuation]
@@ -1039,6 +1039,20 @@ The model samples the board counter just before and at the native clock deadline
 
 Five partitions make 15 sends paired with the existing InetServer task. At `0x200a38a0` the emulator uses the kernel's reciprocal request records and page-table entry to expose the existing client stack page. It removes the alias after the supervisor turn. The stock kernel unpairs each request and leaves its sender runnable. The saved R0 is 49 at these scheduling boundaries. The trace establishes descriptor transfer and task state at the boundary. Application-level network success and physical link behavior remain unverified. The same run reaches a successful `PJFSClientConnection` registration after the stock scheduler selects the two PJFS workers.
 
+### Native PJFS startup replies
+
+`--through-pjfs` extends that cold boot on the same emulated machine. The trace matches the shorter control through record 5,903, the initial configuration SRAM read. The emulator then supplies a zero-filled, disposable 216 KiB SRAM region. PJFS obtains handle 82 for `MRFYIRAM`, and the verifier checks the complete reply page, ownership and physical-region binding. Other tasks run before the stock kernel stores zero over saved `R0 = 49` at instruction `0x200b1960`. The stock scheduler restores the PJFS parent at `0x1780a28` with the new value. This shows why the saved value at the first switch is insufficient to determine the caller’s eventual IPC status. The replay preserves the original semaphore, task and request objects across those turns.
+
+The PJFS parent maps the shared diagnostics table, appends its own task label, and reuses the existing `svcsILO` entry. The stock fill routine executes 54,272 four-byte stores into the synthetic SRAM. For the intervening DHCPv6 turns, the emulator uses the board model's existing revision halfword and the previously used synthetic counter value `12885025344`. Those inputs describe this test case. HoloShed's physical SRAM contents and its raw counter sample remain unverified.
+
+The native scheduler selects `Worker_0_0` at local `0x14630`. The worker processes 117 submissions, 39 for each of commands 1, 2 and 3. Each reply moves the original buffers and restores the client's request record. Both HEALTH and `svcsILO` receive 16-byte headers and payloads of 64, 20 and 7 bytes. The worker posts a new receive, and its parent arms a timer before the scheduler selects `auxvideo.elf`. Continuous cold startup beyond this point remains open. [Cold PJFS trace](evidence/lifecycle/kernel-network-pjfs.ndjson.gz)
+
+```sh
+python -B offline/qualification/check_kernel_network_boot.py /path/to/firmware.bin eeprom \
+  --through-pjfs > /tmp/holoshed-kernel-network-pjfs.ndjson
+gzip -dc evidence/lifecycle/kernel-network-pjfs.ndjson.gz | cmp - /tmp/holoshed-kernel-network-pjfs.ndjson
+```
+
 The checked run now continues through HEALTH's first libc retry. The emulator delivers six earlier native deadlines before HEALTH's 62.5 ms timer. The stock kernel makes HEALTH runnable at priority 255 and first selects partition 44 at the same priority. The verifier checks the successor against the priorities captured when tasks entered their timer waits. Dispatch and service replies come from the stock kernel. The model supplies counter samples at explicit application checkpoints.
 
 When ResourceManager consumes the preceding partition 5 lookup for `__fds_vrd.elf`, the kernel reads the descriptor through alias `0x1403bdc0`. The application submitted it at `0x0a03bdc0`. Both translate to physical `0x225dcdc0`. The emulator checks the actual page-table entry, paired request ownership and descriptor cursor before exposing that alias. It verifies the entire 4 KiB backing after ResourceManager returns 138. The native queue then reaches HEALTH, which receives reference 67 and posts PJFS command 1 with a 72-byte header. The trace verifies all 39 retry clients queue their first requests on the same native endpoint. [Retry and queue verifier](offline/qualification/health_boot_retry.py)
@@ -1137,7 +1151,7 @@ HEALTH next asks ResourceManager for `iLOService`. ResourceManager returns 138 w
 
 The stock ELF identifies the provider as partition 25, `svcsILO.elf`. A staged instruction probe starts at local `0x13720` and runs through its `VComService_Create` call at `0x13740`. It checks the `iLOService` name, handler `0x13178`, priority 127, 16 KiB stack, and 268-byte request and response sizes. At file offset `0x3e8b2c` in `.health.elf.text`, the client diagnostic names `VComClientSync_Call` with the same service. Provider startup and successful exchange still need to run in the same replay. This boundary is distinct from the earlier internal TCP/IP service registration. [Provider call probe](offline/qualification/check_platform_provider.py) · [Recorded iLOService lookup and wait](evidence/lifecycle/health-ilo-service.ndjson)
 
-The separate native network boot already reaches an earlier dependency of the provider. Partition 25 acquires PJFS client reference 50, submits operation 152 on it, and blocks. The trace stops before that request completes. This gives the provider startup investigation a concrete checkpoint. [Native network and PJFS trace](evidence/lifecycle/kernel-network-application.ndjson.gz)
+In the shorter native network boot, partition 25 acquires PJFS client reference 50, submits operation 152 on it, and blocks. The extended cold replay completes that exchange and observes `svcsILO` issue its next two startup commands. The next provider milestone is running past those replies to `VComService_Create` in the same boot as HEALTH. [Extended PJFS trace](evidence/lifecycle/kernel-network-pjfs.ndjson.gz)
 
 ```sh
 python -B offline/qualification/check_network_startup.py /path/to/firmware.bin /path/to/app.elf \

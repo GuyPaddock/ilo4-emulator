@@ -3,6 +3,7 @@
 import ctypes
 import hashlib
 import struct
+from dataclasses import dataclass
 
 from unicorn import (UC_ARCH_ARM, UC_HOOK_INTR, UC_HOOK_MEM_READ, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE,
                      UC_MODE_ARM, UC_PROT_READ, Uc)
@@ -76,6 +77,18 @@ def check_sram_copy(cpu: Uc, guest: Uc, prefix: int, dram_base: int,
                            handle=probe.reg_read(UC_ARM_REG_R0), operation=probe.reg_read(UC_ARM_REG_R1),
                            resume=probe.reg_read(UC_ARM_REG_PC)))
     return events
+
+
+@dataclass
+class PjfsConfigurationStartup:
+    """Keep the native objects observed across the configuration startup yield."""
+
+    parent: int = 0
+    worker_handle: int = 0
+    worker: int = 0
+    fyi_reference: int = 0
+    dhcp_client: int = 0
+    result_written: bool = False
 
 
 class SyntheticSram:

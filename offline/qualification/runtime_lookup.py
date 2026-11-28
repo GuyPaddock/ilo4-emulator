@@ -67,7 +67,7 @@ class RuntimeLookup:
         name = field[5:].decode("ascii")
         allowed = {CLIENT_SERVICE}
         allowed.update(f"__{part}_{filename}" for part in ("args", "env", "fds"))
-        if partition in (1, 3, 10, 13, 16, 22, 23, 31, 37, 38, 42, 44):
+        if partition in (1, 3, 10, 12, 13, 16, 22, 23, 31, 37, 38, 42, 44):
             allowed.add("MRFYIRAM")
         if partition in (1, 3, 12, 13, 16, 22, 31, 37, 42, 44):
             allowed.add("iLOEvents")
@@ -130,7 +130,8 @@ class RuntimeLookup:
             assert free_handles
         return cls(name, local, physical, page, free_handles, endpoint, linked)
 
-    def complete(self, cpu: Uc, task: int, request: int, partition: int) -> dict[str, int | str]:
+    def complete(self, cpu: Uc, task: int, request: int, partition: int,
+                 include_physical_reference: bool = False) -> dict[str, int | str]:
         """Check the whole page, request ownership, cursor and any returned object binding."""
         assert word(cpu, task + 0x118) == request and word(cpu, request + 40) == 0
         offset = self.descriptor % 4096
@@ -168,6 +169,7 @@ class RuntimeLookup:
         assert word(cpu, request + 36) == cursor and cpu.mem_read(self.physical, 4096) == self.expected
         reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
                     name=self.name, descriptor=self.descriptor, response_word=status)
-        if self.name == "CONGKIMG" or self.xeplat_endpoint or self.linked_semaphore:
+        if self.name == "CONGKIMG" or self.xeplat_endpoint or self.linked_semaphore or (
+                include_physical_reference and self.name in PHYSICAL_RESOURCES):
             reply.update(handle=handle, reference=slot, target=target)
         return reply

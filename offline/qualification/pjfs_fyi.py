@@ -102,6 +102,10 @@ class FyiRegion:
         """Check each completed scan, its status access, and the full shared table."""
         names = (b"svcsILO", b"exit", b"backup", b"zlib", b"fum", b"VCom")
         assert 2 <= len(self.labels) - 1 <= len(names) and self.labels[1:] == names[:len(self.labels) - 1]
+        self.verify_status_access(cpu, first, *following)
+
+    def verify_status_access(self, cpu: Uc, first: bytes, *following: bytes) -> None:
+        """Check native scans and status writes against the supplied table order."""
         reads = []
         writes = []
         for label in (first, *following):
