@@ -18,8 +18,9 @@ sha256sum --quiet --check evidence/lifecycle/inputs.sha256
 diff -u evidence/lifecycle/initial-stack.json "$scratch/initial-stack.json"
 if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/verify_processor_query.py "$firmware"
-    "$python_bin" -B offline/qualification/check_network_startup.py "$firmware" "$elf" > "$scratch/network-startup.ndjson"
+    "$python_bin" -B offline/qualification/check_network_startup.py "$firmware" "$elf" --through-health > "$scratch/network-startup.ndjson"
     cmp evidence/lifecycle/network-startup.ndjson "$scratch/network-startup.ndjson"
+    echo "Matched HEALTH's TCP/IP retry control and first native platform request"
     # Compare native PHY discovery and MAC initialization under independent board inputs.
     for variant in absent phy eeprom phy-eeprom; do
         "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" "$variant" > "$scratch/kernel-network-$variant.ndjson"
