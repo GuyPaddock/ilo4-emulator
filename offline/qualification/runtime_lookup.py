@@ -43,10 +43,12 @@ class RuntimeLookup:
     expected: bytearray
     free_handles: tuple[int, ...]
     xeplat_endpoint: int
+    linked_semaphore: int
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, physical: int,
-                partition: int, filename: str, xeplat_endpoint: int = 0) -> "RuntimeLookup":
+                partition: int, filename: str, xeplat_endpoint: int = 0,
+                semaphore: tuple[str, int] | None = None) -> "RuntimeLookup":
         """Identify a bounded resource name and verify the caller's reply buffer before submission."""
         bottom, top = struct.unpack("<2I", cpu.mem_read(task + 0x1ec, 8))
         assert bottom <= local <= top - 48
@@ -54,7 +56,8 @@ class RuntimeLookup:
         page = bytearray(guest.mem_read(prefix + local - offset, 4096))
         assert cpu.mem_read(physical, 4096) == page
         kind, payload, length, done = struct.unpack_from("<4I", page, offset)
-        assert (kind, done) == (65, 0) and 0 < length <= 64 and bottom <= payload <= top - length
+        max_length = 69 if semaphore else 64
+        assert (kind, done) == (65, 0) and 0 < length <= max_length and bottom <= payload <= top - length
         packet = bytes(guest.mem_read(prefix + payload, length))
         assert packet.endswith(bytes(1))
         verb, arguments = packet[:-1].split(b" ", 1)
@@ -100,10 +103,14 @@ class RuntimeLookup:
                 allowed.add("xeplat_service")
             if partition == 25:
                 allowed.add("MR80000")
-        assert name in allowed and page[offset + 16:offset + 32] == bytes(16)
+        linked = 0
+        if semaphore and name == semaphore[0]:
+            assert length == 69 and word(cpu, semaphore[1]) & 63 == 9
+            linked = semaphore[1]
+        assert (linked or length <= 64 and name in allowed) and page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()
         endpoint = xeplat_endpoint if name == "xeplat_service" else 0
-        if name in PHYSICAL_RESOURCES or name == "CONGKIMG" or endpoint:
+        if name in PHYSICAL_RESOURCES or name == "CONGKIMG" or endpoint or linked:
             namespace = word(cpu, task + 0x78)
             total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
             assert 0 < count <= total
@@ -118,7 +125,7 @@ class RuntimeLookup:
                 free.extend(handle for handle, (tag,) in enumerate(tags, first) if tag == handle << 6)
             free_handles = tuple(free)
             assert free_handles
-        return cls(name, local, physical, page, free_handles, endpoint)
+        return cls(name, local, physical, page, free_handles, endpoint, linked)
 
     def complete(self, cpu: Uc, task: int, request: int, partition: int) -> dict[str, int | str]:
         """Check the whole page, request ownership, cursor and any returned object binding."""
@@ -126,7 +133,7 @@ class RuntimeLookup:
         offset = self.descriptor % 4096
         cursor = self.descriptor + 32
         status = 138
-        if self.name in PHYSICAL_RESOURCES or self.name == "CONGKIMG" or self.xeplat_endpoint:
+        if self.name in PHYSICAL_RESOURCES or self.name == "CONGKIMG" or self.xeplat_endpoint or self.linked_semaphore:
             status = 0
             kind, nested, length, done = struct.unpack_from("<4I", self.expected, offset + 32)
             assert (kind, length, done) == (5, 0, 0) and nested // 4096 == self.descriptor // 4096
@@ -137,7 +144,9 @@ class RuntimeLookup:
             slot = local_slot(cpu, namespace, handle)
             assert word(cpu, slot) == handle << 6 | 1 and word(cpu, slot + 16) == namespace
             target = word(cpu, slot + 32)
-            if self.xeplat_endpoint:
+            if self.linked_semaphore:
+                assert target == self.linked_semaphore and word(cpu, target) & 63 == 9
+            elif self.xeplat_endpoint:
                 assert target == self.xeplat_endpoint and word(cpu, target) & 63 == 2
             elif self.name == "CONGKIMG":
                 assert word(cpu, target) & 63 == 2
@@ -156,6 +165,6 @@ class RuntimeLookup:
         assert word(cpu, request + 36) == cursor and cpu.mem_read(self.physical, 4096) == self.expected
         reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
                     name=self.name, descriptor=self.descriptor, response_word=status)
-        if self.name == "CONGKIMG" or self.xeplat_endpoint:
+        if self.name == "CONGKIMG" or self.xeplat_endpoint or self.linked_semaphore:
             reply.update(handle=handle, reference=slot, target=target)
         return reply

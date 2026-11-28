@@ -10,7 +10,7 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
 
-from health_device_readings import DeviceReadingsProbe, ReadingsMutexRegistration
+from health_device_readings import READINGS_MUTEX, DeviceReadingsProbe, ReadingsMutexRegistration, resume_mutex_registrant
 from i2c_board_sample import check_board_sample
 from initial_task_services import page_descriptor
 from posix_startup import PosixStartup
@@ -346,7 +346,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
             observe_tcpip_retry: bool = False, vsp_timeout: bool = False, expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
-            armed_handle: int = 0, interval_q32: int = 1 << 29, collect_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
+            armed_handle: int = 0, interval_q32: int = 1 << 29, collect_sends: list[ClientSend] | None = None,
+            readings_mutex: int = 0) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
         paired_client = None
         if task == waiting_receive.worker:
@@ -362,7 +363,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        runtime_counter=counter, observe_tcpip_retry=observe_tcpip_retry, vsp_timeout=vsp_timeout, expect_idle=expect_idle, armed_handle=armed_handle, health_platform=platform_started and task == health,
                                        retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
                                        interval_q32=interval_q32,
-                                       explore_health_to=explore_health_to if task == health else None)
+                                       explore_health_to=explore_health_to if task == health else None,
+                                       readings_mutex=readings_mutex)
 
     def health_queue_position(expected_ahead: int, expected_runnable: int = 48) -> dict[str, int | str]:
         """Walk the native priority-127 queue from the selected task to the recorded tail."""
@@ -1000,8 +1002,14 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                             if explore_health_to == "device-readings" and result["event"] == "native HEALTH device readings initialized":
                                 assert owner == health
                                 return events + witness.controls
-                            if explore_health_to == "device-mutex" and result["event"] == "native HEALTH device-readings mutex registration reply":
+                            if explore_health_to in ("device-mutex", "device-mutex-lookup") and result["event"] == "native HEALTH device-readings mutex registration reply":
                                 assert owner == health
+                                if explore_health_to == "device-mutex-lookup":
+                                    prefix, = [int(row["prefix"]) for row in scheduled if row["event"] == "partition resumed with verified initial mapping"]
+                                    events.append(resume_mutex_registrant(cpu, health, prefix))
+                                    followup = run(health, counter=counter, readings_mutex=int(result["broker_record"]))
+                                    assert followup[-1]["name"] == READINGS_MUTEX and followup[-1]["target"] == result["broker_record"]
+                                    events.extend(followup)
                                 return events + witness.controls
                             if tasks[owner] == 17 and result.get("name") == CLIENT_SERVICE:
                                 attempt, = [r for r in scheduled if r["event"] == "svcsHost TCP/IP retry counter"]
@@ -1134,7 +1142,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             xeplat_endpoint: int = 0, platform_receives: list[PlatformReceive] | None = None,
                             inet_server: int = 0, retry_waiter_priorities: dict[int, int] | None = None,
                             has_shared_boot_fyi: bool = False,
-                            explore_health_to: HealthStartupBoundary | None = None) -> list[dict[str, int | str]]:
+                            explore_health_to: HealthStartupBoundary | None = None,
+                            readings_mutex: int = 0) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1777,7 +1786,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 if explore_health_to:
                     assert partition == 8
                     events.append(platform_send.replay_health_reply(cpu, guest, prefix))
-                    if explore_health_to in ("device-readings", "device-mutex"):
+                    if explore_health_to in ("device-readings", "device-mutex", "device-mutex-lookup"):
                         assert readings_probe is None
                         readings_probe = DeviceReadingsProbe(task, prefix, explore_health_to == "device-readings")
                     platform_send = None
@@ -1999,7 +2008,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 filesystem_path = path
             if after_filesystem and (handle, operation) == (5, 152) and registration_page is None:
                 local = guest.reg_read(UC_ARM_REG_R3)
-                if explore_health_to == "device-mutex" and local == 0x157d44:
+                if explore_health_to in ("device-mutex", "device-mutex-lookup") and not readings_mutex and local == 0x157d44:
                     assert readings_probe is not None and len(readings_probe.mapped_pages) == 2
                     assert mutex_registration is None
                     mutex_registration = ReadingsMutexRegistration.capture(cpu, guest, task, prefix, local, pages)
@@ -2067,7 +2076,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     page = prefix + (local & ~4095)
                     pte = page_descriptor(cpu, page)
                     assert pte & 4095 == 0xffe and pages[page] == pte
-                    resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition, filename, xeplat_endpoint)
+                    semaphore = (READINGS_MUTEX, readings_mutex) if readings_mutex else None
+                    resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition, filename,
+                                                            xeplat_endpoint, semaphore=semaphore)
                     if partition == 23 and resource_lookup.name == "MRC0000":
                         assert fyi is not None and fyi_views is not None
                         fyi.verify_append(cpu, b"fum")
@@ -2663,7 +2674,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             if (health_platform or (after_filesystem and partition in (1, 3, 16, 17, 23, 44))) and (handle, operation) == (5, 152):
                 assert result == 0 and word(0x203b5b4c) == task
                 events.append(resource_lookup.complete(cpu, task, request, partition))
-                if partition == 1 and resource_lookup.name == "MRFYIRAM":
+                if resource_lookup.linked_semaphore or (partition == 1 and resource_lookup.name == "MRFYIRAM"):
                     return events
             if armed_handle and operation == 153:
                 assert handle == armed_handle and remaining <= 0 and result == 0 and word(task + 0x158) == 0

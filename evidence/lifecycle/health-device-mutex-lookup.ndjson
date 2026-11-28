@@ -1,0 +1,24 @@
+{"event": "InetServer launcher", "pc": 537152356}
+{"event": "network configuration lookup", "pc": 537136032, "name": "IODNETCFG"}
+{"event": "network configuration lookup result", "pc": 537136036, "status": 138}
+{"event": "network configuration read result", "pc": 537135416, "status": 16}
+{"event": "network configuration read result", "pc": 537135416, "status": 16}
+{"event": "network configuration read result", "pc": 537135416, "status": 16}
+{"event": "network configuration read result", "pc": 537135416, "status": 16}
+{"event": "native network flags", "pc": 537136172, "interface0_flags": 0, "interface1_flags": 0}
+{"event": "InetServer prerequisite result", "pc": 537152372, "status": 1}
+{"event": "exploratory modeled HEALTH platform reply", "task": 581062656, "resume": 24644136, "destination": 1404764, "request_hex": "00000000070500004d524330", "reply_hex": "00000000200000488c00181e00008000100000000000000000000000000000000000000000000000", "status": 0}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "BLACKBOX", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "MRFYIRAM", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "BLACKBOX", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "MRFYIRAM", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "BLACKBOX", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "MRFYIRAM", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "MRFYIRAM", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "MRFYIRAM", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "BLACKBOX", "status": 12, "resume": 24644136}
+{"event": "exploratory modeled HEALTH logging failure", "task": 581062656, "name": "MRFYIRAM", "status": 12, "resume": 24644136}
+{"event": "native HEALTH device readings initialized", "task": 581062656, "pc": 454032, "physical_pages": [579375104, 579379200], "stores": [[453856, 774144, 4], [453900, 774148, 4], [453932, 774152, 1], [453936, 774153, 1], [453968, 774157, 1], [453972, 774156, 1], [453976, 774158, 1], [453980, 774155, 1], [454016, 778866, 1], [454020, 778864, 1], [454024, 778863, 1], [454028, 778865, 1]]}
+{"event": "native HEALTH device-readings mutex registration reply", "task": 581062656, "descriptor": 1408324, "offer": 75, "record": 581059904, "status": 0, "broker_record": 641155840, "bucket": 29, "directory_slot": 96, "request": 578634496, "cursor": 1408356}
+{"event": "exploratory modeled HEALTH mutex resume", "task": 581062656, "prefix": 234881024, "resume": 24644136, "previous_space": 612208640, "space": 578633728, "saved_r0": 49, "modeled_r0": 0}
+{"event": "runtime resource lookup reply", "task": 581062656, "partition": 8, "name": "health_device_readings_mutex_sem", "descriptor": 1404540, "response_word": 0, "handle": 76, "reference": 581059968, "target": 641155840}

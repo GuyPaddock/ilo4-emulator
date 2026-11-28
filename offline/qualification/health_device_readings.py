@@ -5,11 +5,46 @@ import struct
 from dataclasses import dataclass, field
 
 from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE, Uc
-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0
+from unicorn.arm_const import UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_SP
 
-from initial_task_services import page_descriptor
+from initial_task_services import page_descriptor, publish_current_request
 from retry_lookup import local_slot, word
 from startup_region import SenderPacket
+
+READINGS_MUTEX = "health_device_readings_mutex_sem"
+
+
+def resume_mutex_registrant(cpu: Uc, task: int, prefix: int) -> dict[str, int | str]:
+    """Restore the runnable caller in an exploratory model of dispatch and transport."""
+    assert word(cpu, 0x203b5b4c) != task and word(cpu, task + 0x158) == 0
+    previous_space = word(cpu, 0x203b5b50)
+    space = word(cpu, task + 0x78)
+    assert previous_space == word(cpu, word(cpu, 0x203b5b4c) + 0x78) and space != previous_space
+    lr, sp, entry = struct.unpack("<3I", cpu.mem_read(task + 20, 12))
+    assert entry == 0x1780a28 and page_descriptor(cpu, prefix + 0x10000) & 4095 == 0xaae
+
+    cpu.mem_write(0x203b5b4c, struct.pack("<I", task))
+    cpu.reg_write(UC_ARM_REG_CPSR, 0x1f)
+    cpu.cpr_write(15, 0, 13, 0, 0, 0, False, 0)
+    publish_current_request(cpu, task)
+    scheduler_sp, scheduler_lr = struct.unpack("<II", cpu.mem_read(0x200c2eb8, 8))
+    cpu.reg_write(UC_ARM_REG_SP, scheduler_sp)
+    cpu.reg_write(UC_ARM_REG_LR, scheduler_lr)
+    cpu.reg_write(UC_ARM_REG_R0, task)
+    cpu.emu_start(0x200b0a0c, entry, count=2048)
+    assert (cpu.reg_read(UC_ARM_REG_PC), cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_LR)) == (entry, sp, lr)
+    assert cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 16
+    saved_r0 = cpu.reg_read(UC_ARM_REG_R0)
+    assert saved_r0 == word(cpu, task) == 49
+
+    cpu.cpr_write(15, 0, 13, 0, 0, 0, False, prefix)
+    cpu.mem_write(0x200c2ec0, struct.pack("<I", prefix))
+    cpu.mem_write(0x200c2eb4, struct.pack("<I", task))
+    cpu.mem_write(0x203b5b50, struct.pack("<I", space))
+    cpu.reg_write(UC_ARM_REG_R0, 0)
+    return dict(event="exploratory modeled HEALTH mutex resume", task=task, prefix=prefix,
+                resume=entry, previous_space=previous_space, space=space,
+                saved_r0=saved_r0, modeled_r0=0)
 
 
 @dataclass(frozen=True)
@@ -30,7 +65,7 @@ class ReadingsMutexRegistration:
         """Verify the separate heap descriptor, stack command and offered semaphore."""
         lower, upper = struct.unpack("<2I", cpu.mem_read(task + 0x1ec, 8))
         packet = SenderPacket.capture(guest, prefix, local, (lower, upper), 69)
-        assert packet.payload.startswith(b"reglink name=health_device_readings_mutex_sem ")
+        assert packet.payload.startswith(f"reglink name={READINGS_MUTEX} ".encode("ascii"))
         assert packet.payload.endswith(b"\0")
         desc_page, command_page = (address & ~4095 for address in (packet.descriptor_address, packet.payload_address))
         assert local >= upper and local % 4096 <= 4096 - 48
@@ -63,7 +98,7 @@ class ReadingsMutexRegistration:
 
         base = word(cpu, 0x20009c00)
         directory = bytes(cpu.mem_read(base, 1024 * 100))
-        name = b"health_device_readings_mutex_sem\0"
+        name = READINGS_MUTEX.encode("ascii") + b"\0"
         offset = directory.index(name)
         index, alignment = divmod(offset, 100)
         assert not alignment and directory.count(name) == 1

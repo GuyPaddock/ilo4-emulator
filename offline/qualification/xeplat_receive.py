@@ -10,7 +10,7 @@ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R6, UC_AR
 from initial_task_services import page_descriptor
 from retry_lookup import word
 
-HealthStartupBoundary = Literal["blackbox", "device-readings", "device-mutex"]
+HealthStartupBoundary = Literal["blackbox", "device-readings", "device-mutex", "device-mutex-lookup"]
 
 
 @dataclass

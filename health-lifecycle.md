@@ -18,7 +18,10 @@ flowchart TD
     logTask --> blackbox
     blackbox --> readings[Shared device-readings initialization]
     readings --> readingsMutex[Device-readings mutex registration]
-    readingsMutex --> init[Continuous fan configuration and semaphore initialization]
+    readingsMutex --> readingsLookup[Device-readings mutex lookup]
+    readingsLookup --> bmcSemaphore[BMC semaphore registration and lookup]
+    bmcSemaphore --> iloService[iLOService lookup]
+    iloService --> init[Continuous fan configuration and semaphore initialization]
     init --> fan[Fan child creation and scheduling]
     table[Populated board thermal table] --> pwm[First native PWM dispatch]
     fan --> pwm
@@ -1121,3 +1124,17 @@ cmp evidence/lifecycle/health-device-readings.ndjson /tmp/holoshed-health-device
 ```
 
 Use `--explore-device-mutex` with the same stock inputs and compare against [the mutex replay trace](evidence/lifecycle/health-device-mutex.ndjson) to check the native registration and ownership transfer.
+
+The next replay uses the completed registration and the saved runnable HEALTH frame from the same boot. The emulator selects HEALTH in place of the peer selected by the scheduler and lets the stock return routine restore HEALTH’s PC, SP, LR, and registers. The modeled switch publishes HEALTH’s kernel address-space pointer and previously verified processor translation. Stock restoration produces `R0 = 49`. An isolated control retaining 49 reaches the operation-162 diagnostic path. The opt-in lookup replay supplies transport result zero to follow the alternate branch. Native scheduling and the transport status at a natural HEALTH resume still require verification.
+
+With those inputs, stock HEALTH issues the 69-byte procurement request for `health_device_readings_mutex_sem`. The stock ResourceManager returns status zero and installs a new local class-1 reference to the exact class-9 semaphore moved during registration. The verifier checks the entire reply page, cursor, pre-call free slot, and target pointer. This proves the object transfer for the modeled resume. The replay stops before HEALTH consumes the new handle.
+
+An earlier continuation observed `R0 = 49` in the saved frame after the lookup as well. Its modeled selections left the active address-space pointer bound to the preceding peer. Under that incomplete model, operations 85 and 93 returned status 90, and HEALTH prepared the BMC semaphore’s `reglink` with an offered handle of zero. The probe stopped before submitting that command.
+
+With the address-space pointer restored, a separate exploratory continuation observed operation 85 return status zero and allocate class-9 handle 77. Stock ResourceManager accepted the BMC semaphore registration and placed it in bucket 125, slot 97. The next native lookup returned local handle 78 pointing to that same moved semaphore. Those probes use additional modeled selections, successful transport results, and diagnostic failures. The next observed request names `iLOService`. The packaged replay ends at the first mutex lookup.
+
+```sh
+python -B offline/qualification/check_network_startup.py /path/to/firmware.bin /path/to/app.elf \
+  --explore-device-mutex-lookup > /tmp/holoshed-health-device-mutex-lookup.ndjson
+cmp evidence/lifecycle/health-device-mutex-lookup.ndjson /tmp/holoshed-health-device-mutex-lookup.ndjson
+```

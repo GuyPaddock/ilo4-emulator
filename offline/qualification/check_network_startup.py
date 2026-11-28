@@ -16,6 +16,7 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1
 
 from board_record_producer import produce_board_page
 from check_root_boot import check_root_boot
+from health_device_readings import READINGS_MUTEX
 from runtime_lookup import CLIENT_SERVICE
 from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel
@@ -121,10 +122,16 @@ def check_network_startup(firmware: Path, elf: Path, through_health: bool,
                     assert native["stores"][0] == [0x6ece0, 0xbd000, 4]
                     assert native["stores"][-1] == [0x6ed8c, 0xbe271, 1]
                     exploration.extend((*failures, native))
-                    if explore_health_to == "device-mutex":
+                    if explore_health_to in ("device-mutex", "device-mutex-lookup"):
                         mutex, = [row for row in continuation if row.get("event") == "native HEALTH device-readings mutex registration reply"]
                         assert mutex["task"] == model["task"]
                         exploration.append(mutex)
+                        if explore_health_to == "device-mutex-lookup":
+                            resume, = [row for row in continuation if row.get("event") == "exploratory modeled HEALTH mutex resume"]
+                            lookup, = [row for row in continuation if row.get("name") == READINGS_MUTEX]
+                            assert lookup["task"] == resume["task"] == model["task"]
+                            assert lookup["target"] == mutex["broker_record"] and lookup["response_word"] == 0
+                            exploration.extend((resume, lookup))
             else:
                 assert any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
                 evidence = Path(__file__).resolve().parents[2] / "evidence/lifecycle/xeplat-selector.json.gz"
@@ -149,9 +156,12 @@ if __name__ == "__main__":
     stage.add_argument("--explore-health-reply", action="store_true", help="replay an observed platform reply and run the BLACKBOX lookup")
     stage.add_argument("--explore-device-readings", action="store_true", help="model logging failures and run the first HEALTH device-readings writes")
     stage.add_argument("--explore-device-mutex", action="store_true", help="also follow the device-readings mutex registration")
+    stage.add_argument("--explore-device-mutex-lookup", action="store_true", help="model the caller's resume and verify the native mutex lookup")
     options = parser.parse_args()
     boundary: HealthStartupBoundary | None = None
-    if options.explore_device_mutex:
+    if options.explore_device_mutex_lookup:
+        boundary = "device-mutex-lookup"
+    elif options.explore_device_mutex:
         boundary = "device-mutex"
     elif options.explore_device_readings:
         boundary = "device-readings"
