@@ -9,9 +9,9 @@ from retry_lookup import local_slot, word
 
 
 CLIENT_SERVICE = "__ghs_TCPIPClientConnection"
-PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff, 49), "MR800F0": (30, 0x800f0000, 0x800f0fff, 49),
-                      "MRC0000": (88, 0xc0000000, 0xc0000fff, 50),
-                      "MR80200": (36, 0x80200000, 0x80200fff, 50)}
+PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 0x800f0000, 0x800f0fff),
+                      "MRC0000": (88, 0xc0000000, 0xc0000fff),
+                      "MR80200": (36, 0x80200000, 0x80200fff)}
 ARGUMENT_CLIENTS = {9: "i2c", 10: "backup", 13: "fss", 22: "romchf", 38: "discovery_svcs"}
 
 
@@ -23,6 +23,7 @@ class RuntimeLookup:
     descriptor: int
     physical: int
     expected: bytearray
+    free_handles: tuple[int, ...]
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, physical: int,
@@ -44,10 +45,10 @@ class RuntimeLookup:
         allowed = {CLIENT_SERVICE}
         if partition in ARGUMENT_CLIENTS:
             allowed.update(f"__{part}_{ARGUMENT_CLIENTS[partition]}.elf" for part in ("args", "env", "fds"))
-        if partition in (10, 22, 38):
+        if partition in (10, 13, 22, 38):
             allowed.add("MRFYIRAM")
         if partition == 22:
-            allowed.add("MR80200")
+            allowed.update(("MR80200", "MRC0000"))
         if partition == 9:
             allowed.update(("MR800F0", "MRC0000"))
         if partition in (4, 14, 38):
@@ -55,11 +56,13 @@ class RuntimeLookup:
         if partition == 18:
             allowed.add("uefi_api")
         assert name in allowed and page[offset + 16:offset + 32] == bytes(16)
+        free_handles = ()
         if name in PHYSICAL_RESOURCES:
             namespace = word(cpu, task + 0x78)
-            handle = PHYSICAL_RESOURCES[name][3]
-            assert word(cpu, local_slot(cpu, namespace, handle)) == handle << 6
-        return cls(name, local, physical, page)
+            free_handles = tuple(handle for handle in range(49, 52)
+                                if word(cpu, local_slot(cpu, namespace, handle)) == handle << 6)
+            assert free_handles
+        return cls(name, local, physical, page, free_handles)
 
     def complete(self, cpu: Uc, task: int, request: int, partition: int) -> dict[str, int | str]:
         """Check the whole page, request ownership, cursor and any returned object binding."""
@@ -73,7 +76,9 @@ class RuntimeLookup:
             assert (kind, length, done) == (5, 0, 0) and nested // 4096 == self.descriptor // 4096
             assert struct.unpack_from("<4I", self.expected, nested % 4096) == (130, 0, 0, 0)
             namespace = word(cpu, task + 0x78)
-            index, lower, upper, handle = PHYSICAL_RESOURCES[self.name]
+            index, lower, upper = PHYSICAL_RESOURCES[self.name]
+            handle = word(cpu, self.physical + nested % 4096 + 4)
+            assert handle in self.free_handles
             slot = local_slot(cpu, namespace, handle)
             assert word(cpu, slot) == handle << 6 | 1 and word(cpu, slot + 16) == namespace
             target = word(cpu, slot + 32)

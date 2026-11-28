@@ -10,6 +10,7 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
                                UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
 
+from i2c_board_sample import check_board_sample
 from initial_task_services import page_descriptor
 from posix_startup import PosixStartup
 from pjfs_receive import ClientSend, ServiceReceive, ServiceReply, WaitingReceive
@@ -379,6 +380,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         raise AssertionError("scheduler did not reach the FSS registration")
     service_waiters: set[int] = set()
     health_blocked = False
+    i2c_reference = 0
+    backup_delivered = False
     for _ in range(len(tasks) * 2):
         task = word(0x203b5b4c)
         previous = next(row for row in reversed(events) if row.get("task") == task and
@@ -396,7 +399,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             health_blocked = True
         if name in ("xeplat_service", "uefi_api"):
             partition = tasks[task]
-            assert (partition, name) in ((4, "xeplat_service"), (14, "xeplat_service"), (18, "uefi_api"))
+            assert (partition, name) in ((4, "xeplat_service"), (14, "xeplat_service"), (18, "uefi_api"),
+                                         (38, "xeplat_service"))
             assert (turn[-1]["event"], turn[-1]["state"], turn[-1]["operation"]) == ("native task switch", 21, 153)
             armed, = [row for row in turn if row["event"] == "runtime lookup timer armed"]
             assert armed["handle"] == turn[-1]["handle"] and armed["remaining_q32"] == 1 << 29
@@ -404,15 +408,26 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         if turn[-1].get("name") == "MR80200":
             assert tasks[task] == 22 and turn[-1]["response_word"] == 0
         if turn[-1].get("name") == "MRC0000":
-            assert tasks[task] == 9 and name == "MR800F0" and turn[-1]["response_word"] == 0
-            assert tasks[word(0x203b5b4c)] == 10
+            assert turn[-1]["response_word"] == 0
+            namespace = word(task + 0x78)
+            if tasks[task] == 9:
+                assert name == "MR800F0" and tasks[word(0x203b5b4c)] == 10
+                i2c_reference = word(local_slot(cpu, namespace, 50) + 32)
+            else:
+                assert tasks[task] == 22 and name == "MR80200" and i2c_reference
+                assert word(local_slot(cpu, namespace, 51) + 32) == i2c_reference
+                events.append(dict(event="shared MRC0000 object", task=task, handle=51, object=i2c_reference))
         if turn[-1]["event"] == "backup filesystem header and path delivered":
             assert tasks[task] == 10 and name == "MRFYIRAM"
             assert health_blocked and service_waiters == {4, 14, 18}
+            backup_delivered = True
+        if turn[-1]["event"] == "isolated i2c board sample":
+            assert backup_delivered and service_waiters == {4, 14, 18, 38}
+            assert tasks[task] == 9 and name == "MRC0000"
             events.append(dict(event="observed HEALTH lookup counters", task=health, pc=0x1c25e08,
                                first=witness.attempts[0], second=witness.attempts[1]))
             return events + witness.controls
-    raise AssertionError("scheduler did not reach the backup filesystem request")
+    raise AssertionError("scheduler did not reach the i2c board register read")
 
 
 def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: int, dram_base: int,
@@ -526,6 +541,17 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         nonlocal first_write, copy_destination, sram_read
         page = address & ~4095
         current = word(0x203b5b4c)
+        if after_filesystem and partition == 9 and page == prefix + 0x1f10000:
+            pc = machine.reg_read(UC_ARM_REG_PC)
+            assert machine is guest and current == task and pc == 0x37624
+            assert access == UC_MEM_READ_UNMAPPED and size == 2 and address == page + 12
+            assert machine.reg_read(UC_ARM_REG_R5) == address - prefix
+            assert guest.mem_read(prefix + pc, 4) == struct.pack("<I", 0xe1d500b0)
+            assert page_descriptor(cpu, page) == 0xc0000ff2
+            assert word(device_view + 48) == device_region and word(device_view + 60) == 1
+            events.append(dict(event="i2c board register read requested", task=task, pc=pc, local=address - prefix,
+                               physical=0xc000000c, size=size))
+            return False
         if machine is cpu and backup_path and page & ~0x1ffffff != prefix:
             assert access == UC_MEM_READ_UNMAPPED and size == 4 and waiting_receive is not None
             physical = waiting_receive.resolve_transfer(cpu, address, request, task, local)
@@ -767,6 +793,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             try:
                 guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=200000)
             except UcError as error:
+                if error.errno == UC_ERR_READ_UNMAPPED and events[-1]["event"] == "i2c board register read requested":
+                    for sample in (1, 4, 0x23, 0xfc23):
+                        events.append(check_board_sample(cpu, guest, prefix, dram_base, dram_base + ctypes.sizeof(dram),
+                                                         sample))
+                    return events
                 if error.errno == UC_ERR_READ_UNMAPPED and sram_read:
                     events.extend(check_sram_copy(cpu, guest, prefix, dram_base, ctypes.sizeof(dram)))
                     return events
@@ -871,13 +902,17 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert guest.reg_read(UC_ARM_REG_R3) == 48
                 assert any(row.get("operation") == 19 and row.get("r3") == 48 and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(48), object_record(49), prefix)
-            if after_filesystem and partition == 9 and (handle, operation) == (11, 21):
-                assert guest.reg_read(UC_ARM_REG_R3) == 49
-                device_region = word(object_record(49) + 32)
-                device_view = word(object_record(11) + 32)
+            if after_filesystem and partition == 9 and operation == 21:
+                source_handle, device_local, device_physical, device_name = {
+                    11: (49, 0x1f01000, 0x800f0000, "MR800F0"),
+                    26: (50, 0x1f10000, 0xc0000000, "MRC0000"),
+                }[handle]
+                assert guest.reg_read(UC_ARM_REG_R3) == source_handle
+                device_region = word(object_record(source_handle) + 32)
+                device_view = word(object_record(handle) + 32)
                 assert word(device_view + 20) == word(task + 0x78)
-                assert struct.unpack("<2I", cpu.mem_read(device_region + 24, 8)) == (0x800f0000, 0x800f0fff)
-                assert struct.unpack("<2I", cpu.mem_read(device_view + 24, 8)) == (0x1f01000, 0x1f01fff)
+                assert struct.unpack("<2I", cpu.mem_read(device_region + 24, 8)) == (device_physical, device_physical + 4095)
+                assert struct.unpack("<2I", cpu.mem_read(device_view + 24, 8)) == (device_local, device_local + 4095)
                 assert word(device_view + 48) == word(device_view + 60) == 0
             if after_filesystem and partition == 10 and (handle, operation) == (48, 152):
                 assert fyi is not None and pjfs_client and word(object_record(handle) + 32) == pjfs_client
@@ -1288,10 +1323,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, unused, count) == (130, 0, 1)
                 assert word(request + 36) == nested + 16
                 events.append(dict(event="PJFS FYI reference returned", handle=acquired, name=name))
-            if after_filesystem and partition == 9 and (handle, operation) == (11, 21):
+            if after_filesystem and partition == 9 and operation == 21:
                 assert result == 0 and word(device_view + 48) == device_region and word(device_view + 60) == 1
-                assert page_descriptor(cpu, prefix + 0x1f01000) == 0x800f0ff2
-                events.append(dict(event="i2c MR800F0 mapping", local=0x1f01000, physical=0x800f0000, pages=1))
+                assert page_descriptor(cpu, prefix + device_local) == device_physical | 0xff2
+                events.append(dict(event=f"i2c {device_name} mapping", local=device_local, physical=device_physical, pages=1))
             if fyi is not None and (handle, operation) == (256, 21):
                 assert result == 0
                 fyi.check_mapping(cpu, prefix)
