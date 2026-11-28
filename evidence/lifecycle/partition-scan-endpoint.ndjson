@@ -190,6 +190,8 @@
 {"event": "receive task-local service", "status": 16, "next_object": 48, "next_op": 59}
 {"event": "receive request service", "status": 0, "next_object": 49, "next_op": 153}
 {"event": "scanner receive blocked", "owner": 581033984, "user_return": 24644136, "state": 21}
+{"event": "dispatch on scanner wait", "selected": 572264448, "entry": 537515744, "selected_priority": 255, "receiver_priority": 255, "receiver_state": 21}
 {"event": "scan deadline callback", "counter": 999999, "queued": 0, "state": 21}
 {"event": "scan deadline callback", "counter": 1000000, "queued": 537850720, "state": 21}
 {"event": "receive after deferred expiry", "owner": 581033984, "state": 0}
+{"event": "current task after receive expiry", "selected": 572264448, "ready_head": 572264448, "receiver_state": 0}

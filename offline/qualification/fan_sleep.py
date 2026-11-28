@@ -2,13 +2,13 @@
 
 import struct
 
-from unicorn import Uc
+from unicorn import UC_HOOK_CODE, Uc
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
                                UC_ARM_REG_R6, UC_ARM_REG_R12, UC_ARM_REG_SP)
 
 from child_association import enter_task_supervisor
-from initial_task_services import page_descriptor
+from initial_task_services import page_descriptor, publish_current_request
 from root_timer import deliver_clock_interrupt
 
 
@@ -144,6 +144,7 @@ def check_scan_receive(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], 
     tls = guest.reg_read(UC_ARM_REG_R4)
     clock = word(guest, 0x17d8010)
     assert clock == 6 and word(guest, tls + 244) == 0
+    publish_current_request(cpu, task)
     events = []
     if create_endpoint:
         # Select HEALTH’s endpoint initializer on the same namespace used by the receive.
@@ -210,7 +211,28 @@ def check_scan_receive(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], 
         cpu.emu_start(0x20001008, 0x200b0a00, count=20000)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0a00 and word(cpu, task + 0x158) == 21
         events.append(dict(event="scanner receive blocked", owner=owner, user_return=pc, state=21))
+        head_before = word(cpu, word(cpu, 0x203b5b48))
+        entry = word(cpu, head_before + 28)
+        assert head_before != task and entry == 0x2009d6e0 and word(cpu, head_before + 0xac) == 255
+
+        def stop_at_entry(machine: Uc, address: int, size: int, data: object) -> None:
+            """Stop before root executes its staged initial entry a second time."""
+            machine.emu_stop()
+
+        hook = cpu.hook_add(UC_HOOK_CODE, stop_at_entry, begin=entry, end=entry)
+        try:
+            cpu.emu_start(0x200b0a00, entry, count=30000)
+        finally:
+            cpu.hook_del(hook)
+        assert cpu.reg_read(UC_ARM_REG_PC) == entry and word(cpu, 0x203b5b4c) == head_before
+        assert cpu.reg_read(UC_ARM_REG_SP) == word(cpu, head_before + 24)
+        assert word(cpu, task + 0x158) == 21
+        events.append(dict(event="dispatch on scanner wait", selected=head_before, entry=entry, selected_priority=255,
+                           receiver_priority=word(cpu, task + 0xac), receiver_state=21))
         events.extend(check_deadline(cpu, task, record, 1000000, "scan"))
+        assert word(cpu, 0x203b5b4c) == head_before
+        events.append(dict(event="current task after receive expiry", selected=head_before,
+                           ready_head=word(cpu, word(cpu, 0x203b5b48)), receiver_state=word(cpu, task + 0x158)))
     else:
         assert status == guest.reg_read(UC_ARM_REG_R0) == 16 and guest.reg_read(UC_ARM_REG_PC) == 0x11050
     return events

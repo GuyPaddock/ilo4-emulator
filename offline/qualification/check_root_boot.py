@@ -393,7 +393,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     # The baseline selects Initial directly. The scheduler variant enters through the boot dispatcher.
     initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
-    if startup_stage in ("schedule-root", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker", "manager-load", *ROOT_STAGES):
+    if startup_stage in ("schedule-root", "scan-endpoint", "scan-receive", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker", "manager-load", *ROOT_STAGES):
         # Reserve a scheduler stack distinct from the fixture's later supervisor stacks.
         cpu.mem_map(0x1800000, 0x4000, 3)
         cpu.reg_write(UC_ARM_REG_SP, 0x1804000)
