@@ -321,6 +321,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
 
+    timeout_complete = False
     backup_sends: list[ClientSend] = []
     rom_sends: list[ClientSend] = []
     fyi_views: dict[int, FyiRegion] = {}
@@ -340,7 +341,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
                                        runtime_counter=counter, armed_handle=armed_handle,
-                                       retry_witness=witness if task == health else None, platform_retry=platform_retry,
+                                       retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
                                        interval_q32=interval_q32)
 
     def health_queue_position(expected_ahead: int, expected_runnable: int = 48) -> dict[str, int | str]:
@@ -736,6 +737,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                           if row["event"] in ("runtime resource lookup reply", "native task switch")}
                 counter = 10442500
                 parent_resumed = False
+                armed_deadlines: dict[int, tuple[int, int]] = {}
+                launch_requests: list[str] = []
                 for turns in range(5500):
                     if peer == health and latest[health].get("operation") == 153:
                         assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
@@ -754,18 +757,30 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                         address, armed, interval = 0, 0, 1 << 29
                     else:
                         prior = latest[peer]
-                        address = int(prior["descriptor"]) + 20 if prior["event"] == "runtime resource lookup reply" else 0
+                        address = 0
+                        if prior["event"] == "runtime resource lookup reply" and prior["name"] in (
+                                CLIENT_SERVICE, "iLOEvents", "__ghs_VFSClientConnection", "xeplat_service", "uefi_api"):
+                            address = int(prior["descriptor"]) + 20
                         armed = int(prior["handle"]) if prior.get("operation") == 70 else 0
                         interval = 5 << 32 if prior.get("name") == "iLOEvents" else 1 << 29
                     if armed:
                         assert cpu.reg_read(UC_ARM_REG_PC) == prior["resume"]
+                        record, deadline = armed_deadlines.pop(peer)
+                        assert record == local_slot(cpu, word(peer + 0x78), armed) and time_q32(record + 32) == deadline
                     scheduled = run(peer, address, counter=counter, armed_handle=armed, interval_q32=interval)
                     result = scheduled[-1]
                     if result["event"] == "runtime resource lookup reply":
-                        assert result["response_word"] == 138
+                        if result["name"] == "MR80000":
+                            assert timeout_complete and peer == health and result["response_word"] == 0
+                        else:
+                            assert result["response_word"] == 138
                     else:
                         assert result["event"] == "native task switch" and result["operation"] in (56, 70, 153)
                         assert result["state"] == (0 if result["operation"] == 70 else 21)
+                        if result["operation"] == 70:
+                            record = local_slot(cpu, word(peer + 0x78), int(result["handle"]))
+                            assert word(record + 48) == 0x200ef33c
+                            armed_deadlines[peer] = (record, time_q32(record + 32))
                     latest[peer] = result
                     events.extend(scheduled)
                     if peer == health and result.get("name") == "__args_health.elf":
@@ -779,9 +794,18 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                         events.append(dict(event="HEALTH continued after native TCP/IP timeout", task=health,
                                            board_counter=counter, health_lookups=len(witness.attempts),
                                            scheduled_turns=turns + 1, next_resource=result["name"]))
+                        timeout_complete = True
+                    if timeout_complete and peer == health:
+                        launch_requests.append(str(result["name"]))
+                    if peer == health and result.get("name") == "MR80000":
+                        assert launch_requests == ["__args_health.elf", "__env_health.elf", "__fds_health.elf", "MR80000"]
+                        frame, = [row for row in scheduled if row["event"] == "initial task entered submitted frame"]
+                        assert frame["entry"] == 0x15444 and frame["stack"] == 0x157000
+                        events.append(dict(event="HEALTH startup acquired platform reference", task=health,
+                                           name=result["name"], handle=68, entry=frame["entry"], board_counter=counter))
                         break
                 else:
-                    raise AssertionError("HEALTH did not leave the TCP/IP retry loop within the scheduler budget")
+                    raise AssertionError("HEALTH did not reach its platform resource lookup within the scheduler budget")
         if turn[-1]["event"] == "isolated i2c board sample" or rom_started:
             assert backup_delivered and {4, 14, 18, 38} <= service_waiters
             assert rom_started or (tasks[task] == 9 and name == "MRC0000")
@@ -1589,7 +1613,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert word(record) == (handle << 6) | 7 and word(record + 48) == 0x200ef33c
                 seconds, fraction = struct.unpack("<II", cpu.mem_read(0x200ef3dc, 8))
                 remaining = ((word(record + 32) - seconds) << 32) + word(record + 36) - fraction
-                assert remaining == interval_q32
+                assert remaining == interval_q32 or (armed_handle and remaining <= 0)
                 label = "backup timer armed" if backup_startup else "runtime lookup timer armed"
                 events.append(dict(event=label, task=task, handle=handle, record=record,
                                    remaining_q32=remaining, board_counter=word(0xc0000098)))
@@ -1907,6 +1931,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
+            if armed_handle and operation == 153:
+                assert handle == armed_handle and remaining <= 0 and result == 0 and word(task + 0x158) == 0
+                events.append(dict(event="elapsed timer wait returned", task=task, handle=handle,
+                                   record=record, remaining_q32=remaining))
+                armed_handle = 0
             if timeout_packet is not None:
                 assert result == 0 and cpu.mem_read(diagnostic_page & ~4095, 4096) == timeout_packet
                 events.append(dict(event="HEALTH timeout diagnostic", task=task, length=length, message=message))
