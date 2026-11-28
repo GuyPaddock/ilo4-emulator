@@ -89,3 +89,12 @@ class FyiRegion:
         self.check_labels(cpu)
         self.reads.clear()
         self.writes.clear()
+
+    def verify_exit_lookup(self, cpu: Uc) -> None:
+        """Verify romchf reads discovery's exit label and leaves the table intact."""
+        assert self.labels[1:] == (b"svcsILO", b"exit")
+        scanned = [(16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels) for _ in range(2)]
+        assert self.reads == scanned + [(37, 1, 120), (38, 1, 105), (39, 1, 116), (40, 1, 0),
+                                        (36, 1, 101), (32, 4, 0)]
+        assert self.writes == [(32, 4, 0)]
+        self.check_labels(cpu)

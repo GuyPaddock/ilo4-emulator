@@ -313,12 +313,13 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
 
-    def run(task: int, reply_address: int = 0, counter: int = 10067500) -> list[dict[str, int | str]]:
+    def run(task: int, reply_address: int = 0, counter: int = 10067500,
+            platform_retry: bool = False) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
                                        after_filesystem=True, pjfs_parent=pjfs_parent, reply_address=reply_address, runtime_counter=counter,
-                                       retry_witness=witness if task == health else None)
+                                       retry_witness=witness if task == health else None, platform_retry=platform_retry)
 
     events: list[dict[str, int | str]] = []
     witness = RetryWitness()
@@ -372,22 +373,37 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         assert turn[-1]["event"] == "runtime resource lookup reply"
     else:
         raise AssertionError("scheduler did not reach the FSS registration")
-    for _ in range(len(tasks)):
+    service_waiters: set[int] = set()
+    health_blocked = False
+    for _ in range(len(tasks) * 2):
         task = word(0x203b5b4c)
         previous = next(row for row in reversed(events) if row.get("task") == task and
                         row["event"] in ("runtime resource lookup reply", "native task switch"))
-        address = int(previous["descriptor"]) + 20 if previous.get("name") == CLIENT_SERVICE else 0
-        turn = run(task, address, counter=10192500)
+        name = previous.get("name")
+        expects_wait = name in (CLIENT_SERVICE, "xeplat_service", "uefi_api")
+        address = int(previous["descriptor"]) + 20 if expects_wait else 0
+        turn = run(task, address, counter=10192500, platform_retry=tasks[task] == 14 and name == "xeplat_service")
         events.extend(turn)
         if task == health:
             assert address == replies[health] and turn[-1]["event"] == "native task switch"
             assert (turn[-1]["handle"], turn[-1]["operation"], turn[-1]["state"]) == (66, 153, 21)
             assert struct.unpack("<II", cpu.mem_read(health + 24, 8)) == waiters[health]
             assert witness.attempts == [80, 79]
+            health_blocked = True
+        if name in ("xeplat_service", "uefi_api"):
+            partition = tasks[task]
+            assert (partition, name) in ((4, "xeplat_service"), (14, "xeplat_service"), (18, "uefi_api"))
+            assert (turn[-1]["event"], turn[-1]["state"], turn[-1]["operation"]) == ("native task switch", 21, 153)
+            armed, = [row for row in turn if row["event"] == "runtime lookup timer armed"]
+            assert armed["handle"] == turn[-1]["handle"] and armed["remaining_q32"] == 1 << 29
+            service_waiters.add(partition)
+        if turn[-1].get("name") == "MR80200":
+            assert tasks[task] == 22 and turn[-1]["response_word"] == 0
+            assert health_blocked and service_waiters == {4, 14, 18}
             events.append(dict(event="observed HEALTH lookup counters", task=health, pc=0x1c25e08,
                                first=witness.attempts[0], second=witness.attempts[1]))
             return events + witness.controls
-    raise AssertionError("HEALTH did not block on its second runtime lookup")
+    raise AssertionError("scheduler did not reach the romchf resource reply")
 
 
 def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: int, dram_base: int,
@@ -403,7 +419,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             collect_sends: list[ClientSend] | None = None, previous_command: int = 0,
                             posix: PosixStartup | None = None, after_filesystem: bool = False,
                             reply_address: int = 0, runtime_counter: int = 10067500,
-                            retry_witness: RetryWitness | None = None, pjfs_parent: int = 0) -> list[dict[str, int | str]]:
+                            retry_witness: RetryWitness | None = None, pjfs_parent: int = 0,
+                            platform_retry: bool = False) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -452,6 +469,22 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                local=reply_address, response_word=138))
 
         guest.hook_add(UC_HOOK_MEM_READ, read_result, begin=prefix + reply_address, end=prefix + reply_address + 3)
+        if platform_retry:
+            assert partition == 14
+
+            def check_platform_retry(machine: Uc, pc: int, size: int, data: object) -> None:
+                """Verify the native equality branch from the platform reply into its sleep path."""
+                if pc == 0x18818c4:
+                    assert events[-1]["event"] == "runtime lookup result read"
+                    assert machine.mem_read(prefix + pc - 4, 8) == struct.pack("<II", 0xe35a008a, 0x0affffe4)
+                    assert machine.reg_read(UC_ARM_REG_R10) == 138
+                    assert machine.reg_read(UC_ARM_REG_CPSR) & (1 << 30)
+                else:
+                    assert pc == 0x188185c and machine.reg_read(UC_ARM_REG_R0) == 138
+                events.append(dict(event="platform lookup retry branch", task=task, pc=pc))
+
+            for pc in (0x18818c4, 0x188185c):
+                guest.hook_add(UC_HOOK_CODE, check_platform_retry, begin=pc, end=pc)
     pages: dict[int, int] = {}
     kernel_pages: list[int] = []
 
@@ -844,6 +877,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     pte = page_descriptor(cpu, page)
                     assert pte & 4095 == 0xffe and pages[page] == pte
                     resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition)
+                    if partition == 22 and fyi is not None:
+                        assert resource_lookup.name == "MR80200"
+                        fyi.verify_exit_lookup(cpu)
+                        events.append(dict(event="romchf FYI label read", task=task, label="exit", offset=36))
                     if partition == 38 and fyi is not None:
                         assert resource_lookup.name == "xeplat_service"
                         fyi.verify_append(cpu, b"exit")
@@ -899,13 +936,21 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            e["handle"] == guest.reg_read(UC_ARM_REG_R3) for e in events)
                 fyi = FyiRegion.before_mapping(cpu, object_record(guest.reg_read(UC_ARM_REG_R3)),
                                                object_record(handle), word(task + 0x78), 0x5d000)
-            if after_filesystem and partition == 38 and (handle, operation) == (256, 21):
+            if after_filesystem and partition in (22, 38) and (handle, operation) == (256, 21):
                 assert guest.reg_read(UC_ARM_REG_R3) == 49 and pjfs_parent
                 labels = (f"{pjfs_parent:08x}".encode("ascii"), b"svcsILO")
+                local_base = 0x48000
+                if partition == 22:
+                    labels += (b"exit",)
+                    local_base = 0x81000
                 fyi = FyiRegion.before_mapping(cpu, object_record(49), object_record(handle), word(task + 0x78),
-                                               0x48000, labels)
+                                               local_base, labels)
             if reply_address and operation == 70:
-                assert events[-1]["event"] == "runtime lookup result read"
+                if platform_retry:
+                    assert [row["pc"] for row in events if row["event"] == "platform lookup retry branch"] == [
+                        0x18818c4, 0x188185c]
+                else:
+                    assert events[-1]["event"] == "runtime lookup result read"
                 packet = guest.reg_read(UC_ARM_REG_R3)
                 assert word(task + 0x1ec) <= packet <= word(task + 0x1f0) - 32
                 seconds, fraction = struct.unpack("<2I", guest.mem_read(prefix + packet, 8))
@@ -1195,7 +1240,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             if fyi is not None and (handle, operation) == (256, 21):
                 assert result == 0
                 fyi.check_mapping(cpu, prefix)
-                events.append(dict(event="PJFS FYI mapping" if partition == 12 else "discovery FYI mapping", handle=fyi.handle, physical=fyi.physical,
+                events.append(dict(event={12: "PJFS FYI mapping", 38: "discovery FYI mapping",
+                                          22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
                                    local=fyi.local, length=fyi.length))
             if region is not None and (handle, operation) == (49, 21):
                 assert result == 0
