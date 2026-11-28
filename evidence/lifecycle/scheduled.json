@@ -1,0 +1,619 @@
+{
+  "passes": [
+    {
+      "ms": 0,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 0,
+      "fault_edges": []
+    },
+    {
+      "ms": 2000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 0,
+      "fault_edges": []
+    },
+    {
+      "ms": 4000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 0,
+      "fault_edges": []
+    },
+    {
+      "ms": 6000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 0,
+      "fault_edges": []
+    },
+    {
+      "ms": 8000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 0,
+      "fault_edges": []
+    },
+    {
+      "ms": 10000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 0,
+      "fault_edges": []
+    },
+    {
+      "ms": 12000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 0,
+      "fault_edges": []
+    },
+    {
+      "ms": 14000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 1,
+      "fault_edges": []
+    },
+    {
+      "ms": 16000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 1,
+      "fault_edges": []
+    },
+    {
+      "ms": 18000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 1,
+      "fault_edges": []
+    },
+    {
+      "ms": 20000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 1,
+      "fault_edges": []
+    },
+    {
+      "ms": 22000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 1,
+      "fault_edges": []
+    },
+    {
+      "ms": 24000,
+      "writes": [
+        [
+          1,
+          44
+        ],
+        [
+          2,
+          88
+        ],
+        [
+          3,
+          88
+        ],
+        [
+          4,
+          110
+        ],
+        [
+          5,
+          110
+        ],
+        [
+          6,
+          110
+        ]
+      ],
+      "reported": [
+        110,
+        110,
+        110
+      ],
+      "requested_sleep_us": 2000000,
+      "sensor_row": 1,
+      "fault_edges": []
+    }
+  ],
+  "synthetic_fault": false,
+  "scans": [
+    {
+      "ms": 0,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 1000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 2000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 3000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 4000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 5000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 6000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 7000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 8000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 9000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 10000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 11000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 12000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 13000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 14000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 15000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 16000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 17000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 18000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 19000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 20000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 21000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 22000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 23000,
+      "fault_edges": [],
+      "flags": 4096
+    },
+    {
+      "ms": 24000,
+      "fault_edges": [],
+      "flags": 4096
+    }
+  ],
+  "rate_seconds": 2,
+  "fan_phase_ms": 0,
+  "mode": "workers",
+  "instructions": 594973,
+  "sha256": "da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc",
+  "unicorn": "2.1.4"
+}

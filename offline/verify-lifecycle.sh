@@ -65,12 +65,18 @@ if [[ -n $firmware ]]; then
     done
     echo "Matched parent and child scheduling paths and the missing companion control"
 fi
-for scenario in startup startup-error startup-tags startup-cpu startup-region-accepted startup-region-error startup-clocks startup-file-absent startup-child startup-transfer startup-name startup-name-absent startup-priority-127 startup-priority-255 startup-timer startup-first-packet startup-boot-stack constructor sync-child workers fault; do
+for scenario in startup startup-error startup-tags startup-cpu startup-region-accepted startup-region-error startup-clocks startup-file-absent startup-child startup-transfer startup-name startup-name-absent startup-priority-127 startup-priority-255 startup-timer startup-first-packet startup-boot-stack constructor sync-child workers fault scheduled scheduled-fault scheduled-fault-late; do
     mode=$scenario
     args=()
     if [[ $scenario == fault ]]; then
         mode=workers
         args=(--fault)
+    fi
+    if [[ $scenario == scheduled* ]]; then
+        mode=workers
+        args=(--sleep-schedule)
+        if [[ $scenario == scheduled-fault* ]]; then args+=(--fault); fi
+        if [[ $scenario == scheduled-fault-late ]]; then args+=(--fan-phase-ms 1000); fi
     fi
     trace=(peripheral)
     if [[ $mode != workers ]]; then

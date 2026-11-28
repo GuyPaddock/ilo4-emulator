@@ -934,7 +934,8 @@ def fan_constructor(image: bytes, trace: Trace, join_sync: bool = False) -> dict
 
 
 def workers(image: bytes, trace: Trace, fault: bool, *,
-            readings: list[tuple[datetime, tuple[float, float]]] | None = None) -> dict:
+            readings: list[tuple[datetime, tuple[float, float]]] | None = None,
+            sleep_schedule: bool = False, fan_phase_ms: int = 0) -> dict:
     """Run the fan loop between health scans on one persistent fixture."""
     capture = Path(__file__).resolve().parents[2] / "evidence/lifecycle/passive.json"
     fixture = json.loads(capture.read_text())
@@ -946,6 +947,8 @@ def workers(image: bytes, trace: Trace, fault: bool, *,
     results = []
     writes: list[list[int]] = []
     origin = readings[0][0]
+    next_fan_us = fan_phase_ms * 1000
+    scan_events: list[dict] = []
 
     def write(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
         """Keep register transactions distinct from later cache reports."""
@@ -955,15 +958,30 @@ def workers(image: bytes, trace: Trace, fault: bool, *,
 
     def fan(run: OutputPasses, scan: Scan) -> None:
         """Resume the saved fan task and service a modeled reporting request."""
-        nonlocal context
+        nonlocal context, next_fan_us
         cpu = run.cpu
-        scan_context = cpu.context_save()
         index = len(results)
-        stamp, temperatures = readings[index]
-        trace.ms = round((stamp - origin).total_seconds() * 1000)
+        if sleep_schedule:
+            scan_ms = len(scan_events) * 1000
+            scan_events.append(dict(ms=scan_ms, fault_edges=scan.edges, flags=scan.global_flags))
+            trace.ms = scan_ms + 1000
+            if scan_ms * 1000 < next_fan_us:
+                return
+            assert scan_ms * 1000 == next_fan_us
+            trace.ms = scan_ms
+            index = max(i for i, (stamp, _) in enumerate(readings)
+                        if (stamp - origin).total_seconds() * 1000 <= scan_ms)
+        else:
+            trace.ms = round((readings[index][0] - origin).total_seconds() * 1000)
+        temperatures = readings[index][1]
+        scan_context = cpu.context_save()
         trace.task = "fan"
         if context is None:
             store(cpu, 0xC8A6C, 101, 4)  # synthetic fan semaphore handle
+            if sleep_schedule:
+                # Copy the initialized rate from the stock HEALTH data mapping.
+                config = read(cpu, 0xE14ED0, 4)
+                store(cpu, config + 4, stock_rate, 4)
             configure_rear_channels(cpu, captured_pieces(), include_front=True)
             # The passive session occupies the next archived PCI 3 segment throughout.
             cpu.mem_write(ZONE_RECORDS[0] + (0xC8 if independent else 0xC0), struct.pack("<BBhhBB", 2, 0, 3000, 3700, 100, 135))
@@ -993,22 +1011,36 @@ def workers(image: bytes, trace: Trace, fault: bool, *,
             store(cpu, zone + 0x82, round(temp * 100), 2)
         writes.clear()
         execute(cpu, start, 0xE15458, instruction_limit=200000)
+        sleep_us = cpu.reg_read(UC_ARM_REG_R0)
+        if sleep_schedule:
+            assert sleep_us > 0
+            next_fan_us = trace.ms * 1000 + sleep_us
         # Model return from the sleep call. The following loop-back executes in ARM.
         cpu.reg_write(UC_ARM_REG_PC, 0xE1545C)
         context = cpu.context_save()
         trace.task = "report"
         report = rear_report(cpu)
         result = dict(ms=trace.ms, writes=writes.copy(), reported=report)
-        if not independent:
+        if sleep_schedule:
+            result.update(requested_sleep_us=sleep_us, sensor_row=index)
+        elif not independent:
             result["observed"] = rows[index]["observed"]
         result["fault_edges"] = scan.edges
         results.append(result)
         cpu.context_restore(scan_context)
         trace.task = "scan"
-        if len(results) < len(readings):
+        if sleep_schedule:
+            trace.ms += 1000
+        elif len(results) < len(readings):
             trace.ms = round((readings[len(results)][0] - origin).total_seconds() * 1000)
 
     trace.task = "scan"
+    if sleep_schedule:
+        mapped = Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)
+        offset = 0x16596FC
+        map_partition(mapped, image, offset - 0x3D85000, struct.unpack_from("<I", image, offset + 4)[0], 8)
+        stock_rate = read(mapped, read(mapped, 0xE14ED0 - HEALTH_BIAS, 4) + 4, 4)
+        assert stock_rate == 2
     samples = tuple(0 if fault and i == 1 else 1 for i in range(len(readings)))
     run_scans(image, samples, after_scan=fan, observe_cpu=trace.attach, retain_scans=not independent,
               periodic_sensor_count=3)
@@ -1018,7 +1050,10 @@ def workers(image: bytes, trace: Trace, fault: bool, *,
             raise AssertionError(("incomplete channel dispatch", result))
         if [pair[1] for pair in commands[3:]] != list(result["reported"]):
             raise AssertionError(("rear report differs from issue", result))
-    return dict(passes=results, synthetic_fault=fault)
+    summary = dict(passes=results, synthetic_fault=fault)
+    if sleep_schedule:
+        summary.update(scans=scan_events, rate_seconds=stock_rate, fan_phase_ms=fan_phase_ms)
+    return summary
 
 
 def main() -> None:
@@ -1029,8 +1064,13 @@ def main() -> None:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--budget", type=int, default=5000000)
     parser.add_argument("--fault", action="store_true")
+    parser.add_argument("--sleep-schedule", action="store_true", help="pace workers by modeled idle receive and native fan sleep")
+    parser.add_argument("--fan-phase-ms", type=int, choices=(0, 1000), default=0,
+                        help="initial fan dispatch offset on the idle scan schedule")
     parser.add_argument("--trace", nargs="*", choices=("instruction", "branch", "stack", "memory", "peripheral", "task", "kernel"), default=[])
     args = parser.parse_args()
+    if (args.sleep_schedule and args.mode != "workers") or (args.fan_phase_ms and not args.sleep_schedule):
+        parser.error("fan timing options require workers mode with --sleep-schedule")
     image = args.elf.read_bytes()
     if hashlib.sha256(image).hexdigest() != IMAGE_HASH or args.budget < 1 or not __debug__:
         parser.error("requires stock v2.77, a positive budget and Python assertions")
@@ -1038,7 +1078,7 @@ def main() -> None:
     with (args.out / "events.ndjson").open("w") as stream:
         trace = Trace(stream, set(args.trace), args.budget)
         if args.mode == "workers":
-            result = workers(image, trace, args.fault)
+            result = workers(image, trace, args.fault, sleep_schedule=args.sleep_schedule, fan_phase_ms=args.fan_phase_ms)
         elif args.mode in ("constructor", "sync-child"):
             result = fan_constructor(image, trace, join_sync=args.mode == "sync-child")
         else:

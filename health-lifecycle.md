@@ -189,6 +189,14 @@ Two post-acquisition PCI temperature fields feed their captured linear segments 
 
 In the injected fault run the second scan asserts blowout. All six channels issue 160, and the rear report returns 160 for each. The third scan clears the fault and the rear commands return to 110. These are simulated fault events. The recorded HoloShed PWM values remain the ordinary-run oracle.
 
+### Fan passes paced by the stock sleep request
+
+Run the workers CLI with `--sleep-schedule` to advance the fan task from one native sleep request to the next. The harness copies the initial rate word from the stock HEALTH mapping into the synthetic worker configuration. After each six-channel dispatch and semaphore release, it reads the microsecond argument at the sleep call. Every pass requested 2,000,000 µs. A separate no-message scan schedule starts at zero and supplies one scan per second, matching the stock scanner's idle receive timeout. Only PCI readings already available at the simulated pass time are supplied.
+
+With `--fault`, the scan at 1 s asserts blowout and the scan at 2 s clears it. The harness executes the scan first on ties. With the fan starting at zero, 25 scans produced 13 fan passes. The fault edges were recorded and all peripheral writes matched the quiet run. With `--fan-phase-ms 1000`, the same scans produced 12 fan passes. The pass at 1 s wrote 160 to every channel. At 3 s, the rear commands returned to 110. [Quiet schedule](evidence/lifecycle/scheduled.json) · [Between-pass fault](evidence/lifecycle/scheduled-fault.json) · [Fault during a pass](evidence/lifecycle/scheduled-fault-late.json)
+
+Sleep expiry resumes the fan loop immediately in this fixture. Acquisition, execution and semaphore wait take zero simulated time. The scan schedule assumes idle message traffic, and reporting follows each fan pass. The two-second result supplies the sleep component of cadence under the stock initial configuration. HoloShed's active rate, task wake latency and elapsed time from acquisition to dispatch remain unknown. This fixture exercises one output worker and does not establish system-wide emergency behavior.
+
 ### Independent SGEMM and inference captures
 
 The workload replay starts one persistent stock worker per recorded session. At each observation it supplies the archived PCI 3 and PCI 6 temperatures and runs one scan, fan pass and rear cache report. Both PCI 3 segments are present simultaneously. Stock ARM selects the segment at their shared 30°C boundary. The input curves and channel weights come from the earlier fixture. Per-fan PWM readings, GPU temperatures, workload phase and host telemetry supply no input to selection.
