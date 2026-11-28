@@ -1,4 +1,4 @@
-"""Check the platform task and service call operands in the stock svcsHost partition."""
+"""Check the stock platform and network service callers in their own partitions."""
 
 import hashlib
 import struct
@@ -19,24 +19,25 @@ def check_platform_provider(image: bytes) -> None:
     offset = 0x16596fc
     translate = offset - 0x3d85000
     partitions, = struct.unpack_from("<I", image, offset + 4)
-    assert launch_filenames(image)[17] == "svcsHost.elf"
+    filenames = launch_filenames(image)
+    assert (filenames[17], filenames[2]) == ("svcsHost.elf", "stackvas.elf")
     stack = 0x4000000
 
-    def new_partition() -> Uc:
-        """Load partition 17 with fresh data and a synthetic stack for a staged call."""
+    def new_partition(partition: int) -> Uc:
+        """Load the selected partition with fresh data and a synthetic stack."""
         machine = Uc(UC_ARCH_ARM, UC_MODE_ARM)
-        map_partition(machine, image, translate, partitions, 17)
+        map_partition(machine, image, translate, partitions, partition)
         machine.mem_map(stack, 8192, 3)
         machine.reg_write(UC_ARM_REG_SP, stack + 8192)
         return machine
 
-    initial = new_partition()
+    initial = new_partition(17)
     initial.emu_start(0x10070, 0x1780a6c, count=120000)
     assert initial.reg_read(UC_ARM_REG_PC) == 0x1780a6c
     assert initial.mem_read(0x1780a6c, 4) == struct.pack("<I", 0xef000000)
     assert (initial.reg_read(UC_ARM_REG_R0), initial.reg_read(UC_ARM_REG_R1)) == (1, 93)
 
-    cpu = new_partition()
+    cpu = new_partition(17)
     registers = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
     cpu.emu_start(0x100a4, 0x15754, count=256)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x15754
@@ -50,8 +51,30 @@ def check_platform_provider(image: bytes) -> None:
     name, handler, request_size, response_size = (cpu.reg_read(register) for register in registers)
     assert bytes(cpu.mem_read(name, 15)) == b"xeplat_service\0"
     assert (handler, request_size, response_size) == (0x155f8, 12, 40)
+    registration = 0x1881164
+    cpu.emu_start(0x15450, registration, count=1)
+    assert cpu.reg_read(UC_ARM_REG_PC) == registration
+
+    network = new_partition(2)
+    network.reg_write(UC_ARM_REG_SP, stack + 4096)
+    network.emu_start(0x125fc, 0x12620, count=16)
+    assert network.reg_read(UC_ARM_REG_PC) == 0x12620
+    priority, entry, argument, stack_size = (network.reg_read(register) for register in registers)
+    assert (priority, entry, argument, stack_size) == (127, 0x12570, 0, 16384)
+    task_name, output = struct.unpack("<II", network.mem_read(stack + 4096, 8))
+    assert bytes(network.mem_read(task_name, 15)) == b"VascomMsgSvcNw\0"
+    assert output == stack + 4104
+    network.emu_start(entry + 0x2c, registration, count=5)
+    assert network.reg_read(UC_ARM_REG_PC) == registration
+    name, handler, request_size, response_size = (network.reg_read(register) for register in registers)
+    assert bytes(network.mem_read(name, 15)) == b"NetworkService\0"
+    assert (handler, request_size, response_size) == (0x12100, 860, 860)
+    for status, destination in ((0, 0x125c0), (5, 0x17b5d70)):
+        network.reg_write(UC_ARM_REG_R0, status)
+        network.emu_start(0x125b0, destination, count=4)
+        assert network.reg_read(UC_ARM_REG_PC) == destination
 
 
 if __name__ == "__main__":
     check_platform_provider(Path(sys.argv[1]).read_bytes())
-    print("Matched stock svcsHost task construction and service registration operands")
+    print("Matched svcsHost and STACKVAS task operands and shared registration target")
