@@ -266,7 +266,8 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                     prepare: bool = False, elf_source: bool = False, iterate: bool = False, board_mib: int = 64, translation_tables: bool = False,
                     copy_stacks: bool = False, boot_clocks: bool = False, publish_request: bool = False,
                     startup_stage: str | None = None, board_page: BoardHandoff | None = None,
-                    hold_retry_clock: bool = False, sram_fill: int | None = None) -> None:
+                    hold_retry_clock: bool = False, sram_fill: int | None = None,
+                    i2c_inputs: tuple[int, int] | None = None) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     milestones: list[dict[str, int | str]] = []
@@ -410,7 +411,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                 metadata = cpu.reg_read(UC_ARM_REG_R0)
                 partitions = int.from_bytes(cpu.mem_read(metadata + 4, 4), "little")
                 boot_events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base,
-                                                          dram, startup_stage=startup_stage, hold_retry_clock=hold_retry_clock, sram_fill=sram_fill))
+                                                          dram, startup_stage=startup_stage, hold_retry_clock=hold_retry_clock, sram_fill=sram_fill, i2c_inputs=i2c_inputs))
                 if trace is not None:
                     trace.write_text("".join(json.dumps(event) + "\n" for event in boot_events))
             return
@@ -593,7 +594,13 @@ if __name__ == "__main__":
                         help="deliver the HEALTH retry deadline after PJFS client endpoint registration")
     parser.add_argument("--pjfs-sram-fill", type=int, choices=(0, 255),
                         help="initialize disposable PJFS configuration SRAM with this byte and follow HEALTH past its first PJFS reply")
+    parser.add_argument("--i2c-inputs", type=int, nargs=2, metavar=("HALFWORD", "BYTE"),
+                        help="continue with two synthetic decimal i2c register samples")
     args = parser.parse_args()
+    if args.i2c_inputs is not None:
+        halfword, byte = args.i2c_inputs
+        if args.pjfs_sram_fill is None or not (0 <= halfword <= 65535 and 0 <= byte <= 255):
+            parser.error("--i2c-inputs requires --pjfs-sram-fill and values in 0..65535 and 0..255")
     if args.pjfs_sram_fill is not None and not args.hold_retry_clock:
         parser.error("--pjfs-sram-fill requires --hold-retry-clock")
     if args.hold_retry_clock and args.startup_stage != "image-buffer":
@@ -617,7 +624,8 @@ if __name__ == "__main__":
     if args.prepare_regions and args.elf is None:
         parser.error("--prepare-regions requires the archived application ELF")
     board_page = produce_board_page(args.firmware, HEADER_STAGES[args.startup_stage]) if args.startup_stage in HEADER_STAGES else None
-    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage, board_page, args.hold_retry_clock, args.pjfs_sram_fill)
+    check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage, board_page, args.hold_retry_clock, args.pjfs_sram_fill,
+                    tuple(args.i2c_inputs) if args.i2c_inputs is not None else None)
     if args.startup_stage in MANAGER_STAGES:
         print(f"Matched {args.startup_stage} after native ResourceManager creation")
         raise SystemExit(0)

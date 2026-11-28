@@ -38,7 +38,9 @@ class ClientSend:
         kind, payload, size, completed = struct.unpack_from("<4I", page, offset)
         assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
-        assert (kind, done) == (129, 0) and count in (40, 64, 512)
+        assert (kind, done) == (129, 0) and count in (0, 40, 64, 512)
+        if count == 0:
+            assert destination == 0 and struct.unpack_from("<I", page, payload - base) == (8,)
         buffers = {}
         for address in range(destination & ~4095, destination + count, 4096):
             entry = page_descriptor(cpu, prefix + address)
@@ -128,7 +130,8 @@ class ServiceReply:
             offset = client.descriptor % 4096 + index * 16
             source_kind, source, length, completed = struct.unpack_from("<4I", worker, receive.descriptor % 4096 + index * 16)
             dest_kind, dest, capacity, previous = struct.unpack_from("<4I", expected, offset)
-            assert (source_kind, completed) == (kind, 0) and 0 < length <= size
+            assert (source_kind, completed) == (kind, 0) and 0 <= length <= size
+            assert length or size == 0
             if index == 4 or client.capacity == 64:
                 assert length == size
             assert (dest_kind, capacity, previous) == (kind, size, 0)

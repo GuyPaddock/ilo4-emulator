@@ -39,7 +39,8 @@ class PendingReply:
 
 
 def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int, dram_base: int,
-                             dram: ctypes.Array[ctypes.c_char], hold_retry_clock: bool = False, sram_fill: int | None = None) -> list[dict[str, int | str]]:
+                             dram: ctypes.Array[ctypes.c_char], hold_retry_clock: bool = False, sram_fill: int | None = None,
+                             i2c_inputs: tuple[int, int] | None = None) -> list[dict[str, int | str]]:
     """Check the initial tasks, queued replies and scheduler-driven HEALTH parent/child exchange."""
     def initial_task(partition: int) -> int:
         """Resolve the task through the partition’s boot record and its object owner."""
@@ -180,7 +181,7 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
             raise AssertionError("Retry waiters did not finish sending")
         assert client_sent and not lookups.requests
         events.extend(check_server_registration(cpu, image, partitions, dram_base, dram, runnable_tasks,
-                                                pending, health_parent, transferred, retained, sram_fill, lookups.client_sends))
+                                                pending, health_parent, transferred, retained, sram_fill, lookups.client_sends, i2c_inputs))
     return events
 
 
@@ -188,7 +189,8 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                               dram: ctypes.Array[ctypes.c_char], tasks: dict[int, int],
                               pending: dict[int, PendingReply], health: int,
                               client: int, original_peer: int, sram_fill: int | None = None,
-                              client_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
+                              client_sends: list[ClientSend] | None = None,
+                              i2c_inputs: tuple[int, int] | None = None) -> list[dict[str, int | str]]:
     """Follow the native scheduler while HEALTH waits for the server endpoint."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -288,7 +290,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                 waiting_receive, = waiting_receives
                 assert waiting_receive.worker == worker and waiting_receive.request == worker_request
                 events.extend(check_runtime_retries(cpu, image, partitions, dram_base, dram, tasks, pending,
-                                                    client_sends, health, parent, client, waiting_receive))
+                                                    client_sends, health, parent, client, waiting_receive, sram, i2c_inputs))
                 return events
             if row["event"] == "PJFS configuration SRAM read requested":
                 assert server and word(server + 12) == queue
@@ -313,17 +315,23 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                           dram: ctypes.Array[ctypes.c_char], tasks: dict[int, int],
                           pending: dict[int, PendingReply], clients: list[ClientSend],
                           health: int, pjfs_parent: int, pjfs_client: int,
-                          waiting_receive: WaitingReceive) -> list[dict[str, int | str]]:
+                          waiting_receive: WaitingReceive, sram: SyntheticSram,
+                          i2c_inputs: tuple[int, int] | None) -> list[dict[str, int | str]]:
     """Follow the scheduled clients through their lookups, deadlines and HEALTH's repeated request."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
+
+    backup_sends: list[ClientSend] = []
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
             platform_retry: bool = False) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
-                                       after_filesystem=True, waiting_receive=waiting_receive, pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address, runtime_counter=counter,
+                                       after_filesystem=True, waiting_receive=waiting_receive, i2c_inputs=i2c_inputs,
+                                       backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
+                                       pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
+                                       runtime_counter=counter,
                                        retry_witness=witness if task == health else None, platform_retry=platform_retry)
 
     events: list[dict[str, int | str]] = []
@@ -382,8 +390,21 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     health_blocked = False
     i2c_reference = 0
     backup_delivered = False
+    backup_replied = False
     for _ in range(len(tasks) * 2):
         task = word(0x203b5b4c)
+        if task == waiting_receive.worker:
+            assert i2c_inputs is not None and backup_delivered and len(backup_sends) == 1
+            turn = run(task, counter=10192500)
+            assert turn[-1]["event"] == "PJFS client reply completed" and turn[-1]["task"] == backup_sends[0].task
+            events.extend(turn)
+            assert not backup_replied and word(0x203b5b4c) == task
+            backup_replied = True
+            turn = run(task, counter=10192500)
+            assert (turn[-1]["operation"], turn[-1]["state"], tasks[word(0x203b5b4c)]) == (56, 21, 13)
+            assert any(row.get("operation") == 59 and row.get("handle") == 89 and row["status"] == 0 for row in turn)
+            events.extend(turn)
+            continue
         previous = next(row for row in reversed(events) if row.get("task") == task and
                         row["event"] in ("runtime resource lookup reply", "native task switch"))
         name = previous.get("name")
@@ -421,9 +442,11 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             assert tasks[task] == 10 and name == "MRFYIRAM"
             assert health_blocked and service_waiters == {4, 14, 18}
             backup_delivered = True
-        if turn[-1]["event"] == "isolated i2c board sample":
+        if backup_replied:
+            assert tasks[task] == 13 and turn[-1]["name"] == "iLOEvents" and turn[-1]["response_word"] == 138
+        if turn[-1]["event"] == "isolated i2c board sample" or backup_replied:
             assert backup_delivered and service_waiters == {4, 14, 18, 38}
-            assert tasks[task] == 9 and name == "MRC0000"
+            assert backup_replied or (tasks[task] == 9 and name == "MRC0000")
             events.append(dict(event="observed HEALTH lookup counters", task=health, pc=0x1c25e08,
                                first=witness.attempts[0], second=witness.attempts[1]))
             return events + witness.controls
@@ -445,7 +468,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             reply_address: int = 0, runtime_counter: int = 10067500,
                             retry_witness: RetryWitness | None = None, pjfs_parent: int = 0, pjfs_client: int = 0,
                             waiting_receives: list[WaitingReceive] | None = None,
-                            waiting_receive: WaitingReceive | None = None, platform_retry: bool = False) -> list[dict[str, int | str]]:
+                            waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
+                            i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -536,6 +560,21 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
     receive: ServiceReceive | None = None
     reply: ServiceReply | None = None
 
+    def read_i2c_sample(machine: Uc, offset: int, size: int, register: int) -> int:
+        """Return the explicit sample at the observed guest load from this register."""
+        assert i2c_inputs is not None
+        pc = machine.reg_read(UC_ARM_REG_PC)
+        expected_pc, expected_offset, expected_size, physical = (
+            (0x37624, 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
+        assert (pc, offset, size) == (expected_pc, expected_offset, expected_size)
+        events.append(dict(event="synthetic i2c register input", task=task, pc=pc, physical=physical,
+                           size=size, sample=i2c_inputs[register]))
+        return i2c_inputs[register]
+
+    def reject_i2c_write(machine: Uc, offset: int, size: int, value: int, register: int) -> None:
+        """The two modeled registers support only the observed startup reads."""
+        raise AssertionError(f"Unexpected i2c register write at offset {offset:#x}")
+
     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
         """Expose an observed small-page translation using the constructor's physical DRAM."""
         nonlocal first_write, copy_destination, sram_read
@@ -551,7 +590,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             assert word(device_view + 48) == device_region and word(device_view + 60) == 1
             events.append(dict(event="i2c board register read requested", task=task, pc=pc, local=address - prefix,
                                physical=0xc000000c, size=size))
-            return False
+            if i2c_inputs is None:
+                return False
+            guest.mmio_map(page, 4096, read_i2c_sample, 0, reject_i2c_write, 0)
+            return True
+        if i2c_inputs is not None and partition == 9 and page == prefix + 0x1f01000:
+            assert machine is guest and current == task and access == UC_MEM_READ_UNMAPPED
+            assert address == page + 8 and size == 1 and page_descriptor(cpu, page) == 0x800f0ff2
+            guest.mmio_map(page, 4096, read_i2c_sample, 1, reject_i2c_write, 1)
+            return True
         if machine is cpu and backup_path and page & ~0x1ffffff != prefix:
             assert access == UC_MEM_READ_UNMAPPED and size == 4 and waiting_receive is not None
             physical = waiting_receive.resolve_transfer(cpu, address, request, task, local)
@@ -846,6 +893,18 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 events.append(dict(event=label, task=task, handle=handle,
                                    command=command, header_sha256=hashlib.sha256(header).hexdigest(),
                                    header_size=len(header), final_buffer_size=rows[-1][2]))
+            if after_filesystem and partition == 12 and operation == 167:
+                assert waiting_receive is not None and task == waiting_receive.worker and backup_sends
+                client, = backup_sends
+                receive = ServiceReceive(client, task, waiting_receive.request, waiting_receive.descriptor,
+                                         waiting_receive.physical, waiting_receive.page)
+                assert word(receive.request + 40) == client.request
+                reply_offset = word(receive.request + 36) % 4096
+                _, source, length, done = struct.unpack("<4I", cpu.mem_read(receive.physical + reply_offset, 16))
+                assert length == 16 and done == 0 and source // 4096 == receive.descriptor // 4096
+                words = struct.unpack("<4I", cpu.mem_read(receive.physical + source % 4096, length))
+                events.append(dict(event="backup filesystem reply prepared", task=task, command=8,
+                                   first=words[0], second=words[1], third=words[2], fourth=words[3]))
             if receive is not None and operation == 167:
                 assert object_record(handle) == receive.request
                 reply = ServiceReply.capture(cpu, receive)
@@ -916,7 +975,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert word(device_view + 48) == word(device_view + 60) == 0
             if after_filesystem and partition == 10 and (handle, operation) == (48, 152):
                 assert fyi is not None and pjfs_client and word(object_record(handle) + 32) == pjfs_client
-                fyi.verify_exit_lookup(cpu)
+                fyi.verify_lookup(cpu, b"exit")
                 local = guest.reg_read(UC_ARM_REG_R3)
                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
@@ -928,6 +987,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert path == b"i:/vol0/cfg/backup.bin\0"
                 events.append(dict(event="backup filesystem request", task=task, handle=handle, endpoint=pjfs_client,
                                    operation=operation, command=header[0], path=path[:-1].decode("ascii"), descriptor=local))
+                if i2c_inputs is not None:
+                    assert backup_sends is not None and not backup_sends
+                    backup_sends.append(ClientSend.capture(cpu, guest, task, prefix, local))
                 backup_path = path
             if after_filesystem and (handle, operation) == (5, 152):
                 local = guest.reg_read(UC_ARM_REG_R3)
@@ -957,9 +1019,24 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     pte = page_descriptor(cpu, page)
                     assert pte & 4095 == 0xffe and pages[page] == pte
                     resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition)
+                    if i2c_inputs is not None and partition == 9 and resource_lookup.name in ("MR80000", "xeplat_service"):
+                        halfword, byte = i2c_inputs
+                        assert partition == 9 and [row["sample"] for row in events
+                                                   if row["event"] == "synthetic i2c register input"] == [halfword, byte]
+                        count, flag, stored = struct.unpack("<2IB", guest.mem_read(prefix + 0x54000, 9))
+                        assert (count, flag, stored) == (6 if byte <= 4 else 8, int(byte >= 6), byte)
+                        assert resource_lookup.name == ("MR80000" if byte <= 5 else "xeplat_service")
+                        result = int.from_bytes(guest.mem_read(prefix + 0x6ca24, 4), "little")
+                        assert result == ((halfword >> 2) & 255) * 1000 + (halfword & 3) * 1000 // 3
+                        events.append(dict(event="i2c startup fields before lookup", task=task, word0=count, word4=flag,
+                                           byte8=stored, result=result, name=resource_lookup.name))
+                    if partition == 13 and fyi is not None:
+                        assert resource_lookup.name == "iLOEvents"
+                        fyi.verify_lookup(cpu, b"svcsILO")
+                        events.append(dict(event="FSS FYI label read", task=task, label="svcsILO", offset=20))
                     if partition == 22 and fyi is not None:
                         assert resource_lookup.name == "MR80200"
-                        fyi.verify_exit_lookup(cpu)
+                        fyi.verify_lookup(cpu, b"exit")
                         events.append(dict(event="romchf FYI label read", task=task, label="exit", offset=36))
                     if partition == 38 and fyi is not None:
                         assert resource_lookup.name == "xeplat_service"
@@ -1016,11 +1093,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            e["handle"] == guest.reg_read(UC_ARM_REG_R3) for e in events)
                 fyi = FyiRegion.before_mapping(cpu, object_record(guest.reg_read(UC_ARM_REG_R3)),
                                                object_record(handle), word(task + 0x78), 0x5d000)
-            if after_filesystem and partition in (10, 22, 38) and (handle, operation) == (256, 21):
+            if after_filesystem and partition in (10, 13, 22, 38) and (handle, operation) == (256, 21):
                 assert guest.reg_read(UC_ARM_REG_R3) == 49 and pjfs_parent
                 labels = (f"{pjfs_parent:08x}".encode("ascii"), b"svcsILO")
-                local_base = {10: 0x53000, 22: 0x81000, 38: 0x48000}[partition]
-                if partition in (10, 22):
+                local_base = {13: 0x3d4000, 10: 0x53000, 22: 0x81000, 38: 0x48000}[partition]
+                if partition in (10, 13, 22):
                     labels += (b"exit",)
                 fyi = FyiRegion.before_mapping(cpu, object_record(49), object_record(handle), word(task + 0x78),
                                                local_base, labels)
@@ -1282,7 +1359,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                        receive_request=waiting_receive.request, client=task, selected=selected,
                                        header_bytes=72, path_bytes=len(backup_path)))
                     return events
-                if after_filesystem and not reply_address:
+                if after_filesystem and partition == 12 and operation == 56:
+                    assert handle == 1 and waiting_receive is not None and task == waiting_receive.worker
+                    assert word(waiting_receive.request + 36) == waiting_receive.descriptor
+                    return events
+                if after_filesystem and not reply_address and reply is None:
                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
                     if sender_packet is not None:
                         assert partition == 13 and copied and word(task + 0x118) == request
@@ -1313,6 +1394,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
             output = cpu.reg_read(UC_ARM_REG_R3)
+            if reply is not None and after_filesystem and operation == 167:
+                assert result == 0 and word(reply.receive.client.task + 0x158) == 0
+                events.append(reply.completed(cpu))
+                return events
             if receive is not None and operation == 59:
                 assert result == 0 and not switched
                 events.append(receive.completed(cpu))
@@ -1331,7 +1416,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert result == 0
                 fyi.check_mapping(cpu, prefix)
                 events.append(dict(event={12: "PJFS FYI mapping", 38: "discovery FYI mapping",
-                                          10: "backup FYI mapping", 22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
+                                          13: "FSS FYI mapping", 10: "backup FYI mapping", 22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
                                    local=fyi.local, length=fyi.length))
             if region is not None and (handle, operation) == (49, 21):
                 assert result == 0

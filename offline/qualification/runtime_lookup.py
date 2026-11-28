@@ -11,6 +11,7 @@ from retry_lookup import local_slot, word
 CLIENT_SERVICE = "__ghs_TCPIPClientConnection"
 PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 0x800f0000, 0x800f0fff),
                       "MRC0000": (88, 0xc0000000, 0xc0000fff),
+                      "MR80000": (25, 0x80000000, 0x80000fff),
                       "MR80200": (36, 0x80200000, 0x80200fff)}
 ARGUMENT_CLIENTS = {9: "i2c", 10: "backup", 13: "fss", 22: "romchf", 38: "discovery_svcs"}
 
@@ -47,11 +48,13 @@ class RuntimeLookup:
             allowed.update(f"__{part}_{ARGUMENT_CLIENTS[partition]}.elf" for part in ("args", "env", "fds"))
         if partition in (10, 13, 22, 38):
             allowed.add("MRFYIRAM")
+        if partition == 13:
+            allowed.add("iLOEvents")
         if partition == 22:
             allowed.update(("MR80200", "MRC0000"))
         if partition == 9:
-            allowed.update(("MR800F0", "MRC0000"))
-        if partition in (4, 14, 38):
+            allowed.update(("MR800F0", "MRC0000", "MR80000"))
+        if partition in (4, 9, 14, 38):
             allowed.add("xeplat_service")
         if partition == 18:
             allowed.add("uefi_api")
@@ -59,7 +62,7 @@ class RuntimeLookup:
         free_handles = ()
         if name in PHYSICAL_RESOURCES:
             namespace = word(cpu, task + 0x78)
-            free_handles = tuple(handle for handle in range(49, 52)
+            free_handles = tuple(handle for handle in range(49, 53)
                                 if word(cpu, local_slot(cpu, namespace, handle)) == handle << 6)
             assert free_handles
         return cls(name, local, physical, page, free_handles)

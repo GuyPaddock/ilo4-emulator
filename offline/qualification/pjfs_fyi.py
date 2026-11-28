@@ -90,11 +90,13 @@ class FyiRegion:
         self.reads.clear()
         self.writes.clear()
 
-    def verify_exit_lookup(self, cpu: Uc) -> None:
-        """Verify a later partition reads discovery's exit label and leaves the table intact."""
+    def verify_lookup(self, cpu: Uc, label: bytes) -> None:
+        """Check the scan to an existing label, its status access, and the full table."""
         assert self.labels[1:] == (b"svcsILO", b"exit")
-        scanned = [(16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels) for _ in range(2)]
-        assert self.reads == scanned + [(37, 1, 120), (38, 1, 105), (39, 1, 116), (40, 1, 0),
-                                        (36, 1, 101), (32, 4, 0)]
-        assert self.writes == [(32, 4, 0)]
+        slot = self.labels.index(label)
+        start = slot * 16 + 4
+        scanned = [(16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels[:slot + 1]) for _ in range(2)]
+        suffix = [(start + i, 1, byte) for i, byte in enumerate(label[1:] + bytes(1), start=1)]
+        assert self.reads == scanned + suffix + [(start, 1, label[0]), (start - 4, 4, 0)]
+        assert self.writes == [(start - 4, 4, 0)]
         self.check_labels(cpu)
