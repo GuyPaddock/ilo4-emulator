@@ -327,6 +327,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     backup_sends: list[ClientSend] = []
     rom_sends: list[ClientSend] = []
     fyi_views: dict[int, FyiRegion] = {}
+    xeplat_endpoint = 0
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
             observe_tcpip_retry: bool = False, vsp_timeout: bool = False, expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
@@ -338,7 +339,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             paired_client = next((send for send in reversed(backup_sends + rom_sends) if send.request == peer), None)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
-                                       after_filesystem=True, filename=filenames[tasks[task]], waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter, xeplat_selector=xeplat_selector,
+                                       after_filesystem=True, filename=filenames[tasks[task]], waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter, xeplat_selector=xeplat_selector, xeplat_endpoint=xeplat_endpoint,
                                        fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
@@ -1037,9 +1038,28 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                 worker_resources = [row["name"] for row in events if row.get("task") == owner
                                                     and row["event"] == "runtime resource lookup reply"]
                                 expected_resources = ["MRD1000", "MR800F0", "MRC0000"]
-                                if xeplat_selector is not None:
-                                    expected_resources.extend(["debug_fyi"] * 5)
-                                assert worker_resources == expected_resources
+                                if xeplat_selector is None:
+                                    assert worker_resources == expected_resources
+                                    break
+                                assert worker_resources == expected_resources + ["debug_fyi"] * 5
+                                publication = run(owner, counter=counter, expect_idle=solitary)
+                                reply, = [row for row in publication if row["event"] == "xeplat registration reply"]
+                                assert publication[-1]["event"] == "xeplat listener entered Idle"
+                                xeplat_endpoint = int(reply["target"])
+                                server = int(reply["server"])
+                                assert word(server + 16) == xeplat_endpoint and word(xeplat_endpoint + 16) == server
+                                events.extend(publication)
+                                latest[owner] = publication[-1]
+                                assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                                counter += 125000
+                                events.append(resume_from_idle(cpu, health, reporter, counter))
+                            if owner == health and result.get("name") == "xeplat_service" and result["response_word"] == 0:
+                                assert xeplat_endpoint and result["target"] == xeplat_endpoint
+                                assert word(server + 16) == xeplat_endpoint and word(xeplat_endpoint + 16) == server
+                                assert word(int(reply["task"]) + 0x158) == 21
+                                events.append(dict(event="HEALTH acquired published xeplat endpoint", task=owner,
+                                                   handle=result["handle"], target=xeplat_endpoint, server=server,
+                                                   board_counter=counter))
                                 break
                         else:
                             raise AssertionError("Peer did not reach its named endpoint lookup")
@@ -1073,7 +1093,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
                             paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False, observe_tcpip_retry: bool = False, vsp_timeout: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
-                            fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> list[dict[str, int | str]]:
+                            fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None, xeplat_selector: int | None = None,
+                            xeplat_endpoint: int = 0) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1852,7 +1873,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 filesystem_path = path
             if after_filesystem and (handle, operation) == (5, 152) and registration_page is None:
                 local = guest.reg_read(UC_ARM_REG_R3)
-                if partition in (10, 22) and local < word(task + 0x1f0) and guest.mem_read(prefix + local, 4) == struct.pack("<I", 1):
+                if partition in (10, 17, 22) and local < word(task + 0x1f0) and guest.mem_read(prefix + local, 4) == struct.pack("<I", 1):
                     bottom, top = word(task + 0x1ec), word(task + 0x1f0)
                     assert bottom <= local <= top - 48
                     page = prefix + (local & ~4095)
@@ -1865,16 +1886,24 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert rows == (1, payload, 27, 0, 66, 0, 0, 0, 128, 0, 0, 0)
                     assert bottom <= payload <= top - 27 and payload // 4096 == local // 4096
                     packet = bytes(guest.mem_read(prefix + payload, 27))
-                    removed_name = "romchf_service" if partition == 22 else "backup_service"
+                    removed_name = {10: "backup_service", 17: "xeplat_service", 22: "romchf_service"}[partition]
                     assert packet == f"delete name={removed_name}\0".encode("ascii")
                     sender_packet = SenderPacket(prefix + local, bytes(guest.mem_read(prefix + local, 16)), prefix + payload, packet)
                     copy_source_hook = cpu.hook_add(UC_HOOK_MEM_READ, observe_stack_copy, begin=prefix + payload, end=prefix + payload)
                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
-                elif partition in (10, 13, 22) and local >= word(task + 0x1f0):
+                elif partition in (10, 13, 17, 22) and local >= word(task + 0x1f0):
                     # This registration uses the partition's writable image region and a separate stack payload.
                     matches = [struct.unpack("<8I", cpu.mem_read(regions + i * 32, 32)) for i in range(region_count)]
                     region_row, = [r for r in matches if r[0] == 1 and r[2] <= local <= r[2] + r[3] - 48]
-                    if partition == 13:
+                    if partition == 17:
+                        assert region_row[2:5] == (0x5b000, 0x20000, 236)
+                        registration_name, registration_handle, registration_label = "xeplat_service", 70, "xeplat"
+                        server = object_record(69)
+                        peer = object_record(registration_handle)
+                        assert (word(server), word(peer)) == (69 << 6 | 2, 70 << 6 | 2)
+                        assert word(server + 16) == peer and word(peer + 16) == server
+                        assert any(row.get("operation") == 58 and row.get("r3") == 69 and row["status"] == 0 for row in events)
+                    elif partition == 13:
                         assert region_row[2:5] == (0xd4000, 0x300000, 192)
                         registration_name, registration_handle, registration_label = "fss_VAS", 0, "FSS"
                     elif partition == 10:
@@ -1904,7 +1933,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     page = prefix + (local & ~4095)
                     pte = page_descriptor(cpu, page)
                     assert pte & 4095 == 0xffe and pages[page] == pte
-                    resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition, filename)
+                    resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition, filename, xeplat_endpoint)
                     if partition == 23 and resource_lookup.name == "MRC0000":
                         assert fyi is not None and fyi_views is not None
                         fyi.verify_append(cpu, b"fum")
@@ -2114,10 +2143,21 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             reporter_wait = (after_filesystem and partition == 12 and (handle, operation) == (91, 153)
                              and task == word(local_slot(cpu, word(pjfs_parent + 0x78), 87) + 16))
             idle_timer_wait = expect_idle and operation == 153 and word(object_record(handle)) & 63 == 7
-            cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait else target, count=200000)
+            xeplat_listen = expect_idle and partition == 17 and (handle, operation) == (1, 56)
+            cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait or xeplat_listen else target, count=200000)
             for page in kernel_pages:
                 cpu.mem_unmap(page, 4096)
             kernel_pages.clear()
+            if xeplat_listen:
+                assert not switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+                assert word(task + 0x158) == 21 and word(task + 28) == resume and word(task + 0x118) == 0
+                posted = [row for row in events if row.get("operation") == 59]
+                assert [(row["handle"], row["r3"], row["status"]) for row in posted] == [(63, 69, 0), (68, 67, 0)]
+                for record in (object_record(63), object_record(68)):
+                    assert (word(record + 32) << 9) & 0xffffffff == task
+                events.append(dict(event="xeplat listener entered Idle", task=task, server=server,
+                                   receive=object_record(63), idle=word(0x203b5b4c)))
+                return events
             if idle_timer_wait:
                 assert not switched and word(task + 0x90) == 127
                 assert word(object_record(handle)) == (handle << 6) | 7
@@ -2430,6 +2470,30 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 events.append(dict(event="xeplat queue registration reply", name=queue_name, task=task,
                                    cursor=local + 64, response_word=0, board_counter=runtime_counter))
                 return events
+            if partition == 17 and sender_packet is not None and (handle, operation) == (5, 152):
+                assert result == 0 and copied and copy_hook is not None
+                assert word(task + 0x118) == request and word(request + 40) == 0 and word(request + 36) == local + 32
+                if copy_source_hook is not None:
+                    struct.pack_into("<8I", removal_page, local % 4096 + 16, 66, 0, 0, 1, 128, 138, 1024, 1)
+                    assert cpu.mem_read(physical & ~4095, 4096) == removal_page
+                    events.append(dict(event="xeplat name removal reply", task=task, name=removed_name, response_word=138))
+                    cpu.hook_del(copy_source_hook)
+                    copy_source_hook = None
+                else:
+                    struct.pack_into("<8I", link_page, local % 4096 + 16, 66, registration_handle, 0, 1, 128, 0, 1024, 1)
+                    assert cpu.mem_read(physical & ~4095, 4096) == link_page
+                    endpoint = word(server + 16)
+                    assert endpoint != peer and word(peer) == registration_handle << 6
+                    assert word(endpoint) & 63 == 2 and word(endpoint + 16) == server
+                    events.append(dict(event="xeplat registration reply", task=task, name=registration_name,
+                                       response_word=0, target=endpoint, server=server))
+                cpu.hook_del(copy_hook)
+                copy_hook = None
+                sender_packet = None
+                copy_destination = 0
+                copied = False
+                guest.context_restore(cpu.context_save())
+                continue
             if (health_platform or (after_filesystem and partition in (1, 3, 16, 17, 23, 44))) and (handle, operation) == (5, 152):
                 assert result == 0 and word(0x203b5b4c) == task
                 events.append(resource_lookup.complete(cpu, task, request, partition))

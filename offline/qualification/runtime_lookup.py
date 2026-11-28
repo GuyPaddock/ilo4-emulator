@@ -42,10 +42,11 @@ class RuntimeLookup:
     physical: int
     expected: bytearray
     free_handles: tuple[int, ...]
+    xeplat_endpoint: int
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, physical: int,
-                partition: int, filename: str) -> "RuntimeLookup":
+                partition: int, filename: str, xeplat_endpoint: int = 0) -> "RuntimeLookup":
         """Identify a bounded resource name and verify the caller's reply buffer before submission."""
         bottom, top = struct.unpack("<2I", cpu.mem_read(task + 0x1ec, 8))
         assert bottom <= local <= top - 48
@@ -90,7 +91,8 @@ class RuntimeLookup:
             allowed.add("uefi_api")
         assert name in allowed and page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()
-        if name in PHYSICAL_RESOURCES or name == "CONGKIMG":
+        endpoint = xeplat_endpoint if name == "xeplat_service" else 0
+        if name in PHYSICAL_RESOURCES or name == "CONGKIMG" or endpoint:
             namespace = word(cpu, task + 0x78)
             total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
             assert 0 < count <= total
@@ -105,7 +107,7 @@ class RuntimeLookup:
                 free.extend(handle for handle, (tag,) in enumerate(tags, first) if tag == handle << 6)
             free_handles = tuple(free)
             assert free_handles
-        return cls(name, local, physical, page, free_handles)
+        return cls(name, local, physical, page, free_handles, endpoint)
 
     def complete(self, cpu: Uc, task: int, request: int, partition: int) -> dict[str, int | str]:
         """Check the whole page, request ownership, cursor and any returned object binding."""
@@ -113,7 +115,7 @@ class RuntimeLookup:
         offset = self.descriptor % 4096
         cursor = self.descriptor + 32
         status = 138
-        if self.name in PHYSICAL_RESOURCES or self.name == "CONGKIMG":
+        if self.name in PHYSICAL_RESOURCES or self.name == "CONGKIMG" or self.xeplat_endpoint:
             status = 0
             kind, nested, length, done = struct.unpack_from("<4I", self.expected, offset + 32)
             assert (kind, length, done) == (5, 0, 0) and nested // 4096 == self.descriptor // 4096
@@ -124,7 +126,9 @@ class RuntimeLookup:
             slot = local_slot(cpu, namespace, handle)
             assert word(cpu, slot) == handle << 6 | 1 and word(cpu, slot + 16) == namespace
             target = word(cpu, slot + 32)
-            if self.name == "CONGKIMG":
+            if self.xeplat_endpoint:
+                assert target == self.xeplat_endpoint and word(cpu, target) & 63 == 2
+            elif self.name == "CONGKIMG":
                 assert word(cpu, target) & 63 == 2
             else:
                 index, lower, upper = PHYSICAL_RESOURCES[self.name]
@@ -141,6 +145,6 @@ class RuntimeLookup:
         assert word(cpu, request + 36) == cursor and cpu.mem_read(self.physical, 4096) == self.expected
         reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
                     name=self.name, descriptor=self.descriptor, response_word=status)
-        if self.name == "CONGKIMG":
+        if self.name == "CONGKIMG" or self.xeplat_endpoint:
             reply.update(handle=handle, reference=slot, target=target)
         return reply
