@@ -20,6 +20,16 @@ if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/verify_processor_query.py "$firmware"
     "$python_bin" -B offline/qualification/check_network_startup.py "$firmware" "$elf" > "$scratch/network-startup.ndjson"
     cmp evidence/lifecycle/network-startup.ndjson "$scratch/network-startup.ndjson"
+    for variant in unbacked zero ff; do
+        args=(--prepare-regions --iterate --elf-source --board-mib 128 --translation-tables --copy-stacks
+            --boot-clocks --publish-request --startup-stage linked-devices)
+        case $variant in
+            zero) args+=(--network-sram-fill 0) ;;
+            ff) args+=(--network-sram-fill 255) ;;
+        esac
+        "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" "${args[@]}" --trace "$scratch/linked-devices-$variant.ndjson"
+        cmp "evidence/lifecycle/linked-devices-$variant.ndjson" "$scratch/linked-devices-$variant.ndjson"
+    done
     "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --trace "$scratch/root-boot.ndjson"
     cmp evidence/lifecycle/root-boot.ndjson "$scratch/root-boot.ndjson"
     "$python_bin" -B offline/qualification/check_root_boot.py "$firmware" "$elf" --prepare-regions --trace "$scratch/root-prepared.ndjson"

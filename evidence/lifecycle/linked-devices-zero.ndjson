@@ -1,0 +1,51 @@
+{"phase": "linked device installed", "name": "IODDOORBELL", "device": 537851048, "slot": 128, "record": 572256640}
+{"phase": "linked device installed", "name": "IODDPT", "device": 537851436, "slot": 129, "record": 572256704}
+{"phase": "linked device installed", "name": "IODDVC", "device": 537851824, "slot": 130, "record": 572256768}
+{"phase": "linked device installed", "name": "IODEXPBUS", "device": 537852212, "slot": 131, "record": 572256832}
+{"phase": "linked device installed", "name": "IODFAN", "device": 537852924, "slot": 132, "record": 572256896}
+{"phase": "linked device installed", "name": "IODHOSTFAULT", "device": 537853328, "slot": 133, "record": 572256960}
+{"phase": "linked device installed", "name": "IODHOSTI2C", "device": 537853716, "slot": 134, "record": 572257024}
+{"phase": "linked device installed", "name": "IODI2C0", "device": 537854104, "slot": 135, "record": 572257088}
+{"phase": "linked device installed", "name": "IODI2C1", "device": 537854492, "slot": 136, "record": 572257152}
+{"phase": "linked device installed", "name": "IODI2C2", "device": 537854880, "slot": 137, "record": 572257216}
+{"phase": "linked device installed", "name": "IODI2C3", "device": 537855268, "slot": 138, "record": 572257280}
+{"phase": "linked device installed", "name": "IODI2C4", "device": 537855656, "slot": 139, "record": 572257344}
+{"phase": "linked device installed", "name": "IODI2C5", "device": 537856044, "slot": 140, "record": 572257408}
+{"phase": "linked device installed", "name": "IODIOPFAULT", "device": 537857208, "slot": 141, "record": 572257472}
+{"phase": "linked device installed", "name": "IODIRC", "device": 537857596, "slot": 142, "record": 572257536}
+{"phase": "linked device installed", "name": "IODKCFG", "device": 537857996, "slot": 143, "record": 572257600}
+{"phase": "linked device installed", "name": "IODLEGACYBT", "device": 537858320, "slot": 144, "record": 572257664}
+{"phase": "linked device installed", "name": "IODLEGACYKCS", "device": 537858708, "slot": 145, "record": 572257728}
+{"phase": "linked device installed", "name": "IODLPCCOM0", "device": 537859096, "slot": 146, "record": 572257792}
+{"phase": "linked device installed", "name": "IODLPCCOM1", "device": 537859484, "slot": 147, "record": 572257856}
+{"phase": "linked device installed", "name": "IODLPCCOM2", "device": 537859872, "slot": 148, "record": 572257920}
+{"phase": "linked device installed", "name": "IODMAC0", "device": 537860264, "slot": 149, "record": 572257984}
+{"phase": "linked device installed", "name": "IODMAC1", "device": 537860652, "slot": 150, "record": 572258048}
+{"phase": "linked device installed", "name": "IODNETCFG", "device": 537862308, "slot": 151, "record": 572258112}
+{"phase": "linked device installed", "name": "IODNLOOP0", "device": 537865712, "slot": 152, "record": 572258176}
+{"phase": "linked device installed", "name": "IODNLOOP1", "device": 537866100, "slot": 153, "record": 572258240}
+{"phase": "linked device installed", "name": "IODPCIBT", "device": 537866520, "slot": 154, "record": 572258304}
+{"phase": "linked device installed", "name": "IODPCICOM", "device": 537866908, "slot": 155, "record": 572258368}
+{"phase": "linked device installed", "name": "IODPCIEERROR", "device": 537867296, "slot": 156, "record": 572258432}
+{"phase": "linked device installed", "name": "IODPCIKCS", "device": 537867684, "slot": 157, "record": 572258496}
+{"phase": "linked device installed", "name": "IODPECI", "device": 537868072, "slot": 158, "record": 572258560}
+{"phase": "linked device installed", "name": "IODSES", "device": 537869564, "slot": 159, "record": 572258624}
+{"phase": "linked device installed", "name": "IODSIGP", "device": 537869952, "slot": 160, "record": 572258688}
+{"phase": "linked device installed", "name": "IODTIMER1", "device": 537870340, "slot": 161, "record": 572258752}
+{"phase": "linked device installed", "name": "IODUHCIHC", "device": 537870728, "slot": 162, "record": 572258816}
+{"phase": "linked device installed", "name": "IODUHCIWALKER", "device": 537871116, "slot": 163, "record": 572258880}
+{"phase": "linked device installed", "name": "IODUSB", "device": 537871504, "slot": 164, "record": 572258944}
+{"phase": "linked device installed", "name": "IODSPI0", "device": 537872280, "slot": 165, "record": 572259008}
+{"phase": "linked device installed", "name": "IODSPI1", "device": 537872668, "slot": 166, "record": 572259072}
+{"phase": "stream initialization", "stream3": 537896924, "stream4": 537896940}
+{"phase": "create", "pc": 536910728, "r0": 254, "name": "ResourceManager", "entry": 536910000, "stack_size": 1536}
+{"phase": "return", "pc": 536910732, "r0": 0}
+{"phase": "ResourceManager entry", "task": 671039488, "root_state": 21, "root_resume": 537463712}
+{"phase": "root resumed", "task": 572264448, "pc": 537463712, "sp": 543926556}
+{"phase": "synthetic boot record and native SRAM aperture", "board_selector": 0, "effective_selector": 1074003968, "base": 3489693696, "length": 262144}
+{"phase": "UMAC resolves IODNETCFG", "status": 0, "reference": 671055040, "target": 572258112}
+{"phase": "native IODNETCFG read dispatched", "device": 537862308, "buffer": 537991244, "length": 608}
+{"phase": "synthetic network configuration word read", "address": 3489694720, "size": 4, "value": 0}
+{"phase": "synthetic network configuration word read", "address": 3489695328, "size": 4, "value": 0}
+{"phase": "native network configuration defaults returned", "storage_status": 3, "caller_status": 0, "bytes": 608, "sha256": "5350e125ee72d428c662160a351e74b44e665369e5bba834f040e63a79987279"}
+{"phase": "UMAC descriptor callback unresolved", "pc": 536944408, "record": 537663620, "callback": 0}

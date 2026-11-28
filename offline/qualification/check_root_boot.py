@@ -15,6 +15,8 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_A
 
 from partition_iterator import check_partition_iteration
 from initial_task_loader import construct_initial_tasks
+from linked_network_startup import (check_linked_device_bindings, check_linked_network_read, initialize_linked_devices,
+                                    prepare_network_sram_aperture)
 from pjfs_board_memory import initialize_cache_geometry
 from board_record_producer import BoardHandoff, produce_board_page
 from root_board_data import compare_board_copy
@@ -27,7 +29,8 @@ HEADER_STAGES = {"board-outer": 0x1b1c, "board-kernel": 0xef1b1c, "board-resourc
 BOARD_PROBES = ("board-zero", "board-pattern", *HEADER_STAGES)
 TIMER_STAGES = ("timer-stepped", "timer-delayed", "timer-repeated", *BOARD_PROBES)
 WAIT_STAGES = ("root-timer-wait", *TIMER_STAGES)
-MANAGER_STAGES = ("manager-console", "manager-dispatch", "manager-resume", *WAIT_STAGES)
+RESUMED_MANAGER_STAGES = ("manager-resume", "linked-devices", *WAIT_STAGES)
+MANAGER_STAGES = ("manager-console", "manager-dispatch", *RESUMED_MANAGER_STAGES)
 ROOT_STAGES = ("root-handoff", "root-heap", *MANAGER_STAGES)
 
 
@@ -167,9 +170,12 @@ def check_root_timer_wait(cpu: Uc, initial: int, manager: int, idle: int,
 
 
 def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, stage: str,
-                       board_page: BoardHandoff | None) -> list[dict[str, int | str]] | None:
+                       board_page: BoardHandoff | None, config_object: int = 0,
+                       network_sram_fill: int | None = None) -> list[dict[str, int | str]] | None:
     """Follow the dispatched Initial task through its first suspension on this fixture."""
-    for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, 0x2000),
+    # The linked device constructors already mapped the upper 4 KiB of their BSS pair.
+    bss_length = 0x1000 if config_object else 0x2000
+    for base, size in ((0x200d5000, 0x19000), (0x20113000, 0x2000), (0x2011e000, bss_length),
                        (0x20121000, 4096), (0x20124000, 4096), (0x20126000, 4096), (0x203b2000, 4096)):
         cpu.mem_map(base, size, 3)
     events: list[dict[str, int | str]] = []
@@ -200,13 +206,13 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b528c
         assert struct.unpack("<II", cpu.mem_read(0x200c2e10, 8)) == (0x203f6ab0, 0x206b6ab0)
         cpu.context_restore(saved)
-        if stage in ("manager-resume", *WAIT_STAGES):
+        if stage in RESUMED_MANAGER_STAGES:
             cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x200b3478, count=40000000)
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b3478
             initialize_boot_streams(cpu, events)
         cpu.emu_start(cpu.reg_read(UC_ARM_REG_PC), 0x20009b8c, count=40000000)
         assert cpu.reg_read(UC_ARM_REG_PC) == 0x20009b8c and cpu.reg_read(UC_ARM_REG_R0) == 0
-        if stage in ("manager-resume", *WAIT_STAGES):
+        if stage in RESUMED_MANAGER_STAGES:
             assert not heap_requests and events[-1]["name"] == "ResourceManager"
             cpu.hook_del(return_hook)
             events.append(dict(phase="return", pc=0x20009b8c, r0=0))
@@ -222,6 +228,9 @@ def check_root_handoff(cpu: Uc, initial: int, idle: int, trace: Path | None, sta
             assert cpu.reg_read(UC_ARM_REG_PC) == saved_pc and cpu.reg_read(UC_ARM_REG_SP) == saved_sp
             assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
             events.append(dict(phase="root resumed", task=initial, pc=saved_pc, sp=saved_sp))
+            if stage == "linked-devices":
+                check_linked_network_read(cpu, config_object, network_sram_fill, events)
+                return events
             if stage in WAIT_STAGES:
                 check_root_timer_wait(cpu, initial, manager, idle, events)
                 if stage != "root-timer-wait":
@@ -269,7 +278,8 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                     startup_stage: str | None = None, board_page: BoardHandoff | None = None,
                     hold_retry_clock: bool = False, sram_fill: int | None = None,
                     i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
-                    xeplat_selector: int | None = None, attach_observers: Callable[[Uc], None] | None = None) -> None:
+                    xeplat_selector: int | None = None, attach_observers: Callable[[Uc], None] | None = None,
+                    network_sram_fill: int | None = None) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     if attach_observers is not None:
@@ -336,6 +346,11 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         cpu.context_restore(saved)
     clocks = int.from_bytes(cpu.mem_read(0x203b5b14, 4), "little")
     assert clocks == (2 if boot_clocks else 0)
+    devices: list[tuple[int, str]] = []
+    if startup_stage == "linked-devices":
+        prepare_network_sram_aperture(cpu)
+        devices = initialize_linked_devices(cpu)
+    device_count = len(devices)
     growth: list[int] = []
 
     def record_growth(machine: Uc, address: int, size: int, data: object) -> None:
@@ -349,7 +364,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
     assert (space, table, count) == (0x221bd000, 0x20127f74, 126)
     assert cpu.mem_read(space + 0x14, 8) == bytes(8)
     slots, inline, inline_count, directory = struct.unpack("<4I", cpu.mem_read(space + 0x38, 16))
-    assert (slots, inline, inline_count, directory) == (139 + clocks, space + 448, 57, space + 3 * 4096)
+    assert (slots, inline, inline_count, directory) == (139 + clocks + device_count, space + 448, 57, space + 3 * 4096)
     leaves = struct.unpack("<II", cpu.mem_read(directory, 8))
     assert leaves == (space + 4096, space + 8192)
 
@@ -376,10 +391,12 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
             assert (lower, upper) == (0xd000a000, 0xd003ffff)
             assert bytes(cpu.mem_read(name, 11)) == b"MRSRAM_CFG\0"
     assert slot == 125
+    config_object = check_linked_device_bindings(cpu, devices, record, slot + 1 + clocks) if devices else 0
 
+    initial_slot = 126 + clocks + device_count
     for slot, name, entry, lower, upper, priority in (
-        (126 + clocks, b"Initial", 0x2009d6e0, 0x206b6b50, 0x206bab50, 255),
-        (128 + clocks, b"Idle", 0x200b72fc, 0x203b56ac, 0x203b5aac, 0),
+        (initial_slot, b"Initial", 0x2009d6e0, 0x206b6b50, 0x206bab50, 255),
+        (initial_slot + 2, b"Idle", 0x200b72fc, 0x203b56ac, 0x203b5aac, 0),
     ):
         obj = record(slot)
         assert cpu.mem_read(obj, 4) == struct.pack("<I", slot << 6 | 6)
@@ -391,11 +408,11 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.mem_read(task + 0x1ec, 8) == struct.pack("<II", lower, upper)
         pointer, length = struct.unpack("<II", cpu.mem_read(task + 0xc4, 8))
         assert length == len(name) and cpu.mem_read(pointer, length + 1) == name + b"\0"
-    free_head = struct.pack("<I", record(130 + clocks))
+    free_head = struct.pack("<I", record(initial_slot + 4))
     assert cpu.mem_read(space + 0x34, 4) == free_head
 
     # The baseline selects Initial directly. The scheduler variant enters through the boot dispatcher.
-    initial = int.from_bytes(cpu.mem_read(record(126 + clocks) + 16, 4), "little")
+    initial = int.from_bytes(cpu.mem_read(record(initial_slot) + 16, 4), "little")
     sp, pc = struct.unpack("<II", cpu.mem_read(initial + 24, 8))
     if startup_stage in ("schedule-root", "scan-endpoint", "scan-receive", "fan-create", "fan-region-child", "fan-platform", "fan-reload", "fan-path", "fan-broker", "manager-load", *ROOT_STAGES):
         # Reserve a scheduler stack distinct from the fixture's later supervisor stacks.
@@ -408,8 +425,16 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
         assert cpu.mem_read(0x203b5b4c, 4) == struct.pack("<I", initial)
         assert cpu.mem_read(0x200c2eb8, 8) == struct.pack("<II", 0x1803fa4, 0x2009f428)
         if startup_stage in ROOT_STAGES:
-            idle = int.from_bytes(cpu.mem_read(record(128 + clocks) + 16, 4), "little")
-            boot_events = check_root_handoff(cpu, initial, idle, trace, startup_stage, board_page)
+            idle = int.from_bytes(cpu.mem_read(record(initial_slot + 2) + 16, 4), "little")
+            boot_events = check_root_handoff(cpu, initial, idle, trace, startup_stage, board_page,
+                                             config_object, network_sram_fill)
+            if startup_stage == "linked-devices":
+                assert boot_events is not None
+                if trace is not None:
+                    rows = [dict(phase="linked device installed", name=name, device=driver, slot=slot, record=record(slot))
+                            for slot, (driver, name) in enumerate(devices, start=126 + clocks)]
+                    trace.write_text("".join(json.dumps(row) + "\n" for row in (*rows, *boot_events)))
+                return
             if startup_stage == "image-buffer":
                 assert boot_events is not None and dram is not None and image is not None
                 metadata = cpu.reg_read(UC_ARM_REG_R0)
@@ -620,9 +645,13 @@ if __name__ == "__main__":
                         help="supply one synthetic 64-bit board sample when the DHCPv6 child first reads it")
     parser.add_argument("--xeplat-selector", type=int, metavar="UINT12",
                         help="continue with a synthetic selector and three zero platform attribute words")
+    parser.add_argument("--network-sram-fill", type=int, choices=(0, 255),
+                        help="back the linked-devices network configuration aperture with a synthetic byte")
     args = parser.parse_args()
     if args.xeplat_selector is not None and (args.dhcp_counter is None or not 0 <= args.xeplat_selector <= 4095):
         parser.error("--xeplat-selector requires --dhcp-counter and an unsigned 12-bit decimal value")
+    if args.network_sram_fill is not None and args.startup_stage != "linked-devices":
+        parser.error("--network-sram-fill requires --startup-stage linked-devices")
     if args.dhcp_counter is not None and (args.i2c_inputs is None or not 0 <= args.dhcp_counter < 1 << 64):
         parser.error("--dhcp-counter requires --i2c-inputs and an unsigned 64-bit decimal value")
     if args.i2c_inputs is not None:
@@ -653,7 +682,8 @@ if __name__ == "__main__":
         parser.error("--prepare-regions requires the archived application ELF")
     board_page = produce_board_page(args.firmware, HEADER_STAGES[args.startup_stage]) if args.startup_stage in HEADER_STAGES else None
     check_root_boot(load_kernel(args.firmware), args.elf.read_bytes() if args.elf else None, args.trace, args.prepare_regions, args.elf_source, args.iterate, args.board_mib, args.translation_tables, args.copy_stacks, args.boot_clocks, args.publish_request, args.startup_stage, board_page, args.hold_retry_clock, args.pjfs_sram_fill,
-                    tuple(args.i2c_inputs) if args.i2c_inputs is not None else None, args.dhcp_counter, args.xeplat_selector)
+                    tuple(args.i2c_inputs) if args.i2c_inputs is not None else None, args.dhcp_counter, args.xeplat_selector,
+                    network_sram_fill=args.network_sram_fill)
     if args.startup_stage in MANAGER_STAGES:
         print(f"Matched {args.startup_stage} after native ResourceManager creation")
         raise SystemExit(0)
