@@ -12,7 +12,8 @@ CLIENT_SERVICE = "__ghs_TCPIPClientConnection"
 PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 0x800f0000, 0x800f0fff),
                       "MRD1000": (122, 0xd1000000, 0xd1000fff), "MRC0000": (88, 0xc0000000, 0xc0000fff),
                       "MR80000": (25, 0x80000000, 0x80000fff),
-                      "MR80200": (36, 0x80200000, 0x80200fff)}
+                      "MR80200": (36, 0x80200000, 0x80200fff),
+                      "MR802F0": (38, 0x802f0000, 0x802f0fff)}
 
 def launch_filenames(image: bytes) -> dict[int, str]:
     """Index application filenames by the owner in each stock launch record."""
@@ -98,10 +99,8 @@ class RuntimeLookup:
         if partition == 18:
             allowed.add("uefi_api")
         if tcpip_endpoint:
-            cold_board_resources = {15: "MRFYIRAM", 25: "MR80000", 43: "MRFYIRAM",
-                                    45: "MR80200", 46: "MR80000"}
-            if partition in cold_board_resources:
-                allowed.add(cold_board_resources[partition])
+            allowed.update(PHYSICAL_RESOURCES)
+            allowed.update(("xeplat_service", "iLOEvents", "NetworkService", "uefi_api"))
         if xeplat_endpoint:
             if partition in (4, 8, 9, 14, 23, 27, 38, 47, 49):
                 allowed.add("BB_VCOM_MSG_Q")

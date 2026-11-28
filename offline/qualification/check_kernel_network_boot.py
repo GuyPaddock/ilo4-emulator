@@ -160,7 +160,7 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
         through_publication: Continue the EEPROM-only run through native service registration.
         through_application: Continue the same run through native application startup and PJFS registration.
         finish_pjfs_clients: Also complete the initial queued PJFS exchanges on modeled configuration SRAM.
-        through_health_network: Continue through native libc TCP/IP setup and both first board lookups.
+        through_health_network: Continue through native libc TCP/IP, board setup and platform task activation.
 
     Returns:
         Deterministic trace of native calls, observed allocations and model inputs.
@@ -303,7 +303,7 @@ if __name__ == "__main__":
     limit.add_argument("--through-pjfs", action="store_true",
                        help="also complete the queued PJFS startup replies with modeled configuration SRAM")
     limit.add_argument("--through-health-network", action="store_true",
-                       help="also follow HEALTH and svcsILO through native TCP/IP to their first board lookups")
+                       help="also follow native HEALTH board setup and platform task activation")
     args = parser.parse_args()
     finish_pjfs_clients = args.through_pjfs or args.through_health_network
     through_application = args.through_application or finish_pjfs_clients

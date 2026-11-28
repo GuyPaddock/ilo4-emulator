@@ -28,6 +28,13 @@ from startup_region import SenderPacket, StartupRegion
 from xeplat_receive import HealthStartupBoundary, PlatformReceive, PlatformSend
 
 
+COLD_DEVICE_VIEWS = {
+    25: {10: (0x1f00000, 0x80000000, "MR80000"), 14: (0x1f02000, 0x80200000, "MR80200"),
+         15: (0x1f03000, 0x802f0000, "MR802F0")},
+    40: {26: (0x1f10000, 0xc0000000, "MRC0000")},
+}
+
+
 @dataclass(frozen=True)
 class PendingReply:
     """Stack descriptor captured from a sender before the native scheduler leaves its blocked call."""
@@ -359,7 +366,7 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                pjfs_client: int, waiting_receive: WaitingReceive, sram: SyntheticSram,
                                i2c_inputs: tuple[int, int] | None, inet_server: int,
                                tcpip_endpoint: int) -> list[dict[str, int | str]]:
-    """Follow both clients from native TCP/IP setup to their first board-region lookup."""
+    """Follow native application startup into board setup and platform task activation."""
     filenames = launch_filenames(image)
     provider, = (task for task, partition in tasks.items() if filenames[partition] == "svcsILO.elf")
     targets = {health, provider}
@@ -373,6 +380,10 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     launch_reported = False
     entered: set[int] = set()
     board_references: dict[int, int] = {}
+    board_lookup_reported = False
+    health_selector_bound = False
+    platform_child = 0
+    svcsilo_mr802f0 = 0
     retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
                        "uefi_api": 1 << 29, "__ghs_VFSClientConnection": 1 << 29}
     backup_sends: list[ClientSend] = []
@@ -385,11 +396,13 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
         if worker_selected:
             peer = int.from_bytes(cpu.mem_read(waiting_receive.request + 40, 4), "little")
             if peer:
-                paired_client, = (send for send in reversed(backup_sends) if send.request == peer)
+                paired_client = next(send for send in reversed(backup_sends) if send.request == peer)
         reposted: list[WaitingReceive] | None = [] if worker_selected and paired_client is None else None
         prior = pending_retries.pop(active, None)
         address = int(prior["descriptor"]) + 20 if prior else 0
         interval = retry_intervals[str(prior["name"])] if prior else 1 << 29
+        if partition == 10 and len(backup_sends) == 2 and active == backup_sends[-1].task:
+            interval = 60 << 32
         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True,
                                        ready_tasks=tasks, after_client_retries=True, after_filesystem=True,
                                        filename=filenames[partition], has_shared_boot_fyi=True, pjfs_parent=pjfs_parent,
@@ -397,7 +410,8 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                        inet_server=inet_server, tcpip_endpoint=tcpip_endpoint,
                                        reply_address=address, interval_q32=interval, fyi_views=fyi_views,
                                        backup_sends=backup_sends, paired_client=paired_client, waiting_receives=reposted,
-                                       synthetic_sram=sram if worker_selected else None)
+                                       synthetic_sram=sram if worker_selected else None,
+                                       health_platform=board_lookup_reported and active == health)
         events.extend(turn)
         if reposted is not None:
             replacement, = reposted
@@ -405,6 +419,12 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             waiting_receive = replacement
         for row in turn:
             event = row["event"]
+            if event == "svcsHost child activated" and row["name"] == "xeplat_service":
+                assert not platform_child
+                platform_child = int(row["child"])
+            if event == "HEALTH MRD1000 mapping":
+                assert active == health and row["physical"] == 0xd1000000
+                health_selector_bound = True
             if event == "initial task entered submitted frame" and active in targets:
                 assert launch_lookups[active] == launch_kinds and row["task"] == active and active not in entered
                 entered.add(active)
@@ -424,6 +444,9 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             if name == "MR80000":
                 assert active in entered and status == 0 and active not in board_references
                 board_references[active] = int(row["target"])
+            if name == "MR802F0" and active == provider:
+                assert status == 0 and not svcsilo_mr802f0
+                svcsilo_mr802f0 = int(row["target"])
             for kind in launch_kinds:
                 if name == f"__{kind}_{filenames[partition]}":
                     assert status == 138 and transfers[active] == 3
@@ -436,12 +459,16 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                svcsilo=provider, inet_server=inet_server, endpoint=tcpip_endpoint,
                                health_transfers=transfers[health], svcsilo_transfers=transfers[provider]))
             launch_reported = True
-        if board_references.keys() == targets:
+        if not board_lookup_reported and board_references.keys() == targets:
             assert board_references[health] == board_references[provider]
             events.append(dict(event="cold HEALTH and svcsILO reached first board resource", health=health,
                                svcsilo=provider, resource="MR80000", target=board_references[health]))
+            board_lookup_reported = True
+        if health_selector_bound and platform_child and svcsilo_mr802f0:
+            events.append(dict(event="cold platform task activated during board setup", health=health, svcsilo=provider,
+                               platform_child=platform_child, svcsilo_mr802f0=svcsilo_mr802f0))
             return events
-    raise AssertionError("Cold startup did not reach both applications' first board region")
+    raise AssertionError("Cold startup did not reach platform task activation and board setup")
 
 
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
@@ -1414,7 +1441,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             writer = fyi_views[backup_sends[-1].task]
             assert writer.physical_record == fyi.physical_record and writer.labels == fyi.labels + (b"backup",)
             fyi.labels = writer.labels
-        fyi.check_labels(cpu)
+        if tcpip_endpoint:
+            fyi.refresh_entries(cpu)
+        else:
+            fyi.check_labels(cpu)
     if partition == 10 and backup_sends and task == backup_sends[-1].task:
         prior = backup_sends[-1]
         assert prior.task == task and guest.reg_read(UC_ARM_REG_PC) == prior.resume
@@ -1436,7 +1466,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         assert i2c_inputs is not None
         pc = machine.reg_read(UC_ARM_REG_PC)
         expected_pc, expected_offset, expected_size, physical = (
-            ({8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640, 3: 0x30e1c}[partition], 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
+            ({8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640, 3: 0x30e1c, 40: 0x50930}[partition],
+             12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
         assert (pc, offset, size) == (expected_pc, expected_offset, expected_size)
         events.append(dict(event="synthetic i2c register input", task=task, pc=pc, physical=physical,
                            size=size, sample=i2c_inputs[register]))
@@ -1555,6 +1586,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             assert access == UC_MEM_READ_UNMAPPED and page_descriptor(cpu, page) == physical | 0xff2
             guest.mmio_map(page, 4096, read_xeplat_peer, physical, reject_i2c_write, 0)
             return True
+        if tcpip_endpoint and partition == 40 and machine is guest and page == prefix + 0x1f10000:
+            pc = machine.reg_read(UC_ARM_REG_PC)
+            assert current == task and (access, pc, address - page, size) == (UC_MEM_READ_UNMAPPED, 0x50930, 12, 2)
+            assert page_descriptor(cpu, page) == 0xc0000ff2
+            guest.mmio_map(page, 4096, read_i2c_sample, 0, reject_i2c_write, 0)
+            return True
         if ((after_filesystem or early_dhcp_board) and (health_platform or partition in (3, 9, 22, 23))
                 and page == prefix + 0x1f10000):
             pc = machine.reg_read(UC_ARM_REG_PC)
@@ -1638,7 +1675,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 else:
                     assert word(object_record(57) + 16) == task and not fyi.reads and not fyi.writes
             elif backup_startup:
-                assert (address - page, size, machine.reg_read(UC_ARM_REG_PC)) == (48, 4, 0x1b7e8)
+                slot_offset = 16 * fyi.labels.index(b"backup") if tcpip_endpoint else 48
+                assert (address - page, size, machine.reg_read(UC_ARM_REG_PC)) == (slot_offset, 4, 0x1b7e8)
             elif rom_startup:
                 assert (address - page, size, machine.reg_read(UC_ARM_REG_PC)) == (32, 4, 0x30bec)
             else:
@@ -2129,9 +2167,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert any(row.get("operation") == 19 and row.get("r3") == source and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source), object_record(handle), prefix,
                                                   (source, handle), {6: 0x1000, 10: 0x4000, 17: 0x3000, 22: 0x8000}[partition])
-            if ((after_filesystem or early_dhcp_board) and operation == 21 and handle != 256
-                    and (health_platform or partition == 9 or (partition in (3, 22, 23) and handle == 26))):
-                source_handle, device_local, device_physical, device_name = {
+            cold_view = COLD_DEVICE_VIEWS.get(partition, {}).get(handle) if tcpip_endpoint else None
+            is_device_binding = operation == 21 and handle != 256 and (cold_view is not None or (
+                    (after_filesystem or early_dhcp_board)
+                    and (health_platform or partition == 9 or (partition in (3, 22, 23) and handle == 26))))
+            if is_device_binding:
+                source_handle, device_local, device_physical, device_name = (0, *cold_view) if cold_view else {
                     10: (52, 0x1f00000, 0x80000000, "MR80000"),
                     12: (53, 0x1f02000, 0x80200000, "MR80200"),
                     11: (49, 0x1f01000, 0x800f0000, "MR800F0"),
@@ -2142,13 +2183,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     15: (70, 0x1f02000, 0x80200000, "MR80200"),
                     29: (71, 0x1f10000, 0xc0000000, "MRC0000"),
                 }[handle]
-                if early_dhcp_board:
+                if early_dhcp_board or tcpip_endpoint:
                     source_handle = guest.reg_read(UC_ARM_REG_R3)
                     source_slot = object_record(source_handle)
                     assert word(source_slot) == source_handle << 6 | 1 and word(source_slot + 16) == word(task + 0x78)
                 assert guest.reg_read(UC_ARM_REG_R3) == source_handle
                 device_region = word(object_record(source_handle) + 32)
                 device_view = word(object_record(handle) + 32)
+                assert word(device_region) & 63 == word(device_view) & 63 == 4
                 assert word(device_view + 20) == word(task + 0x78)
                 assert struct.unpack("<2I", cpu.mem_read(device_region + 24, 8)) == (device_physical, device_physical + 4095)
                 assert struct.unpack("<2I", cpu.mem_read(device_view + 24, 8)) == (device_local, device_local + 4095)
@@ -2278,7 +2320,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                                             xeplat_endpoint, semaphore=readings_lookup,
                                                             health_service=HEALTH_ILO_SERVICE if lookup_health_service else None,
                                                             tcpip_endpoint=tcpip_endpoint)
-                    if partition == 23 and resource_lookup.name == "MRC0000":
+                    if partition == 23 and not tcpip_endpoint and resource_lookup.name == "MRC0000":
                         assert fyi is not None and fyi_views is not None
                         fyi.verify_append(cpu, b"fum")
                         for view in fyi_views.values():
@@ -2795,6 +2837,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                        remaining_q32=remaining, selected=selected, control_task=created_children[65],
                                        board_counter=runtime_counter))
                     return events
+                if tcpip_endpoint and partition == 22 and (handle, operation) == (4, 98):
+                    assert word(word(object_record(4) + 32) + 16) == task and word(task + 0x158) == 5
+                    assert len(created_children) == 3
+                    return events
                 if after_filesystem and partition == 3 and (handle, operation) == (4, 98):
                     assert word(word(object_record(4) + 32) + 16) == task and word(task + 0x158) == 5
                     assert ready_tasks is not None and ready_tasks[selected] == 23 and word(selected + 0x158) == 0
@@ -2912,7 +2958,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert result == 0 and cpu.mem_read(diagnostic_page & ~4095, 4096) == timeout_packet
                 events.append(dict(event="VSP timeout diagnostic" if partition == 16 else "HEALTH timeout diagnostic", task=task, length=length, message=message))
             output = cpu.reg_read(UC_ARM_REG_R3)
-            if (rom_startup or backup_startup or early_dhcp_board or (
+            if (rom_startup or backup_startup or early_dhcp_board or (tcpip_endpoint and partition == 22) or (
                     after_filesystem and partition in (3, 17))) and operation in (24, 54):
                 assert result == 0 and ready_tasks is not None
                 local_handle = output if operation == 24 else handle
@@ -2928,7 +2974,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     child_name = bytes(cpu.mem_read(word(child + 0xc4), word(child + 0xc8))).decode("ascii")
                     entry = word(child + 28)
                     if partition == 17:
-                        assert (local_handle, entry, child_name) == (56, 0x1125c, "xeplat_service")
+                        assert (entry, child_name) == (0x1125c, "xeplat_service")
+                        assert tcpip_endpoint or local_handle == 56
                     elif partition == 3:
                         expected_child = (65, 0x1dee0, "DHCPv6_ctl") if counter_reads else (57, 0x10130, "DHCPv6_client")
                         if early_dhcp_board:
@@ -2963,10 +3010,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, unused, count) == (130, 0, 1)
                 assert word(request + 36) == nested + 16
                 events.append(dict(event="PJFS FYI reference returned", handle=acquired, name=name))
-            if after_filesystem and operation == 21 and handle != 256 and (health_platform or partition == 9 or (partition in (3, 22, 23) and handle == 26)):
+            if is_device_binding and after_filesystem:
                 assert result == 0 and word(device_view + 48) == device_region and word(device_view + 60) == 1
                 assert page_descriptor(cpu, prefix + device_local) == device_physical | 0xff2
-                owner_name = {8: "HEALTH", 9: "i2c", 22: "romchf", 23: "FUM", 3: "DHCPv6"}[partition]
+                owner_name = {8: "HEALTH", 9: "i2c", 22: "romchf", 23: "FUM", 3: "DHCPv6", 25: "svcsILO", 40: "webserv"}[partition]
                 events.append(dict(event=f"{owner_name} {device_name} mapping", local=device_local, physical=device_physical, pages=1))
             if fyi_remap:
                 assert fyi is not None and result == 37

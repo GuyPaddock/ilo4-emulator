@@ -24,6 +24,7 @@ class FyiRegion:
     writes: list[tuple[int, int, int]] = field(default_factory=list)
 
     last_lookup: bytes | None = None
+    statuses: tuple[int, ...] = ()
 
     @staticmethod
     def board_bounds(cpu: Uc) -> tuple[int, int]:
@@ -38,16 +39,32 @@ class FyiRegion:
     @classmethod
     def idle_labels(cls, cpu: Uc) -> tuple[bytes, ...]:
         """Read the existing occupied slots while every status word is clear."""
+        entries = cls.table_entries(cpu)
+        assert all(status == 0 for _, status in entries)
+        return tuple(label for label, _ in entries)
+
+    @classmethod
+    def table_entries(cls, cpu: Uc) -> list[tuple[bytes, int]]:
+        """Read the native occupied prefix and its status words."""
         lower, upper = cls.board_bounds(cpu)
         contents = bytes(cpu.mem_read(lower, upper - lower + 1))
-        labels: list[bytes] = []
+        entries: list[tuple[bytes, int]] = []
         for status, field in struct.iter_unpack("<I12s", contents):
-            assert status == 0
             label = field.split(b"\0", 1)[0]
             if not label:
+                assert status == 0
                 break
-            labels.append(label)
-        return tuple(labels)
+            entries.append((label, status))
+        return entries
+
+    def refresh_entries(self, cpu: Uc) -> None:
+        """Observe the slots and status words changed by intervening native tasks."""
+        entries = self.table_entries(cpu)
+        labels = tuple(label for label, _ in entries)
+        assert labels[:len(self.labels)] == self.labels
+        self.labels = labels
+        self.statuses = tuple(status for _, status in entries)
+        self.check_labels(cpu)
 
     @classmethod
     def before_mapping(cls, cpu: Uc, reference: int, virtual: int, namespace: int,
@@ -94,9 +111,12 @@ class FyiRegion:
     def check_labels(self, cpu: Uc) -> None:
         """Compare the entire physical table with the labels observed so far."""
         expected = bytearray(self.length)
+        assert not self.statuses or len(self.statuses) == len(self.labels)
         for slot, label in enumerate(self.labels):
             start = slot * 16 + 4
             expected[start:start + len(label)] = label
+            if self.statuses:
+                struct.pack_into("<I", expected, start - 4, self.statuses[slot])
         assert cpu.mem_read(self.physical, self.length) == expected
 
     def verify_append(self, cpu: Uc, label: bytes, transient: int = 1) -> None:
@@ -108,6 +128,8 @@ class FyiRegion:
                                *((start + i, 1, value) for i, value in enumerate(label + bytes(1))),
                                (start - 4, 4, transient), (start - 4, 4, 0)]
         self.labels += (label,)
+        if self.statuses:
+            self.statuses += (0,)
         self.check_labels(cpu)
         self.reads.clear()
         self.writes.clear()
@@ -122,14 +144,18 @@ class FyiRegion:
         """Check native scans and status writes against the supplied table order."""
         reads = []
         writes = []
+        statuses = list(self.statuses or (0,) * len(self.labels))
         for label in (first, *following):
             slot = self.labels.index(label)
             start = slot * 16 + 4
             reads.extend((16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels[:slot + 1]) for _ in range(2))
             reads.extend((start + i, 1, byte) for i, byte in enumerate(label[1:] + bytes(1), start=1))
-            reads.extend([(start, 1, label[0]), (start - 4, 4, 0)])
+            reads.extend([(start, 1, label[0]), (start - 4, 4, statuses[slot])])
             writes.append((start - 4, 4, 0))
+            statuses[slot] = 0
         assert self.reads == reads and self.writes == writes
+        if self.statuses:
+            self.statuses = tuple(statuses)
         self.check_labels(cpu)
         self.reads.clear()
         self.writes.clear()

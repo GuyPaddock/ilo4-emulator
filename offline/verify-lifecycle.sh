@@ -41,7 +41,7 @@ if [[ -n $firmware ]]; then
     echo "Matched continuous network boot through all three native PJFS startup reply batches"
     "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" eeprom --through-health-network > "$scratch/kernel-network-health-libc.ndjson"
     gzip -dc evidence/lifecycle/kernel-network-health-libc.ndjson.gz | cmp - "$scratch/kernel-network-health-libc.ndjson"
-    echo "Matched native TCP/IP exchanges, application entry and first board lookups for HEALTH and svcsILO"
+    echo "Matched native application startup, board-region setup and platform task activation"
     for variant in unbacked zero ff; do
         args=(--prepare-regions --iterate --elf-source --board-mib 128 --translation-tables --copy-stacks
             --boot-clocks --publish-request --startup-stage linked-devices)
