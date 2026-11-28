@@ -1,6 +1,7 @@
 """Check client endpoint transfers on the delayed PJFS registration schedule."""
 
 import struct
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 from dataclasses import dataclass, field
 
@@ -26,6 +27,19 @@ def local_slot(cpu: Uc, namespace: int, handle: int) -> int:
         return inline + (handle - 1) * 64
     leaf, slot = divmod(handle - count - 1, 64)
     return word(cpu, directory + leaf * 4) + slot * 64
+
+
+def namespace_slots(cpu: Uc, namespace: int) -> Iterator[tuple[int, int]]:
+    """Yield handles and records from the populated pages of an object table."""
+    total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
+    assert 0 < count <= total
+    for handle in range(1, count + 1):
+        yield handle, inline + (handle - 1) * 64
+    for leaf, first in enumerate(range(count + 1, total + 1, 64)):
+        base = word(cpu, directory + leaf * 4)
+        if base:
+            for offset in range(min(64, total - first + 1)):
+                yield first + offset, base + offset * 64
 
 
 @dataclass(frozen=True)

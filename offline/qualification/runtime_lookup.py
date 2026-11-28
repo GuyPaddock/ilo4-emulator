@@ -5,10 +5,11 @@ from dataclasses import dataclass
 
 from unicorn import Uc
 
-from retry_lookup import local_slot, word
+from retry_lookup import local_slot, namespace_slots, word
 
 
 CLIENT_SERVICE = "__ghs_TCPIPClientConnection"
+NETWORK_CONFIGURATION = "IODNETCFG"
 PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 0x800f0000, 0x800f0fff),
                       "MRD1000": (122, 0xd1000000, 0xd1000fff), "MRC0000": (88, 0xc0000000, 0xc0000fff),
                       "MR80000": (25, 0x80000000, 0x80000fff),
@@ -101,6 +102,8 @@ class RuntimeLookup:
         if tcpip_endpoint:
             allowed.update(PHYSICAL_RESOURCES)
             allowed.update(("xeplat_service", "iLOEvents", "NetworkService", "uefi_api"))
+            if partition == 26:
+                allowed.add(NETWORK_CONFIGURATION)
         if xeplat_endpoint:
             if partition in (4, 8, 9, 14, 23, 27, 38, 47, 49):
                 allowed.add("BB_VCOM_MSG_Q")
@@ -117,20 +120,10 @@ class RuntimeLookup:
         assert (linked or length <= 64 and name in allowed) and page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()
         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
-        if name in PHYSICAL_RESOURCES or name == "CONGKIMG" or endpoint or linked:
+        if name in PHYSICAL_RESOURCES or name in ("CONGKIMG", NETWORK_CONFIGURATION) or endpoint or linked:
             namespace = word(cpu, task + 0x78)
-            total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
-            assert 0 < count <= total
-            blocks = [(1, inline, count)]
-            for leaf, first in enumerate(range(count + 1, total + 1, 64)):
-                base = word(cpu, directory + 4 * leaf)
-                if base:
-                    blocks.append((first, base, min(64, total - first + 1)))
-            free = []
-            for first, base, length in blocks:
-                tags = struct.iter_unpack("<I60x", cpu.mem_read(base, length * 64))
-                free.extend(handle for handle, (tag,) in enumerate(tags, first) if tag == handle << 6)
-            free_handles = tuple(free)
+            free_handles = tuple(handle for handle, slot in namespace_slots(cpu, namespace)
+                                 if word(cpu, slot) == handle << 6)
             assert free_handles
         return cls(name, local, physical, page, free_handles, endpoint, linked)
 
@@ -141,7 +134,8 @@ class RuntimeLookup:
         offset = self.descriptor % 4096
         cursor = self.descriptor + 32
         status = 138
-        if self.name in PHYSICAL_RESOURCES or self.name == "CONGKIMG" or self.service_endpoint or self.linked_semaphore:
+        if (self.name in PHYSICAL_RESOURCES or self.name in ("CONGKIMG", NETWORK_CONFIGURATION)
+                or self.service_endpoint or self.linked_semaphore):
             status = 0
             kind, nested, length, done = struct.unpack_from("<4I", self.expected, offset + 32)
             assert (kind, length, done) == (5, 0, 0) and nested // 4096 == self.descriptor // 4096
@@ -158,6 +152,12 @@ class RuntimeLookup:
                 assert target == self.service_endpoint and word(cpu, target) & 63 == 2
             elif self.name == "CONGKIMG":
                 assert word(cpu, target) & 63 == 2
+            elif self.name == NETWORK_CONFIGURATION:
+                assert word(cpu, target) & 63 == 8 and word(cpu, target + 16) == word(cpu, 0x203b5670)
+                driver = word(cpu, target + 28)
+                name, length = struct.unpack("<2I", cpu.mem_read(driver + 0x40, 8))
+                assert driver == 0x200f20a4 and length == len(NETWORK_CONFIGURATION)
+                assert cpu.mem_read(name, length + 1) == b"IODNETCFG\0"
             else:
                 index, lower, upper = PHYSICAL_RESOURCES[self.name]
                 assert word(cpu, target) & 63 == 4
@@ -173,7 +173,7 @@ class RuntimeLookup:
         assert word(cpu, request + 36) == cursor and cpu.mem_read(self.physical, 4096) == self.expected
         reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
                     name=self.name, descriptor=self.descriptor, response_word=status)
-        if self.name == "CONGKIMG" or self.service_endpoint or self.linked_semaphore or (
+        if self.name in ("CONGKIMG", NETWORK_CONFIGURATION) or self.service_endpoint or self.linked_semaphore or (
                 include_physical_reference and self.name in PHYSICAL_RESOURCES):
             reply.update(handle=handle, reference=slot, target=target)
         return reply
