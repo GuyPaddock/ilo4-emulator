@@ -9,6 +9,7 @@ from retry_lookup import local_slot, word
 
 
 CLIENT_SERVICE = "__ghs_TCPIPClientConnection"
+PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 0x800f0000, 0x800f0fff)}
 ARGUMENT_CLIENTS = {9: "i2c", 10: "backup", 13: "fss", 22: "romchf", 38: "discovery_svcs"}
 
 
@@ -33,16 +34,24 @@ class RuntimeLookup:
         kind, payload, length, done = struct.unpack_from("<4I", page, offset)
         assert (kind, done) == (65, 0) and 0 < length <= 64 and bottom <= payload <= top - length
         packet = bytes(guest.mem_read(prefix + payload, length))
-        verb, field, _ = packet.split(b" ", 2)
+        assert packet.endswith(bytes(1))
+        verb, arguments = packet[:-1].split(b" ", 1)
+        field = arguments.split(b" ", 1)[0]
         assert verb == b"procure" and field.startswith(b"name=")
         name = field[5:].decode("ascii")
         allowed = {CLIENT_SERVICE}
         if partition in ARGUMENT_CLIENTS:
             allowed.update(f"__{part}_{ARGUMENT_CLIENTS[partition]}.elf" for part in ("args", "env", "fds"))
-        if partition == 38:
+        if partition in (10, 22, 38):
             allowed.add("MRFYIRAM")
+        if partition == 9:
+            allowed.add("MR800F0")
+        if partition in (4, 14):
+            allowed.add("xeplat_service")
+        if partition == 18:
+            allowed.add("uefi_api")
         assert name in allowed and page[offset + 16:offset + 32] == bytes(16)
-        if name == "MRFYIRAM":
+        if name in PHYSICAL_RESOURCES:
             namespace = word(cpu, task + 0x78)
             assert word(cpu, local_slot(cpu, namespace, 49)) == 49 << 6
         return cls(name, local, physical, page)
@@ -53,7 +62,7 @@ class RuntimeLookup:
         offset = self.descriptor % 4096
         cursor = self.descriptor + 32
         status = 138
-        if self.name == "MRFYIRAM":
+        if self.name in PHYSICAL_RESOURCES:
             status = 0
             kind, nested, length, done = struct.unpack_from("<4I", self.expected, offset + 32)
             assert (kind, length, done) == (5, 0, 0) and nested // 4096 == self.descriptor // 4096
@@ -63,7 +72,13 @@ class RuntimeLookup:
             assert word(cpu, slot) == 49 << 6 | 1 and word(cpu, slot + 16) == namespace
             target = word(cpu, slot + 32)
             assert word(cpu, target) & 63 == 4
-            assert struct.unpack("<2I", cpu.mem_read(target + 24, 8)) == (0x67ff0000, 0x67ff3fff)
+            index, lower, upper = PHYSICAL_RESOURCES[self.name]
+            table, count = struct.unpack("<2I", cpu.mem_read(0x203b5674, 8))
+            assert index < count
+            row = struct.unpack("<5I", cpu.mem_read(table + 20 * index, 20))
+            encoded_name = self.name.encode("ascii") + bytes(1)
+            assert cpu.mem_read(row[4], len(encoded_name)) == encoded_name
+            assert row[2:4] == struct.unpack("<2I", cpu.mem_read(target + 24, 8)) == (lower, upper)
             struct.pack_into("<4I", self.expected, nested % 4096, 130, 49, 0, 1)
             cursor = nested + 16
         struct.pack_into("<4I", self.expected, offset + 16, 0, status, 1024, 1)

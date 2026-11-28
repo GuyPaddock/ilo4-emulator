@@ -18,6 +18,7 @@ from pjfs_sram import SyntheticSram, check_sram_copy
 from retry_lookup import RetryLookups, local_slot
 from root_timer import check_retry_deadline
 from runtime_lookup import ARGUMENT_CLIENTS, CLIENT_SERVICE, RuntimeLookup
+from runtime_retry_bound import RetryWitness
 from startup_region import SenderPacket, StartupRegion
 
 
@@ -316,9 +317,11 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         assert task == word(0x203b5b4c)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
-                                       after_filesystem=True, reply_address=reply_address, runtime_counter=counter)
+                                       after_filesystem=True, reply_address=reply_address, runtime_counter=counter,
+                                       retry_witness=witness if task == health else None)
 
     events: list[dict[str, int | str]] = []
+    witness = RetryWitness()
     replies: dict[int, int] = {}
     waiters: dict[int, tuple[int, int]] = {}
     for client in clients:
@@ -356,8 +359,21 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         events.extend(turn)
         if task == health:
             assert turn[-1]["name"] == CLIENT_SERVICE and turn[-1]["descriptor"] + 20 == replies[health]
-            return events
-    raise AssertionError("scheduler did not resume HEALTH after its runtime timer")
+            assert [row["lookup_status"] for row in witness.controls] == [138, 5]
+            break
+    else:
+        raise AssertionError("scheduler did not resume HEALTH after its runtime timer")
+    for _ in range(len(tasks)):
+        task = word(0x203b5b4c)
+        turn = run(task, counter=10192500)
+        events.extend(turn)
+        if turn[-1]["event"] == "FSS registration reply":
+            assert witness.attempts == [80, 79]
+            events.append(dict(event="observed HEALTH lookup counters", task=health, pc=0x1c25e08,
+                               first=witness.attempts[0], second=witness.attempts[1]))
+            return events + witness.controls
+        assert turn[-1]["event"] == "runtime resource lookup reply"
+    raise AssertionError("scheduler did not reach the FSS registration")
 
 
 def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: int, dram_base: int,
@@ -372,7 +388,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             worker_request: int = 0, waiting_worker: int = 0,
                             collect_sends: list[ClientSend] | None = None, previous_command: int = 0,
                             posix: PosixStartup | None = None, after_filesystem: bool = False,
-                            reply_address: int = 0, runtime_counter: int = 10067500) -> list[dict[str, int | str]]:
+                            reply_address: int = 0, runtime_counter: int = 10067500,
+                            retry_witness: RetryWitness | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -408,6 +425,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         dict(event="partition resumed with verified initial mapping" if resumed else "dispatched entry mapping", partition=partition, task=task, prefix=prefix, entry=entry,
              physical=physical, sha256=hashlib.sha256(entry_page).hexdigest())
     ]
+    if retry_witness is not None:
+        assert partition == 8
+        retry_witness.observe(cpu, guest, prefix, dram_base, dram_base + ctypes.sizeof(dram))
     if reply_address:
         def read_result(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
             """Identify the stock load of the exact completed reply word."""
@@ -784,11 +804,32 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(48), object_record(49), prefix)
             if after_filesystem and (handle, operation) == (5, 152):
                 local = guest.reg_read(UC_ARM_REG_R3)
-                assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 48
-                page = prefix + (local & ~4095)
-                pte = page_descriptor(cpu, page)
-                assert pte & 4095 == 0xffe and pages[page] == pte
-                resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition)
+                if partition == 13 and runtime_counter == 10192500 and local >= word(task + 0x1f0):
+                    # This registration uses the partition's writable image region and a separate stack payload.
+                    matches = [struct.unpack("<8I", cpu.mem_read(regions + i * 32, 32)) for i in range(region_count)]
+                    region_row, = [r for r in matches if r[0] == 1 and r[2] <= local <= r[2] + r[3] - 48]
+                    assert region_row[2:5] == (0xd4000, 0x300000, 192)
+                    physical = page_descriptor(cpu, prefix + (local & ~4095))
+                    assert physical & 4095 == 0xffe and pages[prefix + (local & ~4095)] == physical
+                    fss_page = bytearray(guest.mem_read(prefix + (local & ~4095), 4096))
+                    assert cpu.mem_read(physical & ~4095, 4096) == fss_page
+                    rows = bytes(fss_page[local % 4096:local % 4096 + 48])
+                    kind, payload, size, done = struct.unpack_from("<4I", rows)
+                    assert (kind, size, done) == (1, 21, 0)
+                    assert struct.unpack_from("<8I", rows, 16) == (66, 0, 0, 0, 128, 0, 0, 0)
+                    assert word(task + 0x1ec) <= payload <= word(task + 0x1f0) - size
+                    assert guest.mem_read(prefix + payload, size) == b"reglink name=fss_VAS\0"
+                    sender_packet = SenderPacket(prefix + local, rows[:16], prefix + payload,
+                                                 bytes(guest.mem_read(prefix + payload, size)))
+                    copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
+                    events.append(dict(event="FSS registration submitted", task=task, handle=handle, operation=operation,
+                                       name="fss_VAS", descriptor=local, payload=payload, segment=region_row[4]))
+                else:
+                    assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 48
+                    page = prefix + (local & ~4095)
+                    pte = page_descriptor(cpu, page)
+                    assert pte & 4095 == 0xffe and pages[page] == pte
+                    resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition)
             elif (handle, operation) == (5, 152) and partition in (1, 2, 8):
                 local = guest.reg_read(UC_ARM_REG_R3)
                 kind, payload, length, reserved = struct.unpack("<4I", guest.mem_read(prefix + local, 16))
@@ -1085,7 +1126,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                    pc=entry, sp=cpu.reg_read(UC_ARM_REG_SP), pages=len(pages)))
                 if after_filesystem and not reply_address:
                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
-                    events.append(resource_lookup.complete(cpu, task, request, partition))
+                    if sender_packet is not None:
+                        assert partition == 13 and copied and word(task + 0x118) == request
+                        assert word(request + 36) == local + 32 and word(request + 40) == 0
+                        struct.pack_into("<8I", fss_page, local % 4096 + 16, 66, 0, 0, 1, 128, 0, 1024, 1)
+                        assert cpu.mem_read(physical & ~4095, 4096) == fss_page
+                        events.append(dict(event="FSS registration reply", task=task, name="fss_VAS",
+                                           response_word=0, transferred=1, cursor=local + 32))
+                    else:
+                        events.append(resource_lookup.complete(cpu, task, request, partition))
                 if reply is not None:
                     assert cpu.reg_read(UC_ARM_REG_SP) == word(selected + 24)
                     events.append(reply.completed(cpu))
