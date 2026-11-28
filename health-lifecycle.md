@@ -211,6 +211,14 @@ Each run presents the same synthetic device fault from 1.75 s through just befor
 
 The last two cases produce the same PWM stream through different scanner histories. A register trace alone cannot distinguish them. The pulse is a synthetic, unlatched device status. Whether physical fan faults latch, generate separate notifications, or trigger other protective tasks remains unmeasured.
 
+### Kernel timing behind the scanner receive
+
+Two staged root/HEALTH runs execute the scanner's first four-byte, one-second receive through stock libc and the kernel. They use the initial HEALTH task’s namespace, translated stack and task-local storage. The harness selects the scanner prologue and skips its entry log. The persistent worker scenarios above still supply the transport outcomes.
+
+With the scanner endpoint field zero, libc queries clock 6, creates a timer and allocates a request object. Kernel operation 4 returns status 16, which libc returns to HEALTH. This path never arms the timer. Executing HEALTH’s endpoint initializer first invokes operation 58 and publishes handle 46 in the field the scanner reads. The initial receive poll then returns 225. Libc arms timer 47 through operation 70. The kernel records deadline (61, 0) against the fixture’s (60, 0) clock epoch. A task-local query on object zero still returns 16 on this staged path; libc continues through operation 59 on request 48 and issues operation 153 on handle 49. The kernel places the caller in wait state 21.
+
+At simulated counter 999,999 µs there is no deferred expiry work. At 1,000,000 µs the stock clock callback queues work while the caller remains blocked. Draining the work disarms the timer and makes the caller runnable. This demonstrates kernel wake eligibility for an empty scanner endpoint. The fixture supplies the board callbacks and selects the deferred-work drain. It stops before scheduler dispatch and libc’s final return to the scanner. Returning status 209 and delivering a message in the persistent fixture remain modeled. [Uninitialized endpoint](evidence/lifecycle/partition-scan-receive.ndjson) · [HEALTH-created endpoint](evidence/lifecycle/partition-scan-endpoint.ndjson)
+
 ### Independent SGEMM and inference captures
 
 The workload replay starts one persistent stock worker per recorded session. At each observation it supplies the archived PCI 3 and PCI 6 temperatures and runs one scan, fan pass and rear cache report. Both PCI 3 segments are present simultaneously. Stock ARM selects the segment at their shared 30°C boundary. The input curves and channel weights come from the earlier fixture. Per-fan PWM readings, GPU temperatures, workload phase and host telemetry supply no input to selection.

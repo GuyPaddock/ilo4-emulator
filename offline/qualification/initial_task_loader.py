@@ -11,7 +11,7 @@ from health_lifecycle import map_partition
 from initial_task_activation import check_activation
 from fan_reload import check_fan_reload, check_path_registration
 from fan_worker_creation import check_fan_creation, check_platform_region
-from fan_sleep import check_fan_sleep
+from fan_sleep import check_fan_sleep, check_scan_receive
 from initial_task_services import check_frame_admission, check_startup_services
 from dispatched_startup import check_dispatched_startup
 
@@ -63,7 +63,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
                             i2c_inputs: tuple[int, int] | None = None) -> list[dict[str, int | str]]:
     """Verify native stack initialization and the saved frames in their owning spaces."""
     bind_companions = startup_stage is not None
-    activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "fan-epoch", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker")
+    activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "scan-endpoint", "scan-receive", "fan-epoch", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker")
     schedule_root = startup_stage == "schedule-root"
     events: list[dict[str, int | str]] = []
     task_count, tasks = struct.unpack("<II", cpu.mem_read(metadata + 8, 8))
@@ -344,6 +344,9 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
                 return events
             if partition == 8 and startup_stage == "fan-create":
                 events.extend(check_fan_creation(cpu, guests[partition], buffers))
+                return events
+            if partition == 8 and startup_stage in ("scan-endpoint", "scan-receive"):
+                events.extend(check_scan_receive(cpu, guests[partition], buffers, startup_stage == "scan-endpoint"))
                 return events
             if partition == 8 and startup_stage in ("fan-sleep", "fan-epoch"):
                 events.extend(check_fan_sleep(cpu, guests[partition], buffers, startup_stage == "fan-epoch"))

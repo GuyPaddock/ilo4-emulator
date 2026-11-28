@@ -1,10 +1,10 @@
-"""Replay the fan sleep tail using the initial HEALTH task as its service owner."""
+"""Replay fan sleep and scanner receive timing on the initialized HEALTH caller."""
 
 import struct
 
 from unicorn import Uc
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
-                               UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
+                               UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
                                UC_ARM_REG_R6, UC_ARM_REG_R12, UC_ARM_REG_SP)
 
 from child_association import enter_task_supervisor
@@ -109,18 +109,108 @@ def check_fan_sleep(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], epo
     assert word(cpu, record) == timer << 6 | 7 and word(cpu, record + 48) == 0x200ef33c
     assert struct.unpack("<II", cpu.mem_read(record + 32, 8)) == (62, 0)
     events.append(dict(event="blocked sleep", owner=owner, timer=timer, state=21, deadline_seconds=62))
-    for ticks in (*range(100000, 2000000, 100000), 1999999, 2000000):
+    events.extend(check_deadline(cpu, task, record, 2000000, "fan"))
+    return events
+
+
+def check_deadline(cpu: Uc, task: int, record: int, deadline_us: int, worker: str) -> list[dict[str, int | str]]:
+    """Deliver board clock callbacks and inspect the wait owner after deferred expiry."""
+    events = []
+    for ticks in (*range(100000, deadline_us, 100000), deadline_us - 1, deadline_us):
         deliver_clock_interrupt(cpu, ticks)
         queued = word(cpu, 0x203b5b54)
-        assert queued == (0x200ef360 if ticks == 2000000 else 0)
+        assert queued == (0x200ef360 if ticks == deadline_us else 0)
         assert word(cpu, task + 0x158) == 21
-        if ticks >= 1999999:
-            events.append(dict(event="fan deadline callback", counter=ticks, queued=queued, state=21))
+        if ticks >= deadline_us - 1:
+            events.append(dict(event=f"{worker} deadline callback", counter=ticks, queued=queued, state=21))
     cpu.reg_write(UC_ARM_REG_R0, 0x203b5b54)
     cpu.reg_write(UC_ARM_REG_LR, 0x11000)
     cpu.reg_write(UC_ARM_REG_SP, 0x11f00)
     cpu.emu_start(0x2009ebc0, 0x11000, count=20000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x11000 and word(cpu, 0x203b5b54) == 0
-    assert word(cpu, task + 0x158) == 0 and not word(cpu, record + 28) & 256
-    events.append(dict(event="sleep owner runnable", owner=owner, state=0))
+    assert not word(cpu, record + 28) & 256
+    state = word(cpu, task + 0x158)
+    assert state == 0
+    if worker == "fan":
+        events.append(dict(event="sleep owner runnable", owner=task, state=state))
+    else:
+        events.append(dict(event="receive after deferred expiry", owner=task, state=state))
+    return events
+
+
+def check_scan_receive(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], create_endpoint: bool) -> list[dict[str, int | str]]:
+    """Enter the scanner's first receive on the initialized HEALTH caller."""
+    task = word(cpu, 0x203b5b4c)
+    tls = guest.reg_read(UC_ARM_REG_R4)
+    clock = word(guest, 0x17d8010)
+    assert clock == 6 and word(guest, tls + 244) == 0
+    events = []
+    if create_endpoint:
+        # Select HEALTH’s endpoint initializer on the same namespace used by the receive.
+        guest.emu_start(0x15590, 0, count=2000)
+        operation = guest.reg_read(UC_ARM_REG_R1)
+        assert operation == 58
+        status, value = return_task_service(cpu, guest, buffers, operation, 0x155a4)
+        events.append(dict(event="scanner endpoint setup", operation=operation, status=status, value=value,
+                           pc=guest.reg_read(UC_ARM_REG_PC), handle=word(guest, 0xc2ea8)))
+        assert guest.reg_read(UC_ARM_REG_PC) == 0x155a4 and status == 0, events
+    # Run the worker frame setup, omitting only the entry log call.
+    guest.emu_start(0x10fe4, 0x11000, count=16)
+    assert guest.reg_read(UC_ARM_REG_PC) == 0x11000
+    guest.emu_start(0x11004, 0x1104c, count=1000)
+    assert guest.reg_read(UC_ARM_REG_PC) == 0x1104c
+    endpoint = guest.reg_read(UC_ARM_REG_R0)
+    transfer = guest.reg_read(UC_ARM_REG_R1)
+    interval = guest.reg_read(UC_ARM_REG_R2)
+    assert word(guest, transfer + 8) == 4
+    assert struct.unpack("<II", guest.mem_read(interval, 8)) == (1, 0)
+    events.append(dict(event="scanner receive call", owner=task, endpoint=endpoint, seconds=1, bytes=4))
+    guest.emu_start(0x1104c, 0, count=2000)
+    for operation in (72, 67):
+        assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (clock, operation)
+        status, value = return_task_service(cpu, guest, buffers, operation)
+        assert status == 0
+        events.append(dict(event="receive clock service", operation=operation, value=value, status=status))
+    assert word(guest, tls + 244) == value
+    assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (4, 63)
+    status, slot = return_task_service(cpu, guest, buffers, 63)
+    events.append(dict(event="receive request allocation", status=status, slot=slot,
+                       task_local_request=word(guest, tls + 268)))
+    assert bool(endpoint) == create_endpoint and status == 0 and slot == word(guest, tls + 268)
+    assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (1, 4)
+    status, value = return_task_service(cpu, guest, buffers, 4, 0x11050)
+    events.append(dict(event="receive endpoint service", status=status, value=value,
+                       pc=guest.reg_read(UC_ARM_REG_PC), r0=guest.reg_read(UC_ARM_REG_R0),
+                       r1=guest.reg_read(UC_ARM_REG_R1)))
+    if create_endpoint:
+        assert status == 0 and guest.reg_read(UC_ARM_REG_R1) == 153
+        status, value = return_task_service(cpu, guest, buffers, 153)
+        events.append(dict(event="receive initial poll", status=status, value=value,
+                           object=guest.reg_read(UC_ARM_REG_R0), next_op=guest.reg_read(UC_ARM_REG_R1)))
+        timer = word(guest, tls + 244)
+        assert status == 225 and (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (timer, 70)
+        status, _ = return_task_service(cpu, guest, buffers, 70)
+        namespace = word(cpu, task + 0x78)
+        record = word(cpu, namespace + 0x3c) + (timer - 1) * 64
+        deadline = struct.unpack("<II", cpu.mem_read(record + 32, 8))
+        assert status == 0 and deadline == (61, 0)
+        events.append(dict(event="receive timer armed", timer=timer, deadline_seconds=deadline[0],
+                           next_object=guest.reg_read(UC_ARM_REG_R0), next_op=guest.reg_read(UC_ARM_REG_R1)))
+        assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (word(guest, tls + 240), 61)
+        status, _ = return_task_service(cpu, guest, buffers, 61)
+        events.append(dict(event="receive task-local service", status=status, next_object=guest.reg_read(UC_ARM_REG_R0),
+                           next_op=guest.reg_read(UC_ARM_REG_R1)))
+        assert status == 16 and (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (slot, 59)
+        status, _ = return_task_service(cpu, guest, buffers, 59)
+        events.append(dict(event="receive request service", status=status, next_object=guest.reg_read(UC_ARM_REG_R0),
+                           next_op=guest.reg_read(UC_ARM_REG_R1)))
+        assert status == 0 and (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (49, 153)
+        owner, pc, _, _, _ = enter_task_supervisor(cpu, guest)
+        assert owner == task
+        cpu.emu_start(0x20001008, 0x200b0a00, count=20000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0a00 and word(cpu, task + 0x158) == 21
+        events.append(dict(event="scanner receive blocked", owner=owner, user_return=pc, state=21))
+        events.extend(check_deadline(cpu, task, record, 1000000, "scan"))
+    else:
+        assert status == guest.reg_read(UC_ARM_REG_R0) == 16 and guest.reg_read(UC_ARM_REG_PC) == 0x11050
     return events
