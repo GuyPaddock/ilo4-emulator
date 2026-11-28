@@ -359,7 +359,7 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                pjfs_client: int, waiting_receive: WaitingReceive, sram: SyntheticSram,
                                i2c_inputs: tuple[int, int] | None, inet_server: int,
                                tcpip_endpoint: int) -> list[dict[str, int | str]]:
-    """Follow both clients through native TCP/IP and launch-resource lookups."""
+    """Follow both clients from native TCP/IP setup to their first board-region lookup."""
     filenames = launch_filenames(image)
     provider, = (task for task, partition in tasks.items() if filenames[partition] == "svcsILO.elf")
     targets = {health, provider}
@@ -370,6 +370,9 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     transfers = {task: 0 for task in targets}
     launch_lookups: dict[int, list[str]] = {task: [] for task in targets}
     launch_kinds = ["args", "env", "fds"]
+    launch_reported = False
+    entered: set[int] = set()
+    board_references: dict[int, int] = {}
     retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
                        "uefi_api": 1 << 29, "__ghs_VFSClientConnection": 1 << 29}
     backup_sends: list[ClientSend] = []
@@ -402,6 +405,9 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             waiting_receive = replacement
         for row in turn:
             event = row["event"]
+            if event == "initial task entered submitted frame" and active in targets:
+                assert launch_lookups[active] == launch_kinds and row["task"] == active and active not in entered
+                entered.add(active)
             if event == "native InetServer transfer unpaired" and active in targets:
                 assert row["task"] == active and row["server"] == inet_server and active in lookups
                 transfers[active] += 1
@@ -415,6 +421,9 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                 lookups.add(active)
             if active not in targets:
                 continue
+            if name == "MR80000":
+                assert active in entered and status == 0 and active not in board_references
+                board_references[active] = int(row["target"])
             for kind in launch_kinds:
                 if name == f"__{kind}_{filenames[partition]}":
                     assert status == 138 and transfers[active] == 3
@@ -422,12 +431,17 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                     assert kind == launch_kinds[len(observed)]
                     observed.append(kind)
                     break
-        if all(observed == launch_kinds for observed in launch_lookups.values()):
+        if not launch_reported and all(observed == launch_kinds for observed in launch_lookups.values()):
             events.append(dict(event="cold HEALTH and svcsILO launch resource lookups complete", health=health,
                                svcsilo=provider, inet_server=inet_server, endpoint=tcpip_endpoint,
                                health_transfers=transfers[health], svcsilo_transfers=transfers[provider]))
+            launch_reported = True
+        if board_references.keys() == targets:
+            assert board_references[health] == board_references[provider]
+            events.append(dict(event="cold HEALTH and svcsILO reached first board resource", health=health,
+                               svcsilo=provider, resource="MR80000", target=board_references[health]))
             return events
-    raise AssertionError("Cold startup did not complete both applications' launch resource lookups")
+    raise AssertionError("Cold startup did not reach both applications' first board region")
 
 
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
@@ -2215,7 +2229,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     sender_packet = SenderPacket(prefix + local, bytes(guest.mem_read(prefix + local, 16)), prefix + payload, packet)
                     copy_source_hook = cpu.hook_add(UC_HOOK_MEM_READ, observe_stack_copy, begin=prefix + payload, end=prefix + payload)
                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
-                elif partition in (10, 13, 17, 22) and local >= word(task + 0x1f0):
+                elif (partition in (10, 13, 17, 22) or (tcpip_endpoint and partition == 34)) and local >= word(task + 0x1f0):
                     # This registration uses the partition's writable image region and a separate stack payload.
                     matches = [struct.unpack("<8I", cpu.mem_read(regions + i * 32, 32)) for i in range(region_count)]
                     region_row, = [r for r in matches if r[0] == 1 and r[2] <= local <= r[2] + r[3] - 48]
@@ -2230,6 +2244,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     elif partition == 13:
                         assert region_row[2:5] == (0xd4000, 0x300000, 192)
                         registration_name, registration_handle, registration_label = "fss_VAS", 0, "FSS"
+                    elif partition == 34:
+                        assert region_row[2:5] == (0x15f000, 0x56000, 433)
+                        registration_name, registration_handle, registration_label = "blackbox_VAS", 0, "BLACKBOX bootstrap"
                     elif partition == 10:
                         assert region_row[2:5] == (0x43000, 0x10000, 161)
                         registration_name, registration_handle, registration_label = "backup_service", 66, "backup service"
@@ -2817,14 +2834,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             events.append(dict(event="service name removal reply", name=removed_name, task=task,
                                                response_word=138, descriptor=local, selected=selected))
                             return events
-                        assert partition in (10, 13, 22) and copied and word(task + 0x118) == request
+                        assert partition in (10, 13, 22, 34) and copied and word(task + 0x118) == request
                         assert word(request + 36) == local + 32 and word(request + 40) == 0
                         struct.pack_into("<8I", link_page, local % 4096 + 16, 66, registration_handle, 0, 1, 128, 0, 1024, 1)
                         assert cpu.mem_read(physical & ~4095, 4096) == link_page
                         events.append(dict(event=f"{registration_label} registration reply", task=task, name=registration_name,
                                            response_word=0, transferred=1, cursor=local + 32))
                     else:
-                        events.append(resource_lookup.complete(cpu, task, request, partition))
+                        events.append(resource_lookup.complete(cpu, task, request, partition,
+                                      include_physical_reference=bool(tcpip_endpoint and partition in (8, 25))))
                 if reply is not None:
                     assert cpu.reg_read(UC_ARM_REG_SP) == word(selected + 24)
                     events.append(reply.completed(cpu))

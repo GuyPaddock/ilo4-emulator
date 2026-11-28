@@ -97,6 +97,11 @@ class RuntimeLookup:
             allowed.add("MRD1000")
         if partition == 18:
             allowed.add("uefi_api")
+        if tcpip_endpoint:
+            cold_board_resources = {15: "MRFYIRAM", 25: "MR80000", 43: "MRFYIRAM",
+                                    45: "MR80200", 46: "MR80000"}
+            if partition in cold_board_resources:
+                allowed.add(cold_board_resources[partition])
         if xeplat_endpoint:
             if partition in (4, 8, 9, 14, 23, 27, 38, 47, 49):
                 allowed.add("BB_VCOM_MSG_Q")
