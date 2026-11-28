@@ -20,6 +20,12 @@ if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/verify_processor_query.py "$firmware"
     "$python_bin" -B offline/qualification/check_network_startup.py "$firmware" "$elf" > "$scratch/network-startup.ndjson"
     cmp evidence/lifecycle/network-startup.ndjson "$scratch/network-startup.ndjson"
+    # Compare native PHY discovery and MAC initialization under independent board inputs.
+    for variant in absent phy eeprom phy-eeprom; do
+        "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" "$variant" > "$scratch/kernel-network-$variant.ndjson"
+        cmp "evidence/lifecycle/kernel-network-$variant.ndjson" "$scratch/kernel-network-$variant.ndjson"
+        echo "Matched early kernel network initialization with $variant"
+    done
     for variant in unbacked zero ff; do
         args=(--prepare-regions --iterate --elf-source --board-mib 128 --translation-tables --copy-stacks
             --boot-clocks --publish-request --startup-stage linked-devices)

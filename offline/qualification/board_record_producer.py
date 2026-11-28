@@ -20,8 +20,17 @@ class BoardHandoff:
     header_offset: int
 
 
-def produce_board_page(path: Path, header_offset: int) -> BoardHandoff:
-    """Execute only the two record writers under declared board and reset inputs."""
+def produce_board_page(path: Path, header_offset: int, auxiliary_word: int = 0x12345678) -> BoardHandoff:
+    """Execute the two boot-record writers under declared board and reset inputs.
+
+    Args:
+        path: Pinned stock firmware package.
+        header_offset: File offset of the selected boot header.
+        auxiliary_word: Modeled value read from board register 0xa1001e74.
+
+    Returns:
+        The generated handoff page and its stock flash-bank input.
+    """
     image = path.read_bytes()
     if hashlib.sha256(image).hexdigest() != IMAGE_SHA256:
         raise ValueError("board-record replay requires the archived stock image")
@@ -43,7 +52,7 @@ def produce_board_page(path: Path, header_offset: int) -> BoardHandoff:
     cpu.mem_write(0xc0000024, struct.pack("<I", 6))
     cpu.mem_write(0xc0000098, struct.pack("<II", 1234, 0))
     cpu.mem_map(0xa1001000, 4096, 1)
-    cpu.mem_write(0xa1001e74, struct.pack("<I", 0x12345678))
+    cpu.mem_write(0xa1001e74, struct.pack("<I", auxiliary_word))
     ram = 0x20000000
     cpu.mem_map(ram, 4096, 3)
     cpu.mem_write(ram, bytes([0xa5]) * 4096)
@@ -52,7 +61,7 @@ def produce_board_page(path: Path, header_offset: int) -> BoardHandoff:
     cpu.emu_start(boot + 0x19c, boot + 0x200, count=40000)
     assert cpu.reg_read(UC_ARM_REG_PC) == boot + 0x200
     assert struct.unpack("<7I", cpu.mem_read(ram, 28)) == (
-        *struct.unpack_from("<II", image, len(image) - 16), 0, 0, 128 << 20, 1, 0x12345678)
+        *struct.unpack_from("<II", image, len(image) - 16), 0, 0, 128 << 20, 1, auxiliary_word)
     assert bytes(cpu.mem_read(ram + 28, 4096 - 28)) == bytes(4096 - 28)
     cpu.reg_write(UC_ARM_REG_R5, header)
     cpu.emu_start(boot + 0x400, boot + 0x444, count=32)
