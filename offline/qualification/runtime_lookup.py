@@ -10,6 +10,7 @@ from retry_lookup import local_slot, word
 
 CLIENT_SERVICE = "__ghs_TCPIPClientConnection"
 PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff, 49), "MR800F0": (30, 0x800f0000, 0x800f0fff, 49),
+                      "MRC0000": (88, 0xc0000000, 0xc0000fff, 50),
                       "MR80200": (36, 0x80200000, 0x80200fff, 50)}
 ARGUMENT_CLIENTS = {9: "i2c", 10: "backup", 13: "fss", 22: "romchf", 38: "discovery_svcs"}
 
@@ -48,7 +49,7 @@ class RuntimeLookup:
         if partition == 22:
             allowed.add("MR80200")
         if partition == 9:
-            allowed.add("MR800F0")
+            allowed.update(("MR800F0", "MRC0000"))
         if partition in (4, 14, 38):
             allowed.add("xeplat_service")
         if partition == 18:

@@ -184,3 +184,53 @@ class ServiceReply:
         assert word(cpu, client.request + 36) == client.descriptor + 96
         return dict(event="PJFS client reply completed", task=client.task, worker=receive.worker,
                     status=0, first_bytes=16, second_bytes=self.final_length, resume=client.resume)
+
+
+@dataclass(frozen=True)
+class WaitingReceive:
+    """The PJFS worker's outstanding receive buffer during the runtime lookups."""
+
+    worker: int
+    request: int
+    descriptor: int
+    physical: int
+    page: bytes
+
+    @classmethod
+    def capture(cls, cpu: Uc, guest: Uc, worker: int, request: int, descriptor: int, prefix: int) -> "WaitingReceive":
+        """Snapshot the receiver's writable buffer when it issues operation 59."""
+        page = prefix + (descriptor & ~4095)
+        pte = page_descriptor(cpu, page)
+        assert pte & 4095 == 0xffe
+        assert descriptor == 0x45624 and descriptor % 4096 + 96 <= 4096
+        assert word(cpu, 0x203b5b4c) == worker
+        snapshot = bytes(guest.mem_read(page, 4096))
+        assert cpu.mem_read(pte & ~4095, 4096) == snapshot
+        return cls(worker, request, descriptor, pte & ~4095, snapshot)
+
+    def resolve_transfer(self, cpu: Uc, address: int, sender: int, client: int, local: int) -> int:
+        """Admit the verified destination at the native paired-descriptor read."""
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and cpu.reg_read(UC_ARM_REG_R10) == address
+        assert cpu.reg_read(UC_ARM_REG_R6) == self.request and cpu.reg_read(UC_ARM_REG_R7) == sender
+        assert word(cpu, 0x203b5b4c) == client and word(cpu, sender + 36) == local
+        for request, owner, peer in ((sender, client, self.request), (self.request, self.worker, sender)):
+            assert (word(cpu, request + 32) << 9) & 0xffffffff == owner
+            assert word(cpu, request + 40) == peer
+        assert address & 0x1ffffff == self.descriptor == word(cpu, self.request + 36)
+        assert page_descriptor(cpu, address & ~4095) == self.physical | 0xffe
+        assert cpu.mem_read(self.physical, 4096) == self.page
+        return self.physical
+
+    def check_delivery(self, cpu: Uc, header: bytes, path: bytes, sender: int, local: int) -> None:
+        """Compare the completed receiver page with the sender's header and path."""
+        expected = bytearray(self.page)
+        for index, (kind, capacity, payload) in enumerate(((1, 72, header), (17, 512, path))):
+            offset = self.descriptor % 4096 + index * 16
+            code, address, length, done = struct.unpack_from("<4I", expected, offset)
+            assert (code, length, done) == (kind, capacity, 0) and len(payload) <= capacity
+            assert address // 4096 == self.descriptor // 4096 and address % 4096 + capacity <= 4096
+            struct.pack_into("<I", expected, offset + 12, len(payload))
+            expected[address % 4096:address % 4096 + len(payload)] = payload
+        assert cpu.mem_read(self.physical, 4096) == expected
+        assert word(cpu, self.request + 36) == self.descriptor + 64 and word(cpu, sender + 36) == local + 64
+        assert word(cpu, self.request + 40) == sender
