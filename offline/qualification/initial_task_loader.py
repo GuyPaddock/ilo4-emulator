@@ -17,7 +17,7 @@ from dispatched_startup import check_dispatched_startup
 
 
 def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp: int,
-                     local_pages: dict[int, int], buffer_page: tuple[int, int] | None, dram: ctypes.Array[ctypes.c_char],
+                     local_pages: dict[int, int], buffer_pages: dict[int, int], dram: ctypes.Array[ctypes.c_char],
                      dram_base: int) -> tuple[Uc, dict[str, int | str]]:
     """Enter the saved PC/SP in a separate application machine backed by the constructed stack."""
     guest = Uc(UC_ARCH_ARM, UC_MODE_ARM)
@@ -27,8 +27,7 @@ def check_task_entry(image: bytes, partition: int, partitions: int, pc: int, sp:
     guest.mem_unmap(lower, sp - lower)
     for local, physical in local_pages.items():
         guest.mem_map_ptr(local, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
-    if buffer_page is not None:
-        local, physical = buffer_page
+    for local, physical in buffer_pages.items():
         backing = ctypes.addressof(dram) + physical - dram_base
         assert bytes(guest.mem_read(local, 4096)) == ctypes.string_at(backing, 4096)
         guest.mem_unmap(local, 4096)
@@ -63,7 +62,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
                             i2c_inputs: tuple[int, int] | None = None) -> list[dict[str, int | str]]:
     """Verify native stack initialization and the saved frames in their owning spaces."""
     bind_companions = startup_stage is not None
-    activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "scan-endpoint", "scan-receive", "fan-epoch", "fan-create", "fan-platform", "fan-reload", "fan-path", "fan-broker")
+    activate_initial = startup_stage in ("activate-initial", "schedule-root", "fan-sleep", "scan-endpoint", "scan-receive", "fan-epoch", "fan-create", "fan-region-child", "fan-platform", "fan-reload", "fan-path", "fan-broker")
     schedule_root = startup_stage == "schedule-root"
     events: list[dict[str, int | str]] = []
     task_count, tasks = struct.unpack("<II", cpu.mem_read(metadata + 8, 8))
@@ -73,6 +72,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
     pages: dict[tuple[int, int], int] = {}
     calls = 0
     health_buffer: set[int] = set()
+    child_stack_pages: dict[int, int] = {}
 
     def word(address: int) -> int:
         """Read a little-endian guest word."""
@@ -116,6 +116,13 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
         assert machine.mem_read(physical, 4096) == machine.mem_read(page, 4096) == expected
         if active == 7 and page & 0x1ffffff == 0x156000:
             health_buffer.add(word((first & ~1023) + (((page >> 12) & 255) + 1) * 4))
+            if startup_stage == "fan-region-child":
+                for delta in (2, 3):
+                    descriptor = word((first & ~1023) + (((page >> 12) & 255) + delta) * 4)
+                    assert descriptor & 4095 == 0xffe
+                    backing = descriptor & ~4095
+                    assert dram_base <= backing <= dram_base + ctypes.sizeof(dram) - 4096
+                    assert child_stack_pages.setdefault(0x156000 + 4096 * delta, backing) == backing
         machine.mem_unmap(page, 4096)
         copied[active] += 128
         pending = None
@@ -221,9 +228,9 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
     def enter_applications() -> None:
         """Enter HEALTH and PJFS with the saved launch frames and coherent stack backing."""
         for partition, pc, sp, local_pages in launches:
-            buffer_page = (sp, physical) if partition == 8 else None
+            buffer_pages = {sp: physical, **child_stack_pages} if partition == 8 else {}
             guests[partition], event = check_task_entry(image, partition, partitions, pc, sp, local_pages,
-                                                        buffer_page, dram, dram_base)
+                                                        buffer_pages, dram, dram_base)
             events.append(event)
 
     if not bind_companions:
@@ -328,6 +335,7 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             shared = dict(local_pages)
             if partition == 8:
                 shared[sp] = physical
+                shared.update(child_stack_pages)
             buffers = {local: (page, ctypes.addressof(dram) + page - dram_base) for local, page in shared.items()}
             if partition == 8:
                 health_buffers = buffers
@@ -342,8 +350,8 @@ def construct_initial_tasks(cpu: Uc, image: bytes, metadata: int, partitions: in
             if partition == 8 and startup_stage == "fan-platform":
                 events.extend(check_platform_region(cpu, guests[partition], buffers))
                 return events
-            if partition == 8 and startup_stage == "fan-create":
-                events.extend(check_fan_creation(cpu, guests[partition], buffers))
+            if partition == 8 and startup_stage in ("fan-create", "fan-region-child"):
+                events.extend(check_fan_creation(cpu, guests[partition], buffers, startup_stage == "fan-region-child"))
                 return events
             if partition == 8 and startup_stage in ("scan-endpoint", "scan-receive"):
                 events.extend(check_scan_receive(cpu, guests[partition], buffers, startup_stage == "scan-endpoint"))

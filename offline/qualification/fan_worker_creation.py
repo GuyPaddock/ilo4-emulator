@@ -2,16 +2,17 @@
 
 import struct
 
-from unicorn import UC_ERR_READ_UNMAPPED, UC_HOOK_MEM_READ_UNMAPPED, Uc, UcError
+from unicorn import UC_ERR_READ_UNMAPPED, UC_HOOK_CODE, UC_HOOK_MEM_READ_UNMAPPED, Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
-                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R12,
+                               UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R6, UC_ARM_REG_R12,
                                UC_ARM_REG_SP)
 
-from fan_sleep import return_task_service, word
+from fan_sleep import check_deadline, return_task_service, word
+from child_association import enter_task_supervisor
 from initial_task_services import page_descriptor, publish_current_request
 
 
-def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) -> list[dict[str, int | str]]:
+def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]], publish_platform: bool) -> list[dict[str, int | str]]:
     """Select native initializer slices and verify the activated child's first fan wait."""
     events: list[dict[str, int | str]] = []
     bias = 0xe150d0 - 0x390d0
@@ -24,6 +25,9 @@ def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) 
         assert status == 0 and word(guest, slot) == handle
         events.append(dict(event="native semaphore publication", site=site - bias, slot=slot, handle=handle))
     guest.context_restore(parent_frame)
+    if publish_platform:
+        events.extend(check_platform_region(cpu, guest, buffers))
+        guest.context_restore(parent_frame)
     fan_sem = word(guest, 0xc8a6c)
     assert fan_sem != word(guest, 0xc2e94)
     guest.emu_start(0xe1afac - bias, 0xe1afc4 - bias, count=16)
@@ -107,6 +111,20 @@ def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) 
         accesses.append((machine.reg_read(UC_ARM_REG_PC), address, size))
         return False
 
+    pass_sites: list[int] = []
+    mode: list[int] = []
+
+    def observe_pass(machine: Uc, pc: int, size: int, data: object) -> None:
+        """Record the empty-table pass at stock thermal and output routines."""
+        pass_sites.append(pc)
+        if pc == 0x391c0:
+            mode.append(word(machine, machine.reg_read(UC_ARM_REG_R6)))
+
+    probes = []
+    if publish_platform:
+        for site in (0x9dd70, 0x391c0, 0x3942c, 0xe12c5c - bias, 0xe12304 - bias, 0xe1123c - bias,
+                     0xe0ffdc - bias, 0xdfcd90 - bias):
+            probes.append(guest.hook_add(UC_HOOK_CODE, observe_pass, begin=site, end=site))
     hook = guest.hook_add(UC_HOOK_MEM_READ_UNMAPPED, record_missing_read)
     try:
         guest.emu_start(0x39118, 0, count=20000)
@@ -115,6 +133,54 @@ def check_fan_creation(cpu: Uc, guest: Uc, buffers: dict[int, tuple[int, int]]) 
             raise
     finally:
         guest.hook_del(hook)
+    if publish_platform:
+        assert not accesses
+        for _ in range(3):
+            assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (5, 152)
+            status, _ = return_task_service(cpu, guest, buffers, 152)
+            assert status == 12
+            events.append(dict(event="child pass service", handle=5, operation=152, status=status))
+        assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (fan_sem, 88)
+        assert word(cpu, semaphore_record + 32) == child
+        status, _ = return_task_service(cpu, guest, buffers, 88, 0x39458)
+        assert guest.reg_read(UC_ARM_REG_PC) == 0x39458
+        assert status == 0 and word(cpu, semaphore_record + 32) == 0
+        for probe in probes:
+            guest.hook_del(probe)
+        assert pass_sites == [0x391c0, 0x9dd70, 0x3942c] and mode == [2]
+        events.append(dict(event="child empty-platform pass", mode=mode[0], count_read_pc=0x9dd70,
+                           release_path_pc=0x3942c, pwm_dispatch_calls=0))
+        micros = guest.reg_read(UC_ARM_REG_R0)
+        assert micros == 2000000
+        events.append(dict(event="child released semaphore and requested sleep", child=child, semaphore=fan_sem,
+                           sleep_us=micros))
+        guest.emu_start(0x39458, 0, count=10000)
+        timer = 0
+        for operation in (72, 67, 70):
+            target = guest.reg_read(UC_ARM_REG_R0)
+            assert guest.reg_read(UC_ARM_REG_R1) == operation
+            assert target == (timer if operation == 70 else 6)
+            if operation == 70:
+                packet = guest.reg_read(UC_ARM_REG_R3)
+                assert lower <= packet <= upper - 32
+                physical, _ = buffers[packet & ~4095]
+                assert page_descriptor(cpu, 0xa000000 + packet) & ~4095 == physical
+                events.append(dict(event="child timer arguments", packet=packet, physical_page=physical))
+            status, value = return_task_service(cpu, guest, buffers, operation)
+            assert status == 0
+            if operation == 67:
+                timer = value
+            events.append(dict(event="child sleep service", target=target, operation=operation, status=status, value=value))
+        assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (timer, 153)
+        owner, _, _, _, _ = enter_task_supervisor(cpu, guest)
+        assert owner == child
+        cpu.emu_start(0x20001008, 0x200b0a00, count=20000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0a00 and word(cpu, child + 0x158) == 21
+        timer_record = table + (timer - 1) * 64
+        assert struct.unpack("<II", cpu.mem_read(timer_record + 32, 8)) == (62, 0)
+        events.append(dict(event="constructed fan child asleep", child=child, timer=timer, deadline_seconds=62))
+        events.extend(check_deadline(cpu, child, timer_record, micros, "fan"))
+        return events
     assert accesses == [(0x9dd70, 0x1f48, 2)]
     assert guest.reg_read(UC_ARM_REG_R3) == 0xd63f4 and word(guest, 0xd63f4) == 0
     assert word(cpu, semaphore_record + 32) == child
