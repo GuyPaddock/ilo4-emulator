@@ -23,6 +23,8 @@ class FyiRegion:
     reads: list[tuple[int, int, int]] = field(default_factory=list)
     writes: list[tuple[int, int, int]] = field(default_factory=list)
 
+    last_lookup: bytes | None = None
+
     @classmethod
     def before_mapping(cls, cpu: Uc, reference: int, virtual: int, namespace: int,
                        expected_local: int, labels: tuple[bytes, ...] = ()) -> "FyiRegion":
@@ -102,3 +104,4 @@ class FyiRegion:
         self.check_labels(cpu)
         self.reads.clear()
         self.writes.clear()
+        self.last_lookup = label
