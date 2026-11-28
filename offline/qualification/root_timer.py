@@ -53,6 +53,73 @@ def queue_next_clock_deadline(cpu: Uc, deliver: Callable[[Uc, int], None]) -> in
     raise AssertionError("Native deadline fell outside the clock conversion bracket")
 
 
+def run_platform_retry_clock(cpu: Uc, root: int, inet_server: int, health: int,
+                             health_timer: int, application_tasks: set[int]) -> list[dict[str, int | str]]:
+    """Run the stock kernel tasks and deliver modeled interrupts up to the HEALTH retry deadline."""
+    assert word(cpu, 0x203b5b4c) == root and cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 31
+    health_frame = struct.unpack("<2I", cpu.mem_read(health + 24, 8))
+    health_deadline = q32(cpu, health_timer + 32)
+    assert health_deadline - q32(cpu, 0x200ef3dc) == 1 << 29
+    assert word(cpu, health + 0x158) == 21
+
+    # Execute a bounded portion of Initial before the first modeled interrupt.
+    # The instruction budget describes the replay, independently of board time.
+    first_pc = cpu.reg_read(UC_ARM_REG_PC)
+    cpu.emu_start(first_pc, 0, count=800_000)
+    assert word(cpu, 0x203b5b4c) == root and cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 31
+    events: list[dict[str, int | str]] = [
+        dict(event="cold kernel Initial advanced before modeled clock interrupt", task=root,
+             entry=first_pc, pc=cpu.reg_read(UC_ARM_REG_PC), instructions=800_000)
+    ]
+    tail = 0x200b0b0c
+    for turn in range(128):
+        active = word(cpu, 0x203b5b4c)
+        entry = cpu.reg_read(UC_ARM_REG_PC)
+        assert cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 31
+        label = bytes(cpu.mem_read(word(cpu, active + 0xc4), word(cpu, active + 0xc8)))
+        if turn == 0 or label == b"Idle":
+            assert (active == root and turn == 0) or (entry == 0x200b72fc and word(cpu, active + 0x90) == 0)
+            deadline = q32(cpu, word(cpu, 0x200ef3c0))
+            assert deadline <= health_deadline
+            counter = queue_next_clock_deadline(cpu, deliver_clock_interrupt)
+            events.append(dict(event="modeled cold platform clock interrupt", task=active, pc=entry,
+                               deadline_q32=deadline, board_counter=counter))
+            cpu.reg_write(UC_ARM_REG_R0, active)
+            start = 0x200b0a00
+        else:
+            assert active in (root, inet_server) and entry == word(cpu, active + 28)
+            start = entry
+
+        def stop_on_switch(machine: Uc, pc: int, size: int, data: object) -> None:
+            """Stop at the stock return boundary when the scheduler has selected another task."""
+            if word(machine, 0x203b5b4c) != active:
+                machine.emu_stop()
+
+        hook = cpu.hook_add(UC_HOOK_CODE, stop_on_switch, begin=tail, end=tail)
+        try:
+            cpu.emu_start(start, 0, count=200_000)
+        finally:
+            cpu.hook_del(hook)
+        assert cpu.reg_read(UC_ARM_REG_PC) == tail and word(cpu, 0x203b5b54) == 0
+        selected = word(cpu, 0x203b5b4c)
+        stack, resume = struct.unpack("<2I", cpu.mem_read(selected + 24, 8))
+        mode = cpu.reg_read(UC_ARM_REG_SPSR) & 31
+        assert selected != active and word(cpu, selected + 0x158) == 0
+        assert cpu.reg_read(UC_ARM_REG_LR) == resume and mode == (16 if selected in application_tasks else 31)
+        cpu.emu_start(tail, resume, count=1)
+        assert (cpu.reg_read(UC_ARM_REG_PC), cpu.reg_read(UC_ARM_REG_SP)) == (resume, stack)
+        events.append(dict(event="native cold kernel task switch", task=active, state=word(cpu, active + 0x158),
+                           selected=selected, priority=word(cpu, selected + 0x90), pc=resume, stack=stack, mode=mode))
+        assert struct.unpack("<2I", cpu.mem_read(health + 24, 8)) == health_frame
+        if mode == 16:
+            assert deadline == health_deadline and word(cpu, health + 0x158) == 0
+            events.append(dict(event="cold HEALTH retry timer made task runnable", task=health, selected=selected,
+                               timer=health_timer, deadline_q32=health_deadline, board_counter=counter))
+            return events
+        assert word(cpu, health + 0x158) == 21
+    raise AssertionError("Cold platform clock did not resume the application tasks")
+
+
 def check_root_timer_delivery(cpu: Uc, initial: int, manager: int, idle: int, stepped: bool,
                               events: list[dict[str, int | str]]) -> None:
     """Verify the deadline on a persistent Idle context with two counter update schedules."""

@@ -21,7 +21,7 @@ from pjfs_receive import ClientSend, ServiceReceive, ServiceReply, WaitingReceiv
 from pjfs_fyi import FyiRegion
 from pjfs_sram import PjfsConfigurationStartup, SyntheticSram, check_sram_copy
 from retry_lookup import RetryLookups, local_slot, namespace_slots
-from root_timer import check_retry_deadline, resume_from_idle
+from root_timer import check_retry_deadline, resume_from_idle, run_platform_retry_clock
 from runtime_lookup import CLIENT_SERVICE, RuntimeLookup, launch_filenames
 from runtime_retry_bound import RetryWitness
 from startup_region import SenderPacket, StartupRegion
@@ -413,6 +413,8 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     platform_receives: list[PlatformReceive] = []
     platform_endpoint = 0
     platform_reporter = 0
+    health_retry_timer = 0
+    health_platform_handle = 0
     asm_sram: ctypes.Array[ctypes.c_char] | None = None
     svcsilo_mr802f0 = 0
     retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
@@ -420,7 +422,7 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     backup_sends: list[ClientSend] = []
     runtime_filesystem_sends: list[ClientSend] = []
     fyi_views: dict[int, FyiRegion] = {}
-    for _ in range(8 * len(tasks)):
+    for _ in range(16 * len(tasks)):
         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
         partition = tasks[active]
         worker_selected = active == waiting_receive.worker
@@ -496,11 +498,31 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                 assert platform_endpoint and len(platform_receives) == 1
                 platform_reporter = int(row["selected"])
             if event == "PJFS reporter yielded to kernel root":
-                assert active == platform_reporter and platform_endpoint
+                assert active == platform_reporter and platform_endpoint and health_retry_timer
+                events.extend(run_platform_retry_clock(cpu, int(row["selected"]), inet_server,
+                                                       health, health_retry_timer, set(tasks)))
+            if event == "xeplat request queued" and active == health:
+                assert health_platform_handle and row["task"] == health
+                listener, = platform_receives
+                assert row["request"] in listener.waiting and row["receiver"] == listener.request
+                assert row["payload_hex"] == struct.pack("<3I", 0, 0x507, 0x3043524d).hex()
+                assert turn[-2]["handle"] == health_platform_handle and turn[-2]["state"] == 21
+                events.append(dict(event="cold HEALTH first platform request blocked on native queue", task=health,
+                                   request=row["request"], receiver=row["receiver"], queued=row["queue_depth"]))
                 return events
             if event != "runtime resource lookup reply":
                 continue
             name, status = row["name"], row["response_word"]
+            if active == health and name == "xeplat_service" and status == 0:
+                assert platform_endpoint and row["target"] == platform_endpoint
+                listener, = platform_receives
+                assert int.from_bytes(cpu.mem_read(platform_endpoint + 16, 4), "little") == listener.server
+                assert int.from_bytes(cpu.mem_read(listener.worker + 0x158, 4), "little") == 21
+                events.append(dict(event="cold HEALTH acquired published platform endpoint", task=health,
+                                   handle=row["handle"], target=platform_endpoint, listener=listener.worker,
+                                   board_counter=int.from_bytes(cpu.mem_read(0xc0000098, 8), "little")))
+                assert not health_platform_handle
+                health_platform_handle = int(row["handle"])
             if active == platform_child and name == "MRD1000":
                 assert platform_activation_reported and not platform_first_lookup_reported and turn[0]["entry"] == 0x1125c
                 assert status == 0 and row["target"] == health_selector_reference
@@ -575,11 +597,14 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             if svcsilo_board_word is None:
                 return events
             health_wait_reported = True
+            health_namespace = int.from_bytes(cpu.mem_read(health + 0x78, 4), "little")
+            health_retry_timer = local_slot(cpu, health_namespace, int(switch["handle"]))
+            assert int.from_bytes(cpu.mem_read(health_retry_timer, 4), "little") == int(switch["handle"]) << 6 | 7
             asm_sram = ctypes.create_string_buffer(0x8000)
             retry_intervals["debug_fyi"] = 1 << 29
             events.append(dict(event="exploratory svcsILO startup register input",
                                physical=0x802f002c, value=svcsilo_board_word))
-    raise AssertionError("Cold startup did not reach the selected platform checkpoint")
+    raise AssertionError(f"Cold startup did not reach the platform request checkpoint. Last event was {events[-1]!r}")
 
 
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
@@ -2174,8 +2199,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 lookups.client_sends.append(ClientSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3)))
             if (xeplat_endpoint and operation == 152 and handle != 5
                     and word(object_record(handle) + 32) == xeplat_endpoint):
-                assert platform_receives is not None and fyi is not None and fyi_views is not None
-                if partition == 47:
+                assert platform_receives is not None and fyi_views is not None
+                if fyi is None:
+                    assert tcpip_endpoint and shared_fyi is not None
+                    assert any(row["event"] == "shared boot FYI page mapped" and row["task"] == task
+                               and row["physical"] == shared_fyi[0] for row in events)
+                elif partition == 47:
                     fyi.verify_append(cpu, b"VCom")
                     for view in fyi_views.values():
                         if view.physical_record == fyi.physical_record:
@@ -2626,7 +2655,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 labels = (b"exit", b"vrd", b"svcsILO") if configuration_resume else ()
                 fyi = FyiRegion.before_mapping(cpu, object_record(incoming), object_record(handle),
                                                word(task + 0x78), 0x5d000, labels)
-            fyi_remap = xeplat_endpoint and partition == 23 and (handle, operation) == (256, 21)
+            fyi_remap = (xeplat_endpoint and partition == 23 and (handle, operation) == (256, 21)
+                         and (not tcpip_endpoint or fyi is not None))
             platform_client = xeplat_endpoint and partition in (4, 8, 27, 47, 49)
             if fyi_remap:
                 assert fyi is not None and word(object_record(handle) + 32) == fyi.virtual_record

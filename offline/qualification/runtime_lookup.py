@@ -111,7 +111,7 @@ class RuntimeLookup:
             if partition in (2, 26):
                 allowed.add(NETWORK_CONFIGURATION)
         if xeplat_endpoint:
-            if partition in (4, 8, 9, 14, 23, 27, 38, 47, 49):
+            if tcpip_endpoint or partition in (4, 8, 9, 14, 23, 27, 38, 47, 49):
                 allowed.add("BB_VCOM_MSG_Q")
             if partition in (2, 4, 5, 8, 9, 14, 27, 43, 47, 49):
                 allowed.add("MRFYIRAM")
