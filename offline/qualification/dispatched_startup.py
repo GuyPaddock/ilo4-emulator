@@ -416,6 +416,7 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     health_retry_timer = 0
     health_platform_handle = 0
     health_platform_request = 0
+    health_platform_reply_copied = False
     asm_sram: ctypes.Array[ctypes.c_char] | None = None
     svcsilo_mr802f0 = 0
     retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
@@ -512,9 +513,13 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                    request=row["request"], receiver=row["receiver"], queued=row["queue_depth"]))
                 health_platform_request = int(row["request"])
             if event == "xeplat native platform reply copied" and row["task"] == health:
+                assert not health_platform_reply_copied
                 assert active == platform_child and row["request"] == health_platform_request
+                health_platform_reply_copied = True
                 events.append(dict(event="cold HEALTH made runnable after native platform reply", task=health,
                                    request=health_platform_request, worker=platform_child, resume=row["resume"]))
+            if event == "xeplat listener waiting after draining requests":
+                assert active == platform_child and health_platform_reply_copied
                 return events
             if event != "runtime resource lookup reply":
                 continue
@@ -610,7 +615,7 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             retry_intervals["debug_fyi"] = 1 << 29
             events.append(dict(event="exploratory svcsILO startup register input",
                                physical=0x802f002c, value=svcsilo_board_word))
-    raise AssertionError(f"Cold startup did not reach the platform reply checkpoint. Last event was {events[-1]!r}")
+    raise AssertionError(f"Cold startup did not reach the platform receive wait. Last event was {events[-1]!r}")
 
 
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
@@ -3116,6 +3121,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     events.append(dict(event=f"{label} filesystem header and path delivered", worker=waiting_receive.worker,
                                        receive_request=waiting_receive.request, client=task, selected=selected,
                                        header_bytes=72, path_bytes=len(filesystem_path)))
+                    return events
+                if is_cold_platform_task and platform_receives and (handle, operation) == (1, 56):
+                    platform, = platform_receives
+                    assert platform.worker == task and word(task + 0x158) == 21
+                    platform.verify_posted_receive(cpu)
+                    posted, = (row for row in events if row["event"] == "xeplat rearmed receive without pending request")
+                    assert posted["receiver"] == platform.request
+                    events.append(dict(event="xeplat listener waiting after draining requests", task=task,
+                                       receiver=platform.request, selected=selected))
                     return events
                 if platform_send is not None:
                     assert platform_receives is not None

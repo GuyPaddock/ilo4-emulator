@@ -172,14 +172,26 @@ class PlatformReceive:
                     payload_hex=send.payload.hex(), queue_depth=len(self.waiting))
 
     def prepare_rearm(self, cpu: Uc, guest: Uc, prefix: int, local: int) -> None:
-        """Snapshot the worker's new descriptor before the stock kernel picks a pending sender."""
-        assert not self.paired and self.waiting
+        """Snapshot the worker's new descriptor before the stock kernel posts its receive."""
+        assert not self.paired
         posted = self.capture(cpu, guest, self.worker, self.server, self.request, prefix, local)
         assert (posted.local, posted.physical, posted.buffer) == (self.local, self.physical, self.buffer)
         self.page = posted.page
 
+    def verify_posted_receive(self, cpu: Uc) -> None:
+        """Verify that the original descriptor is posted with no pending or paired sender."""
+        assert not self.waiting and not self.paired and not self.sends
+        assert word(cpu, self.server + 12) == self.request
+        assert word(cpu, self.request + 36) == self.local and word(cpu, self.request + 40) == 127
+        assert (word(cpu, self.request + 32) << 9) & 0xffffffff == self.worker
+        assert cpu.mem_read(self.physical, 4096) == self.page
+
     def complete_rearm(self, cpu: Uc) -> dict[str, int | str]:
-        """Verify the selected client, receive-page contents and remaining native queue."""
+        """Verify the new receive or the selected client and remaining native queue."""
+        if not self.waiting:
+            self.verify_posted_receive(cpu)
+            return dict(event="xeplat rearmed receive without pending request", task=self.worker,
+                        receiver=self.request, descriptor=self.local)
         selected = word(cpu, self.request + 40)
         self.waiting.remove(selected)
         send = self.sends[selected]
