@@ -63,7 +63,8 @@ class RuntimeLookup:
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, physical: int,
                 partition: int, filename: str, xeplat_endpoint: int = 0,
                 semaphore: tuple[str, int, int] | None = None,
-                health_service: str | None = None, tcpip_endpoint: int = 0) -> "RuntimeLookup":
+                health_service: str | None = None, tcpip_endpoint: int = 0,
+                observe_cold_absence: bool = False) -> "RuntimeLookup":
         """Identify a bounded resource name and verify the caller's reply buffer before submission."""
         bottom, top = struct.unpack("<2I", cpu.mem_read(task + 0x1ec, 8))
         assert bottom <= local <= top - 48
@@ -137,7 +138,10 @@ class RuntimeLookup:
         if semaphore and name == semaphore[0]:
             assert length == semaphore[2] and word(cpu, semaphore[1]) & 63 == 9
             linked = semaphore[1]
-        assert (linked or length <= 64 and name in allowed) and page[offset + 16:offset + 32] == bytes(16)
+        # Later stock peers can ask for an unlisted name. The completion check still
+        # requires the native descriptor to prove absence or a recognized reference.
+        assert (linked or length <= 64 and (name in allowed or observe_cold_absence))
+        assert page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()
         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
         if name in PHYSICAL_RESOURCES or name in ROOT_DEVICE_DRIVERS or name == "CONGKIMG" or endpoint or linked:
