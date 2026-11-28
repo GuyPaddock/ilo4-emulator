@@ -7,6 +7,7 @@ from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPE
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1,
                                UC_ARM_REG_R6, UC_CPU_ARM_926)
 
+from health_diagnostic import HealthDiagnostic
 from initial_task_services import page_descriptor
 from runtime_lookup import CLIENT_SERVICE
 
@@ -26,6 +27,8 @@ class RetryWitness:
                 self.controls.append(check_retry_bound(cpu, machine, prefix, lower, upper, result))
 
             self.controls.append(check_retry_bound(cpu, machine, prefix, lower, upper, 138, answer_diagnostics=True))
+            native = HealthDiagnostic(cpu, prefix)
+            self.controls.append(check_retry_bound(cpu, machine, prefix, lower, upper, 138, native=native))
 
         def count_at_call(machine: Uc, pc: int, size: int, data: object) -> None:
             count = machine.reg_read(UC_ARM_REG_R6)
@@ -37,9 +40,11 @@ class RetryWitness:
 
 
 def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
-                      status: int, *, answer_diagnostics: bool = False) -> dict[str, int | str]:
+                      status: int, *, answer_diagnostics: bool = False,
+                      native: HealthDiagnostic | None = None) -> dict[str, int | str]:
     """Execute the caller with modeled helper returns until its timeout path enters the supervisor."""
-    assert status in (138, 5)
+    assert status in (138, 5) and not (answer_diagnostics and native is not None)
+    continue_timeout = answer_diagnostics or native is not None
     probe = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     probe.ctl_set_cpu_model(UC_CPU_ARM_926)
     probe.context_restore(guest.context_save())
@@ -94,10 +99,13 @@ def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
     def stop_on_call(machine: Uc, number: int, data: object) -> None:
         """Optionally supply a register-only error for each of the four diagnostic requests."""
         nonlocal answered
-        if answer_diagnostics and (machine.reg_read(UC_ARM_REG_R0), machine.reg_read(UC_ARM_REG_R1)) == (4, 162):
+        if continue_timeout and (machine.reg_read(UC_ARM_REG_R0), machine.reg_read(UC_ARM_REG_R1)) == (4, 162):
             assert number == 2 and machine.reg_read(UC_ARM_REG_PC) == 0x1780a0c and answered < 4
             answered += 1
-            machine.reg_write(UC_ARM_REG_R0, 1)
+            if native is None:
+                machine.reg_write(UC_ARM_REG_R0, 1)
+            else:
+                native.dispatch(machine)
             return
         traps.append(number)
         machine.emu_stop()
@@ -106,7 +114,7 @@ def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
         """Check application-visible values at the timeout return and HEALTH's diagnostic."""
         result = machine.reg_read(UC_ARM_REG_R0)
         if pc == 0x1c25e2c:
-            assert result == 0xffffffff
+            assert result == (0xffffffff if native is None else 0)
         elif pc == 0x76d20:
             assert result == 185
         elif pc == 0x76e84:
@@ -118,7 +126,7 @@ def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
             assert machine.mem_read(prefix + result, len(text)) == text
         milestones.append(pc)
 
-    if answer_diagnostics:
+    if continue_timeout:
         for pc in (0x1c25e2c, 0x76d20, 0x76e64, 0x76e78, 0x76e84):
             probe.hook_add(UC_HOOK_CODE, observe_timeout, begin=pc, end=pc)
     probe.hook_add(UC_HOOK_MEM_UNMAPPED, copy_page)
@@ -131,9 +139,16 @@ def check_retry_bound(cpu: Uc, guest: Uc, prefix: int, lower: int, upper: int,
     assert diagnostics == 1 and traps == [2]
     handle = probe.reg_read(UC_ARM_REG_R0)
     operation = probe.reg_read(UC_ARM_REG_R1)
-    if answer_diagnostics:
+    if continue_timeout:
         assert answered == 4 and milestones == [0x1c25e2c, 0x76d20, 0x76e64, 0x76e78, 0x76e84]
         assert (handle, operation, probe.reg_read(UC_ARM_REG_PC)) == (4, 94, 0x1780a70)
+        if native is not None:
+            assert native.counts == [71, 34, 24, 1]
+            return dict(event="isolated HEALTH timeout with stock diagnostic dispatch", lookup_status=status,
+                        attempts=attempts, waits=sleeps, diagnostic_operation=162, native_replies=answered,
+                        native_status=0, packet_output_offset=156, message_bytes=sum(native.counts),
+                        diagnostic_return=0, health_result=185, health_resume=0x76e78,
+                        handle=handle, operation=operation, resume=probe.reg_read(UC_ARM_REG_PC))
         return dict(event="exploratory HEALTH timeout continuation", lookup_status=status, attempts=attempts,
                     waits=sleeps, diagnostic_operation=162, modeled_status=1, modeled_replies=answered,
                     diagnostic_return=0xffffffff, health_result=185, health_resume=0x76e78,

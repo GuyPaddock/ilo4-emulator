@@ -762,7 +762,19 @@ There is a conditional return path after the timeout diagnostic. At HEALTH-local
 
 A third private run tests that conditional path. It supplies the same 80 lookup results and sleep returns as the timeout control. At each of four operation-162 requests on handle 4 it supplies status 1 in R0 alone. The diagnostic then returns 0xffffffff, the library reads its empty handle slot, and the HEALTH caller receives 185 at PC 0x76d20. HEALTH selects “Could not enable libsocket, error=” and reaches 0x76e78 after logging. The store at 0x76e80 leaves 0x1c26310 in the addressed word. HEALTH then submits operation 94 on handle 4. The run stops at that supervisor entry. It does not issue a fan request.
 
-This is an exploratory error-return experiment. The model omits any operation-162 stack writes and other kernel side effects. A PJFS control previously observed a stack write as well as status 1 for a different packet. Replaying these specific HEALTH calls through the stock supervisor would test whether HEALTH reaches the same operation 94 with native diagnostic handling. The ordinary trace still contains two genuine lookup attempts. The appended `exploratory HEALTH timeout continuation` record describes the private run only.
+This is an exploratory error-return experiment. The model omits any operation-162 stack writes and other kernel side effects. A PJFS control previously observed a stack write as well as status 1 for a different packet. The paired stock-supervisor run below tests the effect of that omission. The ordinary trace still contains two genuine lookup attempts. The appended `exploratory HEALTH timeout continuation` record describes the private run only.
+
+A fourth private run replaces the four register-only replies with stock operation 162. It starts at the same HEALTH library entry and supplies the same lookup and sleep outcomes. The supervisor executes on private copies of the kernel pages from this boot, with the current HEALTH task, its user stack packet and the message bytes from the application fork. Each exception enters the normal vector, reaches the handler at 0x200ad398 and returns to the original user PC, SP and LR. Kernel memory changes persist between the four calls within the fork.
+
+| Observation | Register-only control | Stock supervisor in the fork |
+|---|---:|---:|
+| Operation-162 status on each call | 1 | 0 |
+| Output in the packet at offset 156 | No write modeled | Message length (71, 34, 24, 1) |
+| First diagnostic’s library return | 0xffffffff | 0 |
+| Result tested by HEALTH at 0x76d20 | 185 | 185 |
+| Next supervisor request after logging | Handle 4, operation 94 | Handle 4, operation 94 |
+
+Each stock call reads the specified bytes of its message. The full 4 KiB packet page after return matches its preimage with only the output length updated. This confirms that HEALTH continues after this particular socket timeout under native diagnostic handling in the fixed boot snapshot. The 80 lookup replies and sleep returns remain supplied by the experiment. The continuous scheduler still reaches only the second lookup retry. [Diagnostic replay](offline/qualification/health_diagnostic.py)
 
 ### Scheduling after HEALTH’s second reply
 
