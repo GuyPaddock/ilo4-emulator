@@ -19,7 +19,8 @@ class StartupRegion:
     prior: bytes
 
     @classmethod
-    def before_map(cls, cpu: Uc, owner: int, source: int, destination: int, prefix: int) -> "StartupRegion":
+    def before_map(cls, cpu: Uc, owner: int, source: int, destination: int, prefix: int,
+                   handles: tuple[int, int] = (48, 49), local_base: int = 0x1000) -> "StartupRegion":
         """Match the two one-page object ranges and locate the untranslated destination."""
         def bounds(record: int, handle: int) -> int:
             words = struct.unpack("<16I", cpu.mem_read(record, 64))
@@ -28,9 +29,9 @@ class StartupRegion:
             assert lower & 4095 == 0 and upper == lower + 4095
             return lower
 
-        physical = bounds(source, 48)
-        local = bounds(destination, 49)
-        assert local == 0x1000
+        physical = bounds(source, handles[0])
+        local = bounds(destination, handles[1])
+        assert local == local_base
         page = prefix + local
         first, = struct.unpack("<I", cpu.mem_read(0xa0004000 + (page >> 20) * 4, 4))
         assert first & 3 == 1
@@ -45,7 +46,7 @@ class StartupRegion:
         virtual = struct.unpack("<16I", cpu.mem_read(self.destination, 64))
         assert physical[5] == virtual[5] == self.owner
         assert physical[6:8] == (self.physical, self.physical + 4095)
-        assert virtual[6:8] == (0x1000, 0x1fff)
+        assert virtual[6:8] == (self.page & 0x1ffffff, (self.page & 0x1ffffff) + 4095)
         assert physical[13] == self.destination and virtual[12] == self.source and virtual[15] == 1
         expected = bytearray(self.prior)
         struct.pack_into("<I", expected, ((self.page >> 12) & 255) * 4, self.physical | 0xff2)
