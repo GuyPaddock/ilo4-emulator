@@ -51,7 +51,7 @@ class RuntimeLookup:
         if partition in (13, 22):
             allowed.add("iLOEvents")
         if partition == 22:
-            allowed.update(("MR80200", "MRC0000", "debug_fyi"))
+            allowed.update(("MR80200", "MRC0000", "debug_fyi", "__ghs_VFSClientConnection"))
         if partition == 9:
             allowed.update(("MR800F0", "MRC0000", "MR80000", "MR80200"))
         if partition in (4, 9, 14, 38):

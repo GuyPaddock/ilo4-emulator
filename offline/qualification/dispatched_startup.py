@@ -625,6 +625,66 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                 assert (sleep[-1]["operation"], sleep[-1]["state"]) == (56, 21)
                 assert sleep[-1]["next_task"] == service and word(0x203b5b4c) == service
                 events.extend(sleep)
+                removal = run(service, counter=10317500)
+                assert removal[-1]["event"] == "service name removal reply"
+                events.extend(removal)
+                lookups = {row["task"]: row for row in events if row["event"] == "runtime resource lookup reply"}
+                sleepers = set()
+                while health not in sleepers:
+                    owner = word(0x203b5b4c)
+                    assert owner not in sleepers and len(sleepers) < 19
+                    sleepers.add(owner)
+                    lookup = lookups[owner]
+                    assert lookup["response_word"] == 138
+                    assert lookup["name"] in (CLIENT_SERVICE, "xeplat_service", "uefi_api")
+                    waited = run(owner, int(lookup["descriptor"]) + 20, counter=10317500)
+                    assert (waited[-1]["operation"], waited[-1]["state"]) == (153, 21)
+                    assert waited[-2]["event"] == "runtime lookup timer armed" and waited[-2]["remaining_q32"] == 1 << 29
+                    events.extend(waited)
+                assert len(sleepers) == 19 and waited[-2]["record"] == wake["record"]
+                saved = struct.unpack("<II", cpu.mem_read(health + 24, 8))
+                assert saved == waiters[health]
+                events.extend(check_retry_deadline(cpu, {health: saved}, 1 << 29))
+                owner = word(0x203b5b4c)
+                resumed = run(owner, int(lookups[owner]["descriptor"]) + 20, counter=10442500)
+                assert resumed[-1]["operation"] == 70 and word(0x203b5b54) == 0
+                assert word(health + 0x158) == 0 and struct.unpack("<II", cpu.mem_read(health + 24, 8)) == saved
+                events.extend(resumed)
+                events.append(dict(event="third HEALTH retry deadline processed", health=health, timer=wake["record"],
+                                   health_state=0, board_counter=word(0xc0000098), selected=word(0x203b5b4c)))
+                remaining_clients = clients - {owner}
+                while remaining_clients:
+                    peer = word(0x203b5b4c)
+                    assert peer in remaining_clients
+                    remaining_clients.remove(peer)
+                    waited = run(peer, int(lookups[peer]["descriptor"]) + 20, counter=10442500)
+                    assert (waited[-1]["operation"], waited[-1]["state"]) == (153, 21)
+                    events.extend(waited)
+                assert word(0x203b5b4c) == backup_child["child"]
+                removal = run(int(backup_child["child"]), counter=10442500)
+                assert (removal[-1]["name"], removal[-1]["selected"]) == ("backup_service", daemon)
+                events.extend(removal)
+                filesystem = run(daemon, counter=10442500)
+                result = filesystem[-1]
+                assert (result["name"], result["response_word"]) == ("__ghs_VFSClientConnection", 138)
+                assert word(0x203b5b4c) == service and word(health + 0x158) == 0
+                events.extend(filesystem)
+                published = run(service, counter=10442500)
+                assert published[-1]["event"] == "ROM service registration reply" and published[-1]["response_word"] == 0
+                events.extend(published)
+                for expected_name in ("xeplat_service", CLIENT_SERVICE):
+                    peer = word(0x203b5b4c)
+                    assert peer in sleepers and peer != health
+                    peer_turn = run(peer, counter=10442500)
+                    assert (peer_turn[-1]["name"], peer_turn[-1]["response_word"]) == (expected_name, 138)
+                    events.extend(peer_turn)
+                assert word(0x203b5b4c) == health and (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == saved
+                fourth = run(health, counter=10442500)
+                assert (fourth[-1]["name"], fourth[-1]["response_word"]) == (CLIENT_SERVICE, 138)
+                assert witness.attempts == [80, 79, 78, 77]
+                events.extend(fourth)
+                events.append(dict(event="fourth HEALTH lookup completed", task=health, counter=witness.attempts[-1],
+                                   descriptor=fourth[-1]["descriptor"], response_word=138, board_counter=word(0xc0000098)))
         if turn[-1]["event"] == "isolated i2c board sample" or rom_started:
             assert backup_delivered and {4, 14, 18, 38} <= service_waiters
             assert rom_started or (tasks[task] == 9 and name == "MRC0000")
@@ -732,6 +792,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
     registration_page: bytearray | None = None
     copy_destination = 0
     copied = False
+    copy_source_hook = None
     copy_hook = None
 
     def after_first_store(machine: Uc, pc: int, size: int, data: object) -> None:
@@ -930,6 +991,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         else:
             pages[page] = descriptor
         return True
+
+    def observe_stack_copy(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
+        """Observe the manager copying a payload resident on the already mapped descriptor page."""
+        nonlocal copy_destination
+        if machine.reg_read(UC_ARM_REG_PC) in (0x200b2fe8, 0x200b3018):
+            assert sender_packet is not None and address == sender_packet.payload_address
+            assert machine.reg_read(UC_ARM_REG_R1) == address and machine.reg_read(UC_ARM_REG_LR) == 0x200a7558
+            assert not copy_destination and machine.mem_read(address, len(sender_packet.payload)) == sender_packet.payload
+            copy_destination = machine.reg_read(UC_ARM_REG_R0)
 
     def verify_copy(machine: Uc, pc: int, size: int, data: object) -> None:
         """Compare the manager's received bytes before it reuses its buffer."""
@@ -1256,26 +1326,50 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 filesystem_path = path
             if after_filesystem and (handle, operation) == (5, 152) and registration_page is None:
                 local = guest.reg_read(UC_ARM_REG_R3)
-                if partition == 13 and runtime_counter == 10192500 and local >= word(task + 0x1f0):
+                if partition in (10, 22) and local < word(task + 0x1f0) and guest.mem_read(prefix + local, 4) == struct.pack("<I", 1):
+                    bottom, top = word(task + 0x1ec), word(task + 0x1f0)
+                    assert bottom <= local <= top - 48
+                    page = prefix + (local & ~4095)
+                    physical = page_descriptor(cpu, page)
+                    assert physical & 4095 == 0xffe and pages[page] == physical
+                    removal_page = bytearray(cpu.mem_read(physical & ~4095, 4096))
+                    assert guest.mem_read(page, 4096) == removal_page
+                    rows = struct.unpack_from("<12I", removal_page, local % 4096)
+                    payload = rows[1]
+                    assert rows == (1, payload, 27, 0, 66, 0, 0, 0, 128, 0, 0, 0)
+                    assert bottom <= payload <= top - 27 and payload // 4096 == local // 4096
+                    packet = bytes(guest.mem_read(prefix + payload, 27))
+                    removed_name = "romchf_service" if partition == 22 else "backup_service"
+                    assert packet == f"delete name={removed_name}\0".encode("ascii")
+                    sender_packet = SenderPacket(prefix + local, bytes(guest.mem_read(prefix + local, 16)), prefix + payload, packet)
+                    copy_source_hook = cpu.hook_add(UC_HOOK_MEM_READ, observe_stack_copy, begin=prefix + payload, end=prefix + payload)
+                    copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
+                elif partition in (13, 22) and local >= word(task + 0x1f0):
                     # This registration uses the partition's writable image region and a separate stack payload.
                     matches = [struct.unpack("<8I", cpu.mem_read(regions + i * 32, 32)) for i in range(region_count)]
                     region_row, = [r for r in matches if r[0] == 1 and r[2] <= local <= r[2] + r[3] - 48]
-                    assert region_row[2:5] == (0xd4000, 0x300000, 192)
+                    if partition == 13:
+                        assert region_row[2:5] == (0xd4000, 0x300000, 192)
+                        registration_name, registration_handle, registration_label = "fss_VAS", 0, "FSS"
+                    else:
+                        assert region_row[2:5] == (0x55000, 0x2c000, 291)
+                        registration_name, registration_handle, registration_label = "romchf_service", 90, "ROM service"
+                    message = f"reglink name={registration_name}\0".encode("ascii")
                     physical = page_descriptor(cpu, prefix + (local & ~4095))
                     assert physical & 4095 == 0xffe and pages[prefix + (local & ~4095)] == physical
-                    fss_page = bytearray(guest.mem_read(prefix + (local & ~4095), 4096))
-                    assert cpu.mem_read(physical & ~4095, 4096) == fss_page
-                    rows = bytes(fss_page[local % 4096:local % 4096 + 48])
+                    link_page = bytearray(guest.mem_read(prefix + (local & ~4095), 4096))
+                    assert cpu.mem_read(physical & ~4095, 4096) == link_page
+                    rows = bytes(link_page[local % 4096:local % 4096 + 48])
                     kind, payload, size, done = struct.unpack_from("<4I", rows)
-                    assert (kind, size, done) == (1, 21, 0)
-                    assert struct.unpack_from("<8I", rows, 16) == (66, 0, 0, 0, 128, 0, 0, 0)
+                    assert (kind, size, done) == (1, len(message), 0)
+                    assert struct.unpack_from("<8I", rows, 16) == (66, registration_handle, 0, 0, 128, 0, 0, 0)
                     assert word(task + 0x1ec) <= payload <= word(task + 0x1f0) - size
-                    assert guest.mem_read(prefix + payload, size) == b"reglink name=fss_VAS\0"
+                    assert guest.mem_read(prefix + payload, size) == message
                     sender_packet = SenderPacket(prefix + local, rows[:16], prefix + payload,
                                                  bytes(guest.mem_read(prefix + payload, size)))
                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
-                    events.append(dict(event="FSS registration submitted", task=task, handle=handle, operation=operation,
-                                       name="fss_VAS", descriptor=local, payload=payload, segment=region_row[4]))
+                    events.append(dict(event=f"{registration_label} registration submitted", task=task, handle=handle, operation=operation,
+                                       name=registration_name, descriptor=local, payload=payload, segment=region_row[4]))
                 else:
                     assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 48
                     page = prefix + (local & ~4095)
@@ -1644,11 +1738,19 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 if after_filesystem and not reply_address and reply is None:
                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
                     if sender_packet is not None:
-                        assert partition == 13 and copied and word(task + 0x118) == request
+                        if copy_source_hook is not None:
+                            assert copied and word(task + 0x118) == request and word(request + 40) == 0
+                            assert word(request + 36) == local + 32
+                            struct.pack_into("<8I", removal_page, local % 4096 + 16, 66, 0, 0, 1, 128, 138, 1024, 1)
+                            assert cpu.mem_read(physical & ~4095, 4096) == removal_page
+                            events.append(dict(event="service name removal reply", name=removed_name, task=task,
+                                               response_word=138, descriptor=local, selected=selected))
+                            return events
+                        assert partition in (13, 22) and copied and word(task + 0x118) == request
                         assert word(request + 36) == local + 32 and word(request + 40) == 0
-                        struct.pack_into("<8I", fss_page, local % 4096 + 16, 66, 0, 0, 1, 128, 0, 1024, 1)
-                        assert cpu.mem_read(physical & ~4095, 4096) == fss_page
-                        events.append(dict(event="FSS registration reply", task=task, name="fss_VAS",
+                        struct.pack_into("<8I", link_page, local % 4096 + 16, 66, registration_handle, 0, 1, 128, 0, 1024, 1)
+                        assert cpu.mem_read(physical & ~4095, 4096) == link_page
+                        events.append(dict(event=f"{registration_label} registration reply", task=task, name=registration_name,
                                            response_word=0, transferred=1, cursor=local + 32))
                     else:
                         events.append(resource_lookup.complete(cpu, task, request, partition))
@@ -1757,6 +1859,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             cpu.hook_del(endpoint_hook)
         if slot_hook is not None:
             cpu.hook_del(slot_hook)
+        if copy_source_hook is not None:
+            cpu.hook_del(copy_source_hook)
         if copy_hook is not None:
             cpu.hook_del(copy_hook)
         if send_hook is not None:
