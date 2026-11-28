@@ -62,9 +62,9 @@ class RuntimeLookup:
         name = field[5:].decode("ascii")
         allowed = {CLIENT_SERVICE}
         allowed.update(f"__{part}_{filename}" for part in ("args", "env", "fds"))
-        if partition in (1, 3, 10, 13, 16, 22, 23, 38, 44):
+        if partition in (1, 3, 10, 13, 16, 22, 23, 31, 37, 38, 42, 44):
             allowed.add("MRFYIRAM")
-        if partition in (3, 12, 13, 16, 22, 44):
+        if partition in (1, 3, 12, 13, 16, 22, 31, 37, 42, 44):
             allowed.add("iLOEvents")
         if partition == 22:
             allowed.update(("MR80200", "MRC0000", "debug_fyi", "__ghs_VFSClientConnection"))
@@ -72,14 +72,20 @@ class RuntimeLookup:
             allowed.update(("MR80000", "MRD1000", "MR80200", "MRC0000", "xeplat_service"))
         if partition == 9:
             allowed.update(("MR800F0", "MRC0000", "MR80000", "MR80200"))
-        if partition in (4, 9, 14, 23, 38, 49):
+        if partition in (4, 9, 14, 23, 27, 38, 47, 49):
             allowed.add("xeplat_service")
-        if partition == 11:
+        if partition in (11, 48):
             allowed.add("NetworkService")
         if partition in (3, 23):
             allowed.add("MRC0000")
         if partition == 23:
             allowed.add("CONGKIMG")
+        if partition in (1, 48):
+            allowed.update(("MRC0000", "MR80200"))
+        if partition == 17:
+            allowed.update(("debug_fyi", "TM_SVC", "MRD1000", "MR800F0", "MRC0000"))
+        if partition == 48:
+            allowed.add("MRD1000")
         if partition == 18:
             allowed.add("uefi_api")
         assert name in allowed and page[offset + 16:offset + 32] == bytes(16)

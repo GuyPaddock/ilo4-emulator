@@ -55,6 +55,26 @@ def check_platform_provider(image: bytes) -> None:
     cpu.emu_start(0x15450, registration, count=1)
     assert cpu.reg_read(UC_ARM_REG_PC) == registration
 
+    platform = new_partition(17)
+    remaining_samples: list[tuple[int, int]] = []
+
+    def read_platform_id(machine: Uc, offset: int, size: int, data: object) -> int:
+        """Supply one byte of the platform selector in the order the worker reads it."""
+        expected, sample = remaining_samples.pop(0)
+        assert size == 1 and offset == expected
+        return sample
+
+    def reject_write(machine: Uc, offset: int, size: int, value: int, data: object) -> None:
+        """A platform selector read must not write to the peripheral."""
+        raise AssertionError(f"Unexpected platform register write at offset {offset:#x}")
+
+    platform.mmio_map(0x1f14000, 4096, read_platform_id, None, reject_write, None)
+    for high, low, expected in ((0x91, 0x5a, 0x15a), (0x21, 0x5a, 0x15a), (0x23, 0x96, 0x396)):
+        remaining_samples.extend(((2, high), (1, low)))
+        platform.emu_start(0x112a4, 0x112c4, count=16)
+        assert platform.reg_read(UC_ARM_REG_PC) == 0x112c4 and not remaining_samples
+        assert platform.mem_read(0x56c14, 2) == struct.pack("<H", expected)
+
     network = new_partition(2)
     network.reg_write(UC_ARM_REG_SP, stack + 4096)
     network.emu_start(0x125fc, 0x12620, count=16)

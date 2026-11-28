@@ -961,12 +961,12 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                         advance_platform_retries(23942500)
                         latest = {r["task"]: r for r in events if r["event"] in (
                             "runtime resource lookup reply", "native task switch", "timer waiter entered Idle")}
-                        for _ in range(8 * len(tasks)):
+                        for _ in range(16 * len(tasks)):
                             owner = word(0x203b5b4c)
-                            before = latest[owner]
-                            interval = (5 << 32) if before.get("name") == "iLOEvents" else (1 << 29)
+                            before = latest.get(owner, {})
+                            interval = (5 << 32) if before.get("name") in ("iLOEvents", "TM_SVC") else (1 << 29)
                             address = 0
-                            if before.get("name") in (CLIENT_SERVICE, "xeplat_service", "__ghs_VFSClientConnection", "NetworkService", "uefi_api", "iLOEvents"):
+                            if before.get("name") in (CLIENT_SERVICE, "xeplat_service", "__ghs_VFSClientConnection", "NetworkService", "uefi_api", "iLOEvents", "TM_SVC"):
                                 address = int(before["descriptor"]) + 20
                             solitary = word(owner + 0xa4) == 0 and word(owner + 0xa8) == 0
                             scheduled = run(owner, address, counter=counter, interval_q32=interval,
@@ -1029,6 +1029,13 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                 frame, = [row for row in scheduled if row["event"] == "initial task entered submitted frame"]
                                 events.append(dict(event="DVI entered application and acquired FYI", task=owner,
                                                    entry=frame["entry"], provider_remaining=previous_attempt, board_counter=counter))
+                            if result["event"] == "xeplat board input pending":
+                                assert dhcp_counter is not None and previous_attempt == 1
+                                start, = [row for row in events if row["event"] == "svcsHost child activated"]
+                                assert start["child"] == owner
+                                worker_resources = [row["name"] for row in events if row.get("task") == owner
+                                                    and row["event"] == "runtime resource lookup reply"]
+                                assert worker_resources == ["MRD1000", "MR800F0", "MRC0000"]
                                 break
                         else:
                             raise AssertionError("Peer did not reach its named endpoint lookup")
@@ -1232,6 +1239,21 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         nonlocal first_write, copy_destination, sram_read
         page = address & ~4095
         current = word(0x203b5b4c)
+        if after_filesystem and partition == 17 and page == prefix + 0x1f14000:
+            pc = machine.reg_read(UC_ARM_REG_PC)
+            assert machine is guest and current == task and word(object_record(56) + 16) == task
+            assert (access, size, pc, address - page) == (UC_MEM_READ_UNMAPPED, 1, 0x112a8, 2)
+            assert machine.reg_read(UC_ARM_REG_R5) == address - prefix
+            assert machine.mem_read(prefix + pc, 4) == struct.pack("<I", 0xe5d50000)
+            view = word(object_record(30) + 32)
+            board_region = word(view + 48)
+            assert word(view + 20) == word(task + 0x78) and word(view + 60) == 1
+            assert word(view + 24) == 0x1f14000 and word(board_region) & 63 == 4
+            assert struct.unpack("<2I", cpu.mem_read(board_region + 24, 8)) == (0xd1000000, 0xd1000fff)
+            assert page_descriptor(cpu, page) == 0xd1000ff2
+            events.append(dict(event="xeplat board input pending", task=task, pc=pc, local=address - prefix,
+                               physical=0xd1000002, size=size, board_counter=runtime_counter))
+            return False
         if after_filesystem and (health_platform or partition in (3, 9, 22, 23)) and page == prefix + 0x1f10000:
             pc = machine.reg_read(UC_ARM_REG_PC)
             if partition == 3 and pc == 0x30f5c:
@@ -1531,7 +1553,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             try:
                 guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=200000)
             except UcError as error:
-                if error.errno == UC_ERR_READ_UNMAPPED and events[-1]["event"] == "DHCPv6 child board input pending":
+                if error.errno == UC_ERR_READ_UNMAPPED and events[-1]["event"] in (
+                        "DHCPv6 child board input pending", "xeplat board input pending"):
                     return events
                 if error.errno == UC_ERR_READ_UNMAPPED and events[-1]["event"] == "i2c board register read requested":
                     for sample in (1, 4, 0x23, 0xfc23):
@@ -1830,6 +1853,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                         assert result == ((halfword >> 2) & 255) * 1000 + (halfword & 3) * 1000 // 3
                         events.append(dict(event="i2c startup fields before lookup", task=task, word0=count, word4=flag,
                                            byte8=stored, result=result, name=resource_lookup.name))
+                    if fyi is not None and partition in (1, 31, 37, 42) and resource_lookup.name == "iLOEvents":
+                        labels = (b"svcsILO",) if partition == 42 else (b"exit", b"svcsILO")
+                        fyi.verify_lookup(cpu, *labels)
+                        events.append(dict(event="peer verified FYI scans", task=task, partition=partition,
+                                           labels=" ".join(label.decode("ascii") for label in labels)))
                     if fyi is not None and (partition in (13, 16) or (partition in (3, 22, 44) and resource_lookup.name == "iLOEvents")):
                         assert resource_lookup.name == "iLOEvents"
                         if not fyi.reads and not fyi.writes:
@@ -1900,7 +1928,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            e["handle"] == guest.reg_read(UC_ARM_REG_R3) for e in events)
                 fyi = FyiRegion.before_mapping(cpu, object_record(guest.reg_read(UC_ARM_REG_R3)),
                                                object_record(handle), word(task + 0x78), 0x5d000)
-            if after_filesystem and partition in (3, 10, 13, 16, 22, 23, 38, 44) and (handle, operation) == (256, 21):
+            if after_filesystem and partition in (1, 3, 10, 13, 16, 22, 23, 31, 37, 38, 42, 44) and (handle, operation) == (256, 21):
                 acquired = guest.reg_read(UC_ARM_REG_R3)
                 assert pjfs_parent
                 labels = (f"{pjfs_parent:08x}".encode("ascii"), b"svcsILO")
@@ -1911,7 +1939,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, owner) == (3, partition) and index < region_count
                 kind, attributes, local_base, length, segment = struct.unpack("<5I", cpu.mem_read(regions + index * 32, 20))
                 assert (kind, attributes, length, segment) == (0, 263, 16384, 0xffffffff)
-                if partition == 3:
+                if partition in (1, 3, 31, 37, 42):
                     assert fyi_views is not None
                     target = word(object_record(acquired) + 32)
                     labels, = {view.labels for view in fyi_views.values() if view.physical_record == target}
@@ -2315,7 +2343,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
-            if (health_platform or (after_filesystem and partition in (1, 3, 16, 23, 44))) and (handle, operation) == (5, 152):
+            if (health_platform or (after_filesystem and partition in (1, 3, 16, 17, 23, 44))) and (handle, operation) == (5, 152):
                 assert result == 0 and word(0x203b5b4c) == task
                 events.append(resource_lookup.complete(cpu, task, request, partition))
                 if partition == 1 and resource_lookup.name == "MRFYIRAM":
@@ -2329,7 +2357,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert result == 0 and cpu.mem_read(diagnostic_page & ~4095, 4096) == timeout_packet
                 events.append(dict(event="VSP timeout diagnostic" if partition == 16 else "HEALTH timeout diagnostic", task=task, length=length, message=message))
             output = cpu.reg_read(UC_ARM_REG_R3)
-            if (rom_startup or backup_startup or (after_filesystem and partition == 3)) and operation in (24, 54):
+            if (rom_startup or backup_startup or (after_filesystem and partition in (3, 17))) and operation in (24, 54):
                 assert result == 0 and ready_tasks is not None
                 local_handle = output if operation == 24 else handle
                 slot = object_record(local_handle)
@@ -2343,7 +2371,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert created_children[local_handle] == child
                     child_name = bytes(cpu.mem_read(word(child + 0xc4), word(child + 0xc8))).decode("ascii")
                     entry = word(child + 28)
-                    if partition == 3:
+                    if partition == 17:
+                        assert (local_handle, entry, child_name) == (56, 0x1125c, "xeplat_service")
+                    elif partition == 3:
                         expected_child = (65, 0x1dee0, "DHCPv6_ctl") if counter_reads else (57, 0x10130, "DHCPv6_client")
                         assert (local_handle, entry, child_name) == expected_child
                     else:
@@ -2355,7 +2385,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     if partition == 3:
                         assert fyi_views is not None and fyi is not None and fyi_views[task] is fyi
                         fyi_views[child] = replace(fyi, reads=[], writes=[], last_lookup=None)
-                    events.append(dict(event={3: "DHCPv6 child activated", 10: "backup child activated", 22: "romchf child activated"}[partition], parent=task, child=child, handle=local_handle,
+                    events.append(dict(event={3: "DHCPv6 child activated", 10: "backup child activated", 17: "svcsHost child activated", 22: "romchf child activated"}[partition], parent=task, child=child, handle=local_handle,
                                        name=child_name, entry=entry, priority=127))
             if reply is not None and after_filesystem and operation == 167:
                 assert result == 0 and word(reply.receive.client.task + 0x158) == 0
@@ -2379,10 +2409,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             if fyi is not None and (handle, operation) == (256, 21):
                 assert result == 0
                 fyi.check_mapping(cpu, prefix)
-                if fyi_views is not None and partition in (3, 10, 16, 22, 23, 44):
+                if fyi_views is not None and partition in (1, 3, 10, 16, 22, 23, 31, 37, 42, 44):
                     assert task not in fyi_views
                     fyi_views[task] = fyi
-                events.append(dict(event={12: "PJFS FYI mapping", 38: "discovery FYI mapping",
+                events.append(dict(event={1: "DVI FYI mapping", 12: "PJFS FYI mapping", 38: "discovery FYI mapping",
+                                          31: "SNTP FYI mapping", 37: "rsyslog FYI mapping", 42: "REST events FYI mapping",
                                           3: "DHCPv6 FYI mapping", 23: "FUM FYI mapping", 44: "SSH FYI mapping",
                                           13: "FSS FYI mapping", 16: "VSP FYI mapping", 10: "backup FYI mapping", 22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
                                    local=fyi.local, length=fyi.length))
