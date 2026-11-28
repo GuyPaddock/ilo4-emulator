@@ -28,7 +28,8 @@ def queue_application_clock(cpu: Uc) -> tuple[int, int]:
 def check_cold_health_pjfs(cpu: Uc, image: bytes, partitions: int, dram_base: int,
                            dram: ctypes.Array[ctypes.c_char], inet_server: int,
                            startup: list[dict[str, int | str]],
-                           finish_pjfs_clients: bool = False) -> list[dict[str, int | str]]:
+                           finish_pjfs_clients: bool = False,
+                           tcpip_endpoint: int = 0) -> list[dict[str, int | str]]:
     """Follow stock clock delivery, ResourceManager lookup replies and PJFS sends."""
     tasks = {int(row["task"]): int(row["partition"]) for row in startup if row["event"] == "initial task frame"}
     health, = (task for task, partition in tasks.items() if partition == 8)
@@ -68,7 +69,8 @@ def check_cold_health_pjfs(cpu: Uc, image: bytes, partitions: int, dram_base: in
                                            has_shared_boot_fyi=True, finish_cold_pjfs=finish_pjfs_clients,
                                            sram_fill=0 if finish_pjfs_clients else None,
                                            i2c_inputs=(board_sample, 5) if finish_pjfs_clients else None,
-                                           dhcp_counter=12885025344 if finish_pjfs_clients else None))
+                                           dhcp_counter=12885025344 if finish_pjfs_clients else None,
+                                           inet_server=inet_server, tcpip_endpoint=tcpip_endpoint))
     return events
 
 

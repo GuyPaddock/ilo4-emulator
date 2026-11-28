@@ -149,7 +149,8 @@ def map_boot_board(cpu: Uc, handoff: BoardHandoff, ram: ctypes.Array[ctypes.c_ch
 def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
                             through_publication: bool = False,
                             through_application: bool = False,
-                            finish_pjfs_clients: bool = False) -> list[dict[str, int | str]]:
+                            finish_pjfs_clients: bool = False,
+                            through_health_network: bool = False) -> list[dict[str, int | str]]:
     """Compare the firmware's PHY and MAC outcomes through root construction.
 
     Args:
@@ -159,11 +160,13 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
         through_publication: Continue the EEPROM-only run through native service registration.
         through_application: Continue the same run through native application startup and PJFS registration.
         finish_pjfs_clients: Also complete the initial queued PJFS exchanges on modeled configuration SRAM.
+        through_health_network: Continue through native libc TCP/IP setup for HEALTH and svcsILO.
 
     Returns:
         Deterministic trace of native calls, observed allocations and model inputs.
     """
     assert through_application or not finish_pjfs_clients
+    assert finish_pjfs_clients or not through_health_network
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     initialize_cache_geometry(cpu)
     ram = ctypes.create_string_buffer(0x28000000 - 0x221bd000)
@@ -231,8 +234,9 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
         service = check_kernel_network_service(cpu, namespace, counter)
         events.extend(service.events)
         if through_application:
+            endpoint = service.client_endpoint(cpu) if through_health_network else 0
             events.extend(check_network_application_boot(cpu, namespace, counter, clock_hook, ram, service.server_task,
-                                                         finish_pjfs_clients=finish_pjfs_clients))
+                                                         finish_pjfs_clients=finish_pjfs_clients, tcpip_endpoint=endpoint))
     return events
 
 
@@ -298,11 +302,15 @@ if __name__ == "__main__":
                        help="also follow the native image loader and run the application startup")
     limit.add_argument("--through-pjfs", action="store_true",
                        help="also complete the queued PJFS startup replies with modeled configuration SRAM")
+    limit.add_argument("--through-health-network", action="store_true",
+                       help="also follow HEALTH and svcsILO through native TCP/IP and launch resource lookups")
     args = parser.parse_args()
-    through_application = args.through_application or args.through_pjfs
+    finish_pjfs_clients = args.through_pjfs or args.through_health_network
+    through_application = args.through_application or finish_pjfs_clients
     if (args.through_publication or through_application) and args.scenario != "eeprom":
         parser.error("the extended network boot requires the eeprom scenario")
     for event in run_kernel_network_boot(load_kernel(args.firmware), produce_board_page(args.firmware, 0x1b1c, 0),
                                          args.scenario, args.through_publication, through_application,
-                                         finish_pjfs_clients=args.through_pjfs):
+                                         finish_pjfs_clients=finish_pjfs_clients,
+                                         through_health_network=args.through_health_network):
         print(json.dumps(event))

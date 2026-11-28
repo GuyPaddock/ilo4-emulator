@@ -120,6 +120,13 @@ class NetworkServiceTrace:
         return dict(event="published TCP/IP directory entry", name=CLIENT_SERVICE, bucket=bucket,
                     slot=index, entry=entry, registration=registration)
 
+    def client_endpoint(self, cpu: Uc) -> int:
+        """Read the endpoint target from the native InetServer registration."""
+        registration = int(self.verify_directory(cpu)["registration"])
+        endpoint = word(cpu, registration + 4)
+        assert endpoint and word(cpu, endpoint) & 63 == 2
+        return endpoint
+
 
 def check_kernel_network_service(cpu: Uc, namespace: int, counter: BoardCounter) -> NetworkServiceTrace:
     """Continue the EEPROM-only early boot on the same machine through publication.

@@ -205,7 +205,8 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                               i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
                               xeplat_selector: int | None = None, has_shared_boot_fyi: bool = False,
                               explore_health_to: HealthStartupBoundary | None = None,
-                              finish_cold_pjfs: bool = False) -> list[dict[str, int | str]]:
+                              finish_cold_pjfs: bool = False, inet_server: int = 0,
+                              tcpip_endpoint: int = 0) -> list[dict[str, int | str]]:
     """Follow the native scheduler while HEALTH waits for the server endpoint."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -296,6 +297,10 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
             events.append(dict(event="native cold PJFS startup clients completed", worker=worker, parent=parent,
                                health=health, clients=len(client_sends), reply_batches=3,
                                receive_request=waiting_receive.request, next_task=word(0x203b5b4c)))
+            if tcpip_endpoint:
+                events.extend(check_cold_network_clients(cpu, image, partitions, dram_base, dram, tasks, pending,
+                                                         health, parent, client, waiting_receive, sram, i2c_inputs,
+                                                         inet_server, tcpip_endpoint))
             return events
         events.extend(check_runtime_retries(cpu, image, partitions, dram_base, dram, tasks, pending,
                                             client_sends, health, parent, client, waiting_receive, sram, i2c_inputs, dhcp_counter, xeplat_selector,
@@ -346,6 +351,83 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                                    state=state, priority=priority))
                 return events
     raise AssertionError("PJFS did not reach its first configuration SRAM read")
+
+
+def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base: int,
+                               dram: ctypes.Array[ctypes.c_char], tasks: dict[int, int],
+                               pending: dict[int, PendingReply], health: int, pjfs_parent: int,
+                               pjfs_client: int, waiting_receive: WaitingReceive, sram: SyntheticSram,
+                               i2c_inputs: tuple[int, int] | None, inet_server: int,
+                               tcpip_endpoint: int) -> list[dict[str, int | str]]:
+    """Follow both clients through native TCP/IP and launch-resource lookups."""
+    filenames = launch_filenames(image)
+    provider, = (task for task, partition in tasks.items() if filenames[partition] == "svcsILO.elf")
+    targets = {health, provider}
+    assert filenames[tasks[health]] == "health.elf" and inet_server and tcpip_endpoint
+    events: list[dict[str, int | str]] = []
+    pending_retries: dict[int, dict[str, int | str]] = {}
+    lookups: set[int] = set()
+    transfers = {task: 0 for task in targets}
+    launch_lookups: dict[int, list[str]] = {task: [] for task in targets}
+    launch_kinds = ["args", "env", "fds"]
+    retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
+                       "uefi_api": 1 << 29, "__ghs_VFSClientConnection": 1 << 29}
+    backup_sends: list[ClientSend] = []
+    fyi_views: dict[int, FyiRegion] = {}
+    for _ in range(8 * len(tasks)):
+        active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+        partition = tasks[active]
+        worker_selected = active == waiting_receive.worker
+        paired_client = None
+        if worker_selected:
+            peer = int.from_bytes(cpu.mem_read(waiting_receive.request + 40, 4), "little")
+            if peer:
+                paired_client, = (send for send in reversed(backup_sends) if send.request == peer)
+        reposted: list[WaitingReceive] | None = [] if worker_selected and paired_client is None else None
+        prior = pending_retries.pop(active, None)
+        address = int(prior["descriptor"]) + 20 if prior else 0
+        interval = retry_intervals[str(prior["name"])] if prior else 1 << 29
+        turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True,
+                                       ready_tasks=tasks, after_client_retries=True, after_filesystem=True,
+                                       filename=filenames[partition], has_shared_boot_fyi=True, pjfs_parent=pjfs_parent,
+                                       pjfs_client=pjfs_client, waiting_receive=waiting_receive, i2c_inputs=i2c_inputs,
+                                       inet_server=inet_server, tcpip_endpoint=tcpip_endpoint,
+                                       reply_address=address, interval_q32=interval, fyi_views=fyi_views,
+                                       backup_sends=backup_sends, paired_client=paired_client, waiting_receives=reposted,
+                                       synthetic_sram=sram if worker_selected else None)
+        events.extend(turn)
+        if reposted is not None:
+            replacement, = reposted
+            assert (replacement.request, replacement.worker) == (waiting_receive.request, waiting_receive.worker)
+            waiting_receive = replacement
+        for row in turn:
+            event = row["event"]
+            if event == "native InetServer transfer unpaired" and active in targets:
+                assert row["task"] == active and row["server"] == inet_server and active in lookups
+                transfers[active] += 1
+            if event != "runtime resource lookup reply":
+                continue
+            name, status = row["name"], row["response_word"]
+            if name in retry_intervals and status == 138:
+                pending_retries[active] = row
+            if active in targets and name == CLIENT_SERVICE:
+                assert status == 0 and row["target"] == tcpip_endpoint and active not in lookups
+                lookups.add(active)
+            if active not in targets:
+                continue
+            for kind in launch_kinds:
+                if name == f"__{kind}_{filenames[partition]}":
+                    assert status == 138 and transfers[active] == 3
+                    observed = launch_lookups[active]
+                    assert kind == launch_kinds[len(observed)]
+                    observed.append(kind)
+                    break
+        if all(observed == launch_kinds for observed in launch_lookups.values()):
+            events.append(dict(event="cold HEALTH and svcsILO launch resource lookups complete", health=health,
+                               svcsilo=provider, inet_server=inet_server, endpoint=tcpip_endpoint,
+                               health_transfers=transfers[health], svcsilo_transfers=transfers[provider]))
+            return events
+    raise AssertionError("Cold startup did not complete both applications' launch resource lookups")
 
 
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
@@ -1185,6 +1267,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None, xeplat_selector: int | None = None,
                             xeplat_endpoint: int = 0, platform_receives: list[PlatformReceive] | None = None,
                             inet_server: int = 0, retry_waiter_priorities: dict[int, int] | None = None,
+                            tcpip_endpoint: int = 0,
                             has_shared_boot_fyi: bool = False,
                             configuration_startup: PjfsConfigurationStartup | None = None,
                             explore_health_to: HealthStartupBoundary | None = None,
@@ -1420,7 +1503,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         nonlocal first_write, copy_destination, sram_read, inet_request
         page = address & ~4095
         current = word(0x203b5b4c)
-        if machine is guest and shared_fyi is not None and not (configuration_resume and fyi is not None):
+        if machine is guest and shared_fyi is not None and not (fyi is not None and (configuration_resume or tcpip_endpoint)):
             descriptor = page_descriptor(cpu, page)
             physical = descriptor & ~4095
             if shared_fyi[0] <= physical <= shared_fyi[1]:
@@ -2076,7 +2159,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     fyi.verify_append(cpu, b"backup", transient=2)
                     events.append(dict(event="backup FYI append", task=task, offset=52, label="backup", transient=2))
                 else:
-                    fyi.verify_lookup(cpu, b"exit")
+                    if tcpip_endpoint:
+                        fyi.verify_status_access(cpu, b"exit")
+                    else:
+                        fyi.verify_lookup(cpu, b"exit")
                 local = guest.reg_read(UC_ARM_REG_R3)
                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
@@ -2173,7 +2259,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert pte & 4095 == 0xffe and pages[page] == pte
                     resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition, filename,
                                                             xeplat_endpoint, semaphore=readings_lookup,
-                                                            health_service=HEALTH_ILO_SERVICE if lookup_health_service else None)
+                                                            health_service=HEALTH_ILO_SERVICE if lookup_health_service else None,
+                                                            tcpip_endpoint=tcpip_endpoint)
                     if partition == 23 and resource_lookup.name == "MRC0000":
                         assert fyi is not None and fyi_views is not None
                         fyi.verify_append(cpu, b"fum")
@@ -2290,7 +2377,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert fyi is not None and word(object_record(handle) + 32) == fyi.virtual_record
                 assert word(object_record(guest.reg_read(UC_ARM_REG_R3)) + 32) == fyi.physical_record
                 fyi.check_mapping(cpu, prefix)
-            if (after_filesystem and not fyi_remap and (platform_client or partition in (1, 3, 10, 13, 16, 22, 23, 31, 37, 38, 42, 44))
+            if (after_filesystem and (not tcpip_endpoint or partition == 10) and not fyi_remap
+                    and (platform_client or partition in (1, 3, 10, 13, 16, 22, 23, 31, 37, 38, 42, 44))
                     and (handle, operation) == (256, 21)):
                 acquired = guest.reg_read(UC_ARM_REG_R3)
                 assert pjfs_parent
@@ -2310,6 +2398,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     labels += (b"exit", b"backup", b"zlib")
                 if partition in (10, 13, 22):
                     labels += (b"exit",)
+                if tcpip_endpoint:
+                    labels = FyiRegion.idle_labels(cpu)
                 fyi = FyiRegion.before_mapping(cpu, object_record(acquired), object_record(handle), word(task + 0x78),
                                                local_base, labels)
             if counter_reads and (handle, operation) == (67, 70):
@@ -2325,7 +2415,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert [row["pc"] for row in events if row["event"] == "platform lookup retry branch"] == [
                         0x18818c4, 0x188185c]
                 elif not backup_startup:
-                    assert events[-1]["event"] == "runtime lookup result read"
+                    if tcpip_endpoint:
+                        replies = [row for row in events if row["event"] == "runtime lookup result read"]
+                        assert len(replies) == 1
+                    else:
+                        assert events[-1]["event"] == "runtime lookup result read"
                 packet = guest.reg_read(UC_ARM_REG_R3)
                 assert word(task + 0x1ec) <= packet <= word(task + 0x1f0) - 32
                 seconds, fraction = struct.unpack("<2I", guest.mem_read(prefix + packet, 8))
@@ -2708,6 +2802,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     return events
                 if partition == 22 and not reply_address and (handle, operation) == (78, 153):
                     assert word(task + 0x158) == 21 and word(object_record(handle)) == (78 << 6) | 7
+                    return events
+                if tcpip_endpoint and any(row["event"] == "native InetServer transfer unpaired" for row in events):
+                    assert operation == 152 and word(task + 0x158) == 0
                     return events
                 if after_filesystem and not reply_address and reply is None:
                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0

@@ -39,6 +39,9 @@ if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" eeprom --through-pjfs > "$scratch/kernel-network-pjfs.ndjson"
     gzip -dc evidence/lifecycle/kernel-network-pjfs.ndjson.gz | cmp - "$scratch/kernel-network-pjfs.ndjson"
     echo "Matched continuous network boot through all three native PJFS startup reply batches"
+    "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" eeprom --through-health-network > "$scratch/kernel-network-health-libc.ndjson"
+    gzip -dc evidence/lifecycle/kernel-network-health-libc.ndjson.gz | cmp - "$scratch/kernel-network-health-libc.ndjson"
+    echo "Matched HEALTH and svcsILO launch lookups after their native TCP/IP exchanges"
     for variant in unbacked zero ff; do
         args=(--prepare-regions --iterate --elf-source --board-mib 128 --translation-tables --copy-stacks
             --boot-clocks --publish-request --startup-stage linked-devices)

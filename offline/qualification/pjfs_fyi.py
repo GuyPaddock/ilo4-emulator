@@ -36,6 +36,20 @@ class FyiRegion:
         return lower, upper
 
     @classmethod
+    def idle_labels(cls, cpu: Uc) -> tuple[bytes, ...]:
+        """Read the existing occupied slots while every status word is clear."""
+        lower, upper = cls.board_bounds(cpu)
+        contents = bytes(cpu.mem_read(lower, upper - lower + 1))
+        labels: list[bytes] = []
+        for status, field in struct.iter_unpack("<I12s", contents):
+            assert status == 0
+            label = field.split(b"\0", 1)[0]
+            if not label:
+                break
+            labels.append(label)
+        return tuple(labels)
+
+    @classmethod
     def before_mapping(cls, cpu: Uc, reference: int, virtual: int, namespace: int,
                        expected_local: int, labels: tuple[bytes, ...] = ()) -> "FyiRegion":
         """Match the returned reference to the physical bounds in the original boot table."""
