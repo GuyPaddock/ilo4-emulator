@@ -220,7 +220,8 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                               xeplat_selector: int | None = None, has_shared_boot_fyi: bool = False,
                               explore_health_to: HealthStartupBoundary | None = None,
                               finish_cold_pjfs: bool = False, inet_server: int = 0,
-                              tcpip_endpoint: int = 0) -> list[dict[str, int | str]]:
+                              tcpip_endpoint: int = 0,
+                              svcsilo_board_word: int | None = None) -> list[dict[str, int | str]]:
     """Follow the native scheduler while HEALTH waits for the server endpoint."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -314,7 +315,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
             if tcpip_endpoint:
                 events.extend(check_cold_network_clients(cpu, image, partitions, dram_base, dram, tasks, pending,
                                                          health, parent, client, waiting_receive, sram, i2c_inputs,
-                                                         inet_server, tcpip_endpoint))
+                                                         inet_server, tcpip_endpoint, svcsilo_board_word))
             return events
         events.extend(check_runtime_retries(cpu, image, partitions, dram_base, dram, tasks, pending,
                                             client_sends, health, parent, client, waiting_receive, sram, i2c_inputs, dhcp_counter, xeplat_selector,
@@ -372,7 +373,8 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                pending: dict[int, PendingReply], health: int, pjfs_parent: int,
                                pjfs_client: int, waiting_receive: WaitingReceive, sram: SyntheticSram,
                                i2c_inputs: tuple[int, int] | None, inet_server: int,
-                               tcpip_endpoint: int) -> list[dict[str, int | str]]:
+                               tcpip_endpoint: int,
+                               svcsilo_board_word: int | None) -> list[dict[str, int | str]]:
     """Follow native application startup into board setup and platform task activation."""
     filenames = launch_filenames(image)
     provider, = (task for task, partition in tasks.items() if filenames[partition] == "svcsILO.elf")
@@ -396,6 +398,8 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     platform_second_lookup_reported = False
     platform_board_regions_acquired = False
     stackvas_pjfs_replied = False
+    health_wait_reported = False
+    platform_registers_read = False
     svcsilo_mr802f0 = 0
     retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
                        "uefi_api": 1 << 29, "__ghs_VFSClientConnection": 1 << 29}
@@ -418,6 +422,10 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
         interval = retry_intervals[str(prior["name"])] if prior else 1 << 29
         if partition == 10 and len(backup_sends) == 2 and active == backup_sends[-1].task:
             interval = 60 << 32
+        # Reuse the bytes already supplied to the early boot board model.
+        platform_selector = None
+        if health_wait_reported and active == platform_child:
+            platform_selector = int.from_bytes(cpu.mem_read(0xd1000001, 2), "little")
         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True,
                                        ready_tasks=tasks, after_client_retries=True, after_filesystem=True,
                                        filename=filenames[partition], has_shared_boot_fyi=True, pjfs_parent=pjfs_parent,
@@ -428,7 +436,9 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                                        paired_client=paired_client,
                                        waiting_receives=reposted,
                                        synthetic_sram=sram if worker_selected else None,
-                                       health_platform=board_lookup_reported and active == health)
+                                       health_platform=board_lookup_reported and active == health,
+                                       svcsilo_board_word=svcsilo_board_word if health_wait_reported and active == provider else None,
+                                       xeplat_selector=platform_selector, platform_task=platform_child)
         events.extend(turn)
         if reposted is not None:
             replacement, = reposted
@@ -473,6 +483,17 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                 events.append(dict(event="cold platform task acquired third board region",
                                    task=platform_child, name=name, handle=row["handle"], target=row["target"]))
                 platform_board_regions_acquired = True
+            if active == platform_child and name == "debug_fyi":
+                assert health_wait_reported and platform_board_regions_acquired and status == 138
+                reads = [entry["physical"] for entry in turn if entry["event"] == "synthetic xeplat register read"]
+                assert reads == [0xd1000002, 0xd1000001, 0x800f0008, 0xc00000a0]
+                platform_registers_read = True
+            if active == provider and name == "MRSRAM_ASM":
+                assert platform_registers_read and status == 0 and svcsilo_board_word is not None
+                semaphore, = (entry for entry in turn if entry["event"] == "native svcsILO semaphore acquire")
+                events.append(dict(event="exploratory cold platform board reads completed", task=platform_child,
+                                   svcsilo=provider, sram_target=row["target"], semaphore=semaphore["handle"]))
+                return events
             if name in retry_intervals and status == 138:
                 pending_retries[active] = row
             if active in targets and name == CLIENT_SERVICE:
@@ -510,15 +531,20 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             events.append(dict(event="cold platform task activated during board setup", health=health, svcsilo=provider,
                                platform_child=platform_child, svcsilo_mr802f0=svcsilo_mr802f0))
             platform_activation_reported = True
-        if platform_board_regions_acquired and stackvas_pjfs_replied and active == health and prior:
+        if not health_wait_reported and platform_board_regions_acquired and stackvas_pjfs_replied and active == health and prior:
             assert prior["name"] == "xeplat_service"
             switch = turn[-1]
             assert switch["event"] == "native task switch" and (switch["operation"], switch["state"]) == (153, 21)
             events.append(dict(event="cold HEALTH waiting for platform service after board lookups",
                                task=health, platform_child=platform_child, next_task=switch["next_task"],
                                timer=switch["handle"], remaining_q32=interval))
-            return events
-    raise AssertionError("Cold startup did not reach HEALTH's wait after the platform task acquired its board regions")
+            if svcsilo_board_word is None:
+                return events
+            health_wait_reported = True
+            retry_intervals["debug_fyi"] = 1 << 29
+            events.append(dict(event="exploratory svcsILO startup register input",
+                               physical=0x802f002c, value=svcsilo_board_word))
+    raise AssertionError("Cold startup did not reach the selected platform checkpoint")
 
 
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
@@ -1365,7 +1391,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             readings_lookup: tuple[str, int, int] | None = None,
                             register_readings_bmc: bool = False,
                             lookup_health_service: bool = False,
-                            runtime_filesystem_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
+                            runtime_filesystem_sends: list[ClientSend] | None = None,
+                            svcsilo_board_word: int | None = None,
+                            platform_task: int = 0) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1595,6 +1623,28 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            physical=physical + offset, size=size, value=value))
         return value
 
+    def read_svcsilo_board(machine: Uc, offset: int, size: int, physical: int) -> int:
+        """Supply the boot revision and the explicit exploratory register sample."""
+        pc = machine.reg_read(UC_ARM_REG_PC)
+        if physical == 0xc0000000:
+            assert (pc, offset, size) == (0x4564c, 0xc, 2)
+            value = int.from_bytes(cpu.mem_read(physical + offset, size), "little")
+        else:
+            assert physical == 0x802f0000 and (pc, offset, size) == (0x10f34, 0x2c, 4)
+            assert svcsilo_board_word is not None
+            value = svcsilo_board_word
+        events.append(dict(event="exploratory svcsILO board read", task=task, pc=pc,
+                           physical=physical + offset, size=size, value=value))
+        return value
+
+    def observe_svcsilo_board_write(machine: Uc, offset: int, size: int, value: int, physical: int) -> None:
+        """Record the native store without simulating physical peripheral effects."""
+        pc = machine.reg_read(UC_ARM_REG_PC)
+        assert physical == 0x802f0000 and (pc, offset, size) == (0x10f44, 0x2c, 4)
+        assert svcsilo_board_word is not None and value == 0x33810000 | (svcsilo_board_word & 0xffff)
+        events.append(dict(event="exploratory svcsILO board write", task=task, pc=pc,
+                           physical=physical + offset, size=size, value=value))
+
     platform_send: PlatformSend | None = None
     readings_probe: DeviceReadingsProbe | None = None
     readings_registration: ReadingsSemaphoreRegistration | None = None
@@ -1622,7 +1672,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 return True
         if after_filesystem and partition == 17 and page == prefix + 0x1f14000:
             pc = machine.reg_read(UC_ARM_REG_PC)
-            assert machine is guest and current == task and word(object_record(56) + 16) == task
+            worker = platform_task if tcpip_endpoint else word(object_record(56) + 16)
+            assert machine is guest and current == task == worker
             assert (access, size, pc, address - page) == (UC_MEM_READ_UNMAPPED, 1, 0x112a8, 2)
             assert machine.reg_read(UC_ARM_REG_R5) == address - prefix
             assert machine.mem_read(prefix + pc, 4) == struct.pack("<I", 0xe5d50000)
@@ -1641,9 +1692,16 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         if after_filesystem and partition == 17 and xeplat_selector is not None and machine is guest and (
                 address in (prefix + 0x1f01008, prefix + 0x1f100a0)):
             physical = 0x800f0000 if address - page == 8 else 0xc0000000
-            assert current == task and word(object_record(56) + 16) == task
+            worker = platform_task if tcpip_endpoint else word(object_record(56) + 16)
+            assert current == task == worker
             assert access == UC_MEM_READ_UNMAPPED and page_descriptor(cpu, page) == physical | 0xff2
             guest.mmio_map(page, 4096, read_xeplat_peer, physical, reject_i2c_write, 0)
+            return True
+        if svcsilo_board_word is not None and machine is guest and page in (prefix + 0x1f03000, prefix + 0x1f10000):
+            physical = 0x802f0000 if page == prefix + 0x1f03000 else 0xc0000000
+            assert current == task and partition == 25 and access == UC_MEM_READ_UNMAPPED
+            assert page_descriptor(cpu, page) == physical | 0xff2
+            guest.mmio_map(page, 4096, read_svcsilo_board, physical, observe_svcsilo_board_write, physical)
             return True
         if tcpip_endpoint and partition in (24, 34, 40) and machine is guest and page == prefix + 0x1f10000:
             pc = machine.reg_read(UC_ARM_REG_PC)
@@ -2337,7 +2395,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     sender_packet = SenderPacket(prefix + local, bytes(guest.mem_read(prefix + local, 16)), prefix + payload, packet)
                     copy_source_hook = cpu.hook_add(UC_HOOK_MEM_READ, observe_stack_copy, begin=prefix + payload, end=prefix + payload)
                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
-                elif (partition in (10, 13, 17, 22) or (tcpip_endpoint and partition == 34)) and local >= word(task + 0x1f0):
+                elif (partition in (10, 13, 17, 22) or (tcpip_endpoint and partition in (34, 46))) and local >= word(task + 0x1f0):
                     # This registration uses the partition's writable image region and a separate stack payload.
                     matches = [struct.unpack("<8I", cpu.mem_read(regions + i * 32, 32)) for i in range(region_count)]
                     region_row, = [r for r in matches if r[0] == 1 and r[2] <= local <= r[2] + r[3] - 48]
@@ -2355,6 +2413,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     elif partition == 34:
                         assert region_row[2:5] == (0x15f000, 0x56000, 433)
                         registration_name, registration_handle, registration_label = "blackbox_VAS", 0, "BLACKBOX bootstrap"
+                    elif partition == 46:
+                        assert region_row[2:5] == (0x39000, 0x20000, 590)
+                        registration_name, registration_handle, registration_label = "uefi_VAS", 0, "UEFI bootstrap"
                     elif partition == 10:
                         assert region_row[2:5] == (0x43000, 0x10000, 161)
                         registration_name, registration_handle, registration_label = "backup_service", 66, "backup service"
@@ -2550,7 +2611,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 seconds, fraction = struct.unpack("<2I", guest.mem_read(prefix + packet, 8))
                 assert (seconds << 32) + fraction == interval_q32 and guest.mem_read(prefix + packet + 28, 4) == struct.pack("<I", 2)
                 runtime_timer = handle
-            if (armed_handle or backup_startup or (reply_address and (partition != 22 or handle == 78))) and operation == 153:
+            svcsilo_semaphore = 0
+            if svcsilo_board_word is not None and operation == 153:
+                candidate = object_record(handle)
+                if word(candidate) == handle << 6 | 9:
+                    svcsilo_semaphore = candidate
+                    assert word(candidate + 28) == word(candidate + 32) == 0
+            if (not svcsilo_semaphore and operation == 153
+                    and (armed_handle or backup_startup or (reply_address and (partition != 22 or handle == 78)))):
                 if armed_handle:
                     assert handle == armed_handle and all(row.get("operation") != 70 for row in events)
                 else:
@@ -2947,7 +3015,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 if tcpip_endpoint and any(row["event"] == "native InetServer transfer unpaired" for row in events):
                     assert operation == 152 and word(task + 0x158) == 0
                     return events
-                if tcpip_endpoint and partition in (17, 26) and not reply_address and operation == 153:
+                if tcpip_endpoint and partition in (2, 17, 26) and not reply_address and operation == 153:
                     record = object_record(handle)
                     assert word(record) == handle << 6 | 7 and word(task + 0x158) == 21
                     assert word(record + 48) == 0x200ef33c
@@ -2955,11 +3023,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     remaining = ((word(record + 32) - seconds) << 32) + word(record + 36) - fraction
                     assert remaining > 0 and any(row.get("operation") == 70 and row.get("handle") == handle
                                                  and row.get("status") == 0 for row in events)
-                    label = "svcsHost timer wait" if partition == 17 else "network task timer wait"
-                    events.append(dict(event=f"native {label}", task=task, handle=handle,
+                    label = {2: "STACKVAS", 17: "svcsHost", 26: "network task"}[partition]
+                    events.append(dict(event=f"native {label} timer wait", task=task, handle=handle,
                                        record=record, remaining_q32=remaining))
                     return events
-                if after_filesystem and not reply_address and reply is None:
+                if after_filesystem and reply is None and (not reply_address or (
+                        svcsilo_board_word is not None and (handle, operation) == (5, 152))):
                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
                     if sender_packet is not None:
                         if copy_source_hook is not None:
@@ -2970,7 +3039,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             events.append(dict(event="service name removal reply", name=removed_name, task=task,
                                                response_word=138, descriptor=local, selected=selected))
                             return events
-                        assert partition in (10, 13, 22, 34) and copied and word(task + 0x118) == request
+                        assert partition in (10, 13, 22, 34, 46) and copied and word(task + 0x118) == request
                         assert word(request + 36) == local + 32 and word(request + 40) == 0
                         struct.pack_into("<8I", link_page, local % 4096 + 16, 66, registration_handle, 0, 1, 128, 0, 1024, 1)
                         assert cpu.mem_read(physical & ~4095, 4096) == link_page
@@ -2998,6 +3067,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
+            if svcsilo_semaphore:
+                assert result == 0 and word(task + 0x158) == 0
+                depth, owner = struct.unpack("<2I", cpu.mem_read(svcsilo_semaphore + 28, 8))
+                assert (depth, owner) == (1, task)
+                events.append(dict(event="native svcsILO semaphore acquire", task=task, handle=handle,
+                                   record=svcsilo_semaphore, owner=owner, depth=depth))
             if readings_registration is not None:
                 assert copied and result == 0
                 events.append(readings_registration.complete(cpu, task, request))

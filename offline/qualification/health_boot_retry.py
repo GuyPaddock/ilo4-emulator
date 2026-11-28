@@ -29,7 +29,8 @@ def check_cold_health_pjfs(cpu: Uc, image: bytes, partitions: int, dram_base: in
                            dram: ctypes.Array[ctypes.c_char], inet_server: int,
                            startup: list[dict[str, int | str]],
                            finish_pjfs_clients: bool = False,
-                           tcpip_endpoint: int = 0) -> list[dict[str, int | str]]:
+                           tcpip_endpoint: int = 0,
+                           svcsilo_board_word: int | None = None) -> list[dict[str, int | str]]:
     """Follow stock clock delivery, ResourceManager lookup replies and PJFS sends."""
     tasks = {int(row["task"]): int(row["partition"]) for row in startup if row["event"] == "initial task frame"}
     health, = (task for task, partition in tasks.items() if partition == 8)
@@ -70,7 +71,8 @@ def check_cold_health_pjfs(cpu: Uc, image: bytes, partitions: int, dram_base: in
                                            sram_fill=0 if finish_pjfs_clients else None,
                                            i2c_inputs=(board_sample, 5) if finish_pjfs_clients else None,
                                            dhcp_counter=12885025344 if finish_pjfs_clients else None,
-                                           inet_server=inet_server, tcpip_endpoint=tcpip_endpoint))
+                                           inet_server=inet_server, tcpip_endpoint=tcpip_endpoint,
+                                           svcsilo_board_word=svcsilo_board_word))
     return events
 
 

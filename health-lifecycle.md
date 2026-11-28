@@ -1073,12 +1073,17 @@ The scheduler dispatches the platform child at `0x1125c`. Its first `MRD1000` lo
 
 The platform child resumes and acquires `MR800F0` and `MRC0000` with handles 63 and 64. STACKVAS submits PJFS command 20 for `i:/vol0/cfg`. The stock worker returns a 16-byte status block and a 128-byte result to the original request. BLACKBOX and HEALTH read the modeled revision halfword at `0xc000000c` and each look up `xeplat_service`. HEALTH receives status 138, arms a native 125 ms timer, and yields to `svcsILO`. The platform child's board reads and endpoint publication remain open in this cold replay, along with `iLOService` publication and the fan worker's first pass. [Cold application and platform dispatch trace](evidence/lifecycle/kernel-network-health-libc.ndjson.gz)
 
-An exploratory continuation gives `svcsILO` a zero sample for the 32-bit load at physical `0x802f002c`. Its next write there is `0x33810000`, which the stock instructions form by replacing the loaded word's upper half. The platform worker subsequently reads both selector bytes at `0xd1000002/1`, the byte at `0x800f0008`, and the word at `0xc00000a0` before requesting `debug_fyi`. The probe uses the existing synthetic platform inputs. The physical value and peripheral effects of the `svcsILO` register are still unverified.
+The optional `--svcsilo-board-word 0` continuation supplies an experimental value for the 32-bit load at physical `0x802f002c`. Stock instructions preserve the low 16 bits and write `0x3381` in the upper half. The board model traces the store and supplies no physical peripheral effects. The platform worker reads the synthetic selector bytes at `0xd1000002` and `0xd1000001`, then reads `0x800f0008` and `0xc00000a0` before looking up `debug_fyi`. The ResourceManager returns status 138. [Exploratory platform trace](evidence/lifecycle/kernel-network-platform-registers.ndjson.gz)
+
+The same replay observes UEFI's `uefi_VAS` registration and STACKVAS's one-second timer wait. After its own `debug_fyi` reply, `svcsILO` calls operation 153 on a class-9 object. The kernel returns immediately, records `svcsILO` as the owner and sets acquisition depth to one. The application then requests `MRSRAM_ASM`, and the ResourceManager returns a reference to the stock `0xd0000000–0xd0007fff` region. The exploratory trace stops at the lookup reply.
 
 ```sh
 python -B offline/qualification/check_kernel_network_boot.py /path/to/firmware.bin eeprom \
   --through-health-network > /tmp/holoshed-kernel-network-health-libc.ndjson
 gzip -dc evidence/lifecycle/kernel-network-health-libc.ndjson.gz | cmp - /tmp/holoshed-kernel-network-health-libc.ndjson
+python -B offline/qualification/check_kernel_network_boot.py /path/to/firmware.bin eeprom \
+  --through-health-network --svcsilo-board-word 0 > /tmp/holoshed-kernel-network-platform-registers.ndjson
+gzip -dc evidence/lifecycle/kernel-network-platform-registers.ndjson.gz | cmp - /tmp/holoshed-kernel-network-platform-registers.ndjson
 ```
 
 The checked run now continues through HEALTH's first libc retry. The emulator delivers six earlier native deadlines before HEALTH's 62.5 ms timer. The stock kernel makes HEALTH runnable at priority 255 and first selects partition 44 at the same priority. The verifier checks the successor against the priorities captured when tasks entered their timer waits. Dispatch and service replies come from the stock kernel. The model supplies counter samples at explicit application checkpoints.

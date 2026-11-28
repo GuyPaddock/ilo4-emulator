@@ -88,7 +88,8 @@ def run_image_requests(cpu: Uc, idle: int, counter: BoardCounter, trace: ImageBo
 def check_network_application_boot(cpu: Uc, namespace: int, counter: BoardCounter, clock_hook: int,
                                    dram: ctypes.Array[ctypes.c_char], inet_server: int,
                                    finish_pjfs_clients: bool = False,
-                                   tcpip_endpoint: int = 0) -> list[dict[str, int | str]]:
+                                   tcpip_endpoint: int = 0,
+                                   svcsilo_board_word: int | None = None) -> list[dict[str, int | str]]:
     """Verify native image loading and startup using the network boot machine."""
     first_task = 128 + word(cpu, 0x203b5b0c)
     root = word(cpu, local_slot(cpu, namespace, first_task) + 16)
@@ -106,5 +107,5 @@ def check_network_application_boot(cpu: Uc, namespace: int, counter: BoardCounte
     trace.events.extend(startup)
     trace.events.extend(check_cold_health_pjfs(cpu, image, partition_table, namespace, dram, inet_server,
                                                startup, finish_pjfs_clients=finish_pjfs_clients,
-                                               tcpip_endpoint=tcpip_endpoint))
+                                               tcpip_endpoint=tcpip_endpoint, svcsilo_board_word=svcsilo_board_word))
     return trace.events

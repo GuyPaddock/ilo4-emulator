@@ -150,7 +150,8 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
                             through_publication: bool = False,
                             through_application: bool = False,
                             finish_pjfs_clients: bool = False,
-                            through_health_network: bool = False) -> list[dict[str, int | str]]:
+                            through_health_network: bool = False,
+                            svcsilo_board_word: int | None = None) -> list[dict[str, int | str]]:
     """Compare the firmware's PHY and MAC outcomes through root construction.
 
     Args:
@@ -161,12 +162,14 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
         through_application: Continue the same run through native application startup and PJFS registration.
         finish_pjfs_clients: Also complete the initial queued PJFS exchanges on modeled configuration SRAM.
         through_health_network: Continue through the native board lookups and HEALTH's platform wait.
+        svcsilo_board_word: Optionally continue with this experimental initial board-register value.
 
     Returns:
         Deterministic trace of native calls, observed allocations and model inputs.
     """
     assert through_application or not finish_pjfs_clients
     assert finish_pjfs_clients or not through_health_network
+    assert svcsilo_board_word is None or through_health_network and 0 <= svcsilo_board_word < 1 << 32
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     initialize_cache_geometry(cpu)
     ram = ctypes.create_string_buffer(0x28000000 - 0x221bd000)
@@ -236,7 +239,8 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
         if through_application:
             endpoint = service.client_endpoint(cpu) if through_health_network else 0
             events.extend(check_network_application_boot(cpu, namespace, counter, clock_hook, ram, service.server_task,
-                                                         finish_pjfs_clients=finish_pjfs_clients, tcpip_endpoint=endpoint))
+                                                         finish_pjfs_clients=finish_pjfs_clients, tcpip_endpoint=endpoint,
+                                                         svcsilo_board_word=svcsilo_board_word))
     return events
 
 
@@ -303,8 +307,12 @@ if __name__ == "__main__":
     limit.add_argument("--through-pjfs", action="store_true",
                        help="also complete the queued PJFS startup replies with modeled configuration SRAM")
     limit.add_argument("--through-health-network", action="store_true",
-                       help="also follow native HEALTH board setup and the platform task's first lookup")
+                       help="also follow native HEALTH board setup through the platform wait")
+    parser.add_argument("--svcsilo-board-word", type=int, metavar="UINT32",
+                        help="supply a synthetic decimal startup-register value and explore subsequent platform reads")
     args = parser.parse_args()
+    if args.svcsilo_board_word is not None and (not args.through_health_network or not 0 <= args.svcsilo_board_word < 1 << 32):
+        parser.error("--svcsilo-board-word requires --through-health-network and an unsigned 32-bit value")
     finish_pjfs_clients = args.through_pjfs or args.through_health_network
     through_application = args.through_application or finish_pjfs_clients
     if (args.through_publication or through_application) and args.scenario != "eeprom":
@@ -312,5 +320,6 @@ if __name__ == "__main__":
     for event in run_kernel_network_boot(load_kernel(args.firmware), produce_board_page(args.firmware, 0x1b1c, 0),
                                          args.scenario, args.through_publication, through_application,
                                          finish_pjfs_clients=finish_pjfs_clients,
-                                         through_health_network=args.through_health_network):
+                                         through_health_network=args.through_health_network,
+                                         svcsilo_board_word=args.svcsilo_board_word):
         print(json.dumps(event))
