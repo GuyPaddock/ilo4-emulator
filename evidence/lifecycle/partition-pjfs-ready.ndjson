@@ -5342,3 +5342,180 @@
 {"event": "HEALTH PJFS send blocked", "endpoint": 640981888, "peer": 584340544, "request": 578634496, "descriptor": 1404368}
 {"event": "PJFS client reference received", "task": 592142336, "handle": 62, "endpoint": 640981888}
 {"event": "native task switch", "state": 21, "priority": 255, "partition": 8, "task": 581062656, "handle": 67, "operation": 152, "resume": 24644136, "next_task": 592142336, "pc": 24644136, "sp": 453980, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 15, "task": 592142336, "prefix": 469762048, "entry": 24644136, "physical": 589557760, "sha256": "93a27c99d88928e2c84a06e992109aaa577e415c41ea0a55ff1fa733f92f0f40"}
+{"event": "PJFS client reference received", "task": 583901184, "handle": 67, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 15, "task": 592142336, "handle": 62, "operation": 152, "resume": 24644136, "next_task": 583901184, "pc": 24644136, "sp": 994652, "pages": 9}
+{"event": "partition resumed with verified initial mapping", "partition": 11, "task": 583901184, "prefix": 503316480, "entry": 24644136, "physical": 582303744, "sha256": "151b9711a2009c0d7248c0d43762692be06986f852148ef3ff357b2f3de4787c"}
+{"event": "PJFS client reference received", "task": 605196288, "handle": 46, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 11, "task": 583901184, "handle": 67, "operation": 152, "resume": 24644136, "next_task": 605196288, "pc": 24644136, "sp": 253276, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 26, "task": 605196288, "prefix": 33554432, "entry": 24644136, "physical": 604745728, "sha256": "a8bfbd4373853383cf25884077d83909ae113218e74b2179d9b7bec03faff7e2"}
+{"event": "PJFS client reference received", "task": 607039488, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 26, "task": 605196288, "handle": 46, "operation": 152, "resume": 24644136, "next_task": 607039488, "pc": 24644136, "sp": 224604, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 28, "task": 607039488, "prefix": 67108864, "entry": 24644136, "physical": 606507008, "sha256": "2d376504a3c8bc895efca842d6892e4cbdde66f017d6010df3a9cf7df01769e1"}
+{"event": "PJFS client reference received", "task": 621387776, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 28, "task": 607039488, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 621387776, "pc": 24644136, "sp": 228700, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 38, "task": 621387776, "prefix": 100663296, "entry": 24644136, "physical": 621043712, "sha256": "a20d65a1b8faf5df0ad04f305dc359f022c2971436bc8e131427f37cff806e07"}
+{"event": "PJFS client reference received", "task": 634208256, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 38, "task": 621387776, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 634208256, "pc": 24644136, "sp": 417116, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 42, "task": 634208256, "prefix": 167772160, "entry": 24644136, "physical": 632729600, "sha256": "e3cb0bbadd21d1d680f51d4455130e458e57d38d59323e2781db4ee87a7309de"}
+{"event": "PJFS client reference received", "task": 636346368, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 42, "task": 634208256, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 636346368, "pc": 24644136, "sp": 445788, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 44, "task": 636346368, "prefix": 234881024, "entry": 24644136, "physical": 634908672, "sha256": "740a4a2d6fbf82bcaeb1ff635ab6da7d50f9f64f2343e618b20a5b9e86141d31"}
+{"event": "PJFS client reference received", "task": 634900480, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 44, "task": 636346368, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 634900480, "pc": 24644136, "sp": 413020, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 43, "task": 634900480, "prefix": 369098752, "entry": 24644136, "physical": 634216448, "sha256": "66dc6b54b31909556452b1c7a775dd316ed00e8f27e79f0af351f04e03e54876"}
+{"event": "PJFS client reference received", "task": 622370816, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 43, "task": 634900480, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 622370816, "pc": 24644136, "sp": 474460, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 39, "task": 622370816, "prefix": 402653184, "entry": 24644136, "physical": 621395968, "sha256": "0c81bc8731063d46ada0778c27c8399b28778135c98cab1bb58815730ba5b3d2"}
+{"event": "PJFS client reference received", "task": 632721408, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 39, "task": 622370816, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 632721408, "pc": 24644136, "sp": 2334044, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 41, "task": 632721408, "prefix": 335544320, "entry": 24644136, "physical": 628498432, "sha256": "c28f1a0f9c4b92f1f55d0e8486a142aaa1c557ee280871327b320957062057ce"}
+{"event": "PJFS client reference received", "task": 628490240, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 41, "task": 632721408, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 628490240, "pc": 24644136, "sp": 2669916, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 40, "task": 628490240, "prefix": 134217728, "entry": 24644136, "physical": 622379008, "sha256": "a5e64e80188ec3a04c782a59620baa0b1e5af09adb4161d1ac2ef7821ca35744"}
+{"event": "PJFS client reference received", "task": 610529280, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 40, "task": 628490240, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 610529280, "pc": 24644136, "sp": 900444, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 29, "task": 610529280, "prefix": 201326592, "entry": 24644136, "physical": 607047680, "sha256": "a92e753cfd8e0bc2035e662a7346e6303f0fb7dfb530e058e18716dba01a7bbe"}
+{"event": "PJFS client reference received", "task": 620068864, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 29, "task": 610529280, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 620068864, "pc": 24644136, "sp": 2092380, "pages": 9}
+{"event": "partition resumed with verified initial mapping", "partition": 35, "task": 620068864, "prefix": 268435456, "entry": 24644136, "physical": 616632320, "sha256": "6eb6def2d23ee3ecba737a6719b20b6c4ae1d0ac7f303a0562554820b105d241"}
+{"event": "PJFS client reference received", "task": 621035520, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 35, "task": 620068864, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 621035520, "pc": 24644136, "sp": 228700, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 37, "task": 621035520, "prefix": 301989888, "entry": 24644136, "physical": 620568576, "sha256": "b5f5ee910a69b3057675276642ac0f42f904166857d294caafedf19602b1b2fa"}
+{"event": "PJFS client reference received", "task": 620560384, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 37, "task": 621035520, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 620560384, "pc": 24644136, "sp": 314716, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 36, "task": 620560384, "prefix": 436207616, "entry": 24644136, "physical": 620077056, "sha256": "a9f757f59039c2df4c52945964c0e214e5e7759bd9474c6d37f9e3ec10be3de6"}
+{"event": "PJFS client reference received", "task": 611414016, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 36, "task": 620560384, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 611414016, "pc": 24644136, "sp": 474460, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 30, "task": 611414016, "prefix": 469762048, "entry": 24644136, "physical": 610537472, "sha256": "3e784b5f5e0f3c188c7064ebb41c99187b2423fe1e7ac41f1af3a4d3cf2b3518"}
+{"event": "PJFS client reference received", "task": 614412288, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 30, "task": 611414016, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 614412288, "pc": 24644136, "sp": 1043804, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 33, "task": 614412288, "prefix": 503316480, "entry": 24644136, "physical": 612212736, "sha256": "a8321378ed76b63e3cfc0f40919c55aa1559ecb9ff059f5a2d1898da7e3b2150"}
+{"event": "PJFS client reference received", "task": 611885056, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 33, "task": 614412288, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 611885056, "pc": 24644136, "sp": 261468, "pages": 9}
+{"event": "partition resumed with verified initial mapping", "partition": 31, "task": 611885056, "prefix": 33554432, "entry": 24644136, "physical": 611422208, "sha256": "7b94a9d438351d69b64d3c672e233d26f6d710f227651d0a828a633909375fe2"}
+{"event": "PJFS client reference received", "task": 593604608, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 31, "task": 611885056, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 593604608, "pc": 24644136, "sp": 339292, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 17, "task": 593604608, "prefix": 67108864, "entry": 24644136, "physical": 592867328, "sha256": "5d6cf85991f87d2a64d82de1578e43e169da43f0b3988e3cdfbed015490df515"}
+{"event": "PJFS client reference received", "task": 595935232, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 17, "task": 593604608, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 595935232, "pc": 24644136, "sp": 1031516, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 19, "task": 595935232, "prefix": 100663296, "entry": 24644136, "physical": 593948672, "sha256": "8b9c9d1cc409f875e1427d5401d6a5b450ef749412d00480d5ec1942b863d59b"}
+{"event": "PJFS client reference received", "task": 601370624, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 19, "task": 595935232, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 601370624, "pc": 24644136, "sp": 310620, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 23, "task": 601370624, "prefix": 167772160, "entry": 24644136, "physical": 599613440, "sha256": "9348279882b2ee08840cdbc51f064029f2e18f79a88b747bf3125c67c58f175a"}
+{"event": "PJFS client reference received", "task": 604733440, "handle": 50, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 23, "task": 601370624, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 604733440, "pc": 24644136, "sp": 376156, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 25, "task": 604733440, "prefix": 234881024, "entry": 24644136, "physical": 603688960, "sha256": "28dbf7dbcfbbf5bee6ffd82378026998ae43e94b0fcc2d48a62a99eff449bd52"}
+{"event": "PJFS client reference received", "task": 603680768, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 25, "task": 604733440, "handle": 50, "operation": 152, "resume": 24644136, "next_task": 603680768, "pc": 24644136, "sp": 818524, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 24, "task": 603680768, "prefix": 369098752, "entry": 24644136, "physical": 601378816, "sha256": "da8f932fc30d69bd50c045ce12afd4e7fb060873bcb49700f3baaeb604844f4a"}
+{"event": "PJFS client reference received", "task": 597217280, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 24, "task": 603680768, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 597217280, "pc": 24644136, "sp": 781660, "pages": 8}
+{"event": "partition resumed with verified initial mapping", "partition": 20, "task": 597217280, "prefix": 402653184, "entry": 24644136, "physical": 595943424, "sha256": "e40b2ecb76872140d5a0651db8c15d92206559d3482d1682f463712fcb81fa48"}
+{"event": "PJFS client reference received", "task": 599605248, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 20, "task": 597217280, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 599605248, "pc": 24644136, "sp": 245084, "pages": 9}
+{"event": "partition resumed with verified initial mapping", "partition": 22, "task": 599605248, "prefix": 335544320, "entry": 24644136, "physical": 599007232, "sha256": "5685722e28d5d991486a0df6ea3268d7ed47e328eea79f92c4408364789b9930"}
+{"event": "PJFS client reference received", "task": 598999040, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 22, "task": 599605248, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 598999040, "pc": 24644136, "sp": 1260892, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 21, "task": 598999040, "prefix": 134217728, "entry": 24644136, "physical": 597225472, "sha256": "f5feb78abda480cae4d7c00c97e56fc8eee267b56c207cba43b91edd91564d36"}
+{"event": "PJFS client reference received", "task": 581828608, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 21, "task": 598999040, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 581828608, "pc": 24644136, "sp": 494940, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 9, "task": 581828608, "prefix": 201326592, "entry": 24644136, "physical": 581070848, "sha256": "12c42791e6651aef55b10a0be1309392cb655205ec4346101317d84fcaddcdc9"}
+{"event": "PJFS client reference received", "task": 582295552, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 9, "task": 581828608, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 582295552, "pc": 24644136, "sp": 273756, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 10, "task": 582295552, "prefix": 268435456, "entry": 24644136, "physical": 581836800, "sha256": "48f2274a11dc203ac7eccaaa80eab51da2cfcb5bd5bb1b236652894f518ba72c"}
+{"event": "PJFS client reference received", "task": 592859136, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 10, "task": 582295552, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 592859136, "pc": 24644136, "sp": 310620, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 16, "task": 592859136, "prefix": 301989888, "entry": 24644136, "physical": 592150528, "sha256": "92bab92ac36b1cd50ec4e117a2b0d6e44d2783b8f2ab668f34f2228642c8b52c"}
+{"event": "PJFS client reference received", "task": 589389824, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 16, "task": 592859136, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 589389824, "pc": 24644136, "sp": 867676, "pages": 9}
+{"event": "partition resumed with verified initial mapping", "partition": 13, "task": 589389824, "prefix": 436207616, "entry": 24644136, "physical": 584351744, "sha256": "1a52cc4c9da79b8b5a49224870970fb5a86c9932aa9c98f447f99dee3c326ff7"}
+{"event": "PJFS client reference received", "task": 575262720, "handle": 48, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 13, "task": 589389824, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 575262720, "pc": 24644136, "sp": 380252, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 1, "task": 575262720, "prefix": 469762048, "entry": 24644136, "physical": 670994432, "sha256": "e5e7737dbcc37dee5c36a968724b72ab26a26365146979409a0d3f7c12c3ed98"}
+{"event": "PJFS client reference received", "task": 575778816, "handle": 46, "endpoint": 640981888}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 1, "task": 575262720, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 575778816, "pc": 24644136, "sp": 261468, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 2, "task": 575778816, "prefix": 503316480, "entry": 24644136, "physical": 575270912, "sha256": "d84674ed97567f652ad181c958fb2294c4b065d06c7b055fd5492f3b3222eaf9"}
+{"event": "native task switch", "state": 21, "priority": 255, "partition": 2, "task": 575778816, "handle": 46, "operation": 152, "resume": 24644136, "next_task": 593940480, "pc": 24644136, "sp": 290264, "pages": 10}
+{"event": "partition resumed with verified initial mapping", "partition": 18, "task": 593940480, "prefix": 33554432, "entry": 24644136, "physical": 593612800, "sha256": "3b5f923e397ec77d26c9ea9228c2793904c2137ed49665115ed412ffedd6c36c"}
+{"event": "initial task supervisor reply", "partition": 18, "handle": 46, "operation": 8, "resume": 24644208, "status": 0, "r3": 1287}
+{"event": "initial task supervisor reply", "partition": 18, "handle": 12, "operation": 22, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 18, "handle": 12, "operation": 20, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 18, "handle": 12, "operation": 21, "resume": 24644136, "status": 0, "r3": 46}
+{"event": "initial task supervisor reply", "partition": 18, "handle": 1, "operation": 0, "resume": 24644208, "status": 0, "r3": 2}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 18, "task": 593940480, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 576368640, "pc": 24644136, "sp": 130256, "pages": 23}
+{"event": "partition resumed with verified initial mapping", "partition": 4, "task": 576368640, "prefix": 67108864, "entry": 24644136, "physical": 576159744, "sha256": "5447d597656b4f86a922fe7a1b889aa91442268fd7a6d1d15f631826c1904592"}
+{"event": "initial task supervisor reply", "partition": 4, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 4, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 4, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 130432}
+{"event": "native task switch", "state": 21, "priority": 127, "partition": 4, "task": 576368640, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 577011712, "pc": 24644136, "sp": 93456, "pages": 8}
+{"event": "partition resumed with verified initial mapping", "partition": 6, "task": 577011712, "prefix": 100663296, "entry": 24644136, "physical": 576823296, "sha256": "ad70179832e8e3e8a12e5f320e315ba0c8c6e3a3746d9962200c00061834f426"}
+{"event": "initial task supervisor reply", "partition": 6, "handle": 4, "operation": 63, "resume": 24644208, "status": 0, "r3": 52}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 6, "task": 577011712, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 584343552, "pc": 24644136, "sp": 314760, "pages": 20}
+{"event": "partition resumed with verified initial mapping", "partition": 12, "task": 584343552, "prefix": 167772160, "entry": 24644136, "physical": 583909376, "sha256": "a79d0d83928436ce64a707ffe42470f4a73a756882a0319f5467e6f05d07ee00"}
+{"event": "manager received sender payload", "size": 57, "pc": 537556312}
+{"event": "PJFS registration reply", "name": "PJFSServerConnection", "endpoint": 71, "transferred": 640982016, "retained": 640981888, "response_word": 0}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 12, "task": 584343552, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 589549568, "pc": 24644208, "sp": 114456, "pages": 17}
+{"event": "server registration with pending clients", "client": 640981888, "server": 640982016, "old_server": 584340544, "queue": 636351237, "health": 581062656, "request": 578634496, "cursor": 1404368}
+{"event": "partition resumed with verified initial mapping", "partition": 14, "task": 589549568, "prefix": 234881024, "entry": 24644208, "physical": 589398016, "sha256": "6f384c987cd14e6a31533847bafdacf556fd39ef8bf5afe7086b5749f5cd89a0"}
+{"event": "initial task supervisor reply", "partition": 14, "handle": 30, "operation": 22, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 14, "handle": 30, "operation": 20, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 14, "handle": 30, "operation": 21, "resume": 24644136, "status": 0, "r3": 46}
+{"event": "initial task supervisor reply", "partition": 14, "handle": 1, "operation": 0, "resume": 24644208, "status": 0, "r3": 2}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 14, "task": 589549568, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 593940480, "pc": 24644136, "sp": 289588, "pages": 23}
+{"event": "partition resumed with verified initial mapping", "partition": 18, "task": 593940480, "prefix": 33554432, "entry": 24644136, "physical": 593612800, "sha256": "3b5f923e397ec77d26c9ea9228c2793904c2137ed49665115ed412ffedd6c36c"}
+{"event": "initial task supervisor reply", "partition": 18, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 18, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 18, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 289728}
+{"event": "native task switch", "state": 21, "priority": 127, "partition": 18, "task": 593940480, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 577011712, "pc": 24644136, "sp": 93476, "pages": 8}
+{"event": "partition resumed with verified initial mapping", "partition": 6, "task": 577011712, "prefix": 100663296, "entry": 24644136, "physical": 576823296, "sha256": "ad70179832e8e3e8a12e5f320e315ba0c8c6e3a3746d9962200c00061834f426"}
+{"event": "initial task supervisor reply", "partition": 6, "handle": 1, "operation": 58, "resume": 24644208, "status": 0, "r3": 53}
+{"event": "manager received sender payload", "size": 24, "pc": 537556312}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 6, "task": 577011712, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 584343552, "pc": 24644136, "sp": 314760, "pages": 16}
+{"event": "partition resumed with verified initial mapping", "partition": 12, "task": 584343552, "prefix": 167772160, "entry": 24644136, "physical": 583909376, "sha256": "a79d0d83928436ce64a707ffe42470f4a73a756882a0319f5467e6f05d07ee00"}
+{"event": "PJFS received server reference", "handle": 72, "record": 584340608, "server": 640982016}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 12, "task": 584343552, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 589549568, "pc": 24644136, "sp": 113852, "pages": 17}
+{"event": "partition resumed with verified initial mapping", "partition": 14, "task": 589549568, "prefix": 234881024, "entry": 24644136, "physical": 589398016, "sha256": "6f384c987cd14e6a31533847bafdacf556fd39ef8bf5afe7086b5749f5cd89a0"}
+{"event": "initial task supervisor reply", "partition": 14, "handle": 6, "operation": 72, "resume": 24644208, "status": 0, "r3": 5}
+{"event": "initial task supervisor reply", "partition": 14, "handle": 6, "operation": 67, "resume": 24644208, "status": 0, "r3": 47}
+{"event": "initial task supervisor reply", "partition": 14, "handle": 47, "operation": 70, "resume": 24644108, "status": 0, "r3": 113984}
+{"event": "native task switch", "state": 21, "priority": 127, "partition": 14, "task": 589549568, "handle": 47, "operation": 153, "resume": 24644136, "next_task": 577011712, "pc": 24644136, "sp": 93472, "pages": 8}
+{"event": "partition resumed with verified initial mapping", "partition": 6, "task": 577011712, "prefix": 100663296, "entry": 24644136, "physical": 576823296, "sha256": "ad70179832e8e3e8a12e5f320e315ba0c8c6e3a3746d9962200c00061834f426"}
+{"event": "initial task supervisor reply", "partition": 6, "handle": 47, "operation": 59, "resume": 24644136, "status": 0, "r3": 53}
+{"event": "initial task supervisor reply", "partition": 6, "handle": 52, "operation": 59, "resume": 24644136, "status": 0, "r3": 51}
+{"event": "native task switch", "state": 21, "priority": 127, "partition": 6, "task": 577011712, "handle": 1, "operation": 56, "resume": 24644208, "next_task": 584343552, "pc": 24644136, "sp": 314724, "pages": 15}
+{"event": "partition resumed with verified initial mapping", "partition": 12, "task": 584343552, "prefix": 167772160, "entry": 24644136, "physical": 583909376, "sha256": "a79d0d83928436ce64a707ffe42470f4a73a756882a0319f5467e6f05d07ee00"}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 73}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 74}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 75}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 76}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 93, "resume": 24644208, "status": 0, "r3": 77}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 85, "resume": 24644208, "status": 0, "r3": 78}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 4, "operation": 94, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 4, "operation": 94, "resume": 24644208, "status": 0, "r3": 316246}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 4, "operation": 45, "resume": 24644108, "status": 0, "r3": 314688}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 4, "operation": 34, "resume": 24644208, "status": 0, "r3": 255}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 24, "resume": 24644208, "status": 0, "r3": 79}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 35, "resume": 24644136, "status": 0, "r3": 4}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 95, "resume": 24644208, "status": 0, "r3": 316246}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 92, "resume": 24644208, "status": 0, "r3": 314998}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 33, "resume": 24644136, "status": 0, "r3": 127}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 46, "resume": 24644108, "status": 0, "r3": 314560}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 105, "resume": 24644136, "status": 0, "r3": 317648}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 179, "resume": 24644108, "status": 0, "r3": 314556}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 179, "resume": 24644108, "status": 0, "r3": 314428}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 52, "resume": 24644136, "status": 0, "r3": 4}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 116, "resume": 24644208, "status": 0, "r3": 80}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 57, "resume": 24644108, "status": 0, "r3": 24788740}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 80, "operation": 133, "resume": 24644108, "status": 0, "r3": 1}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 141, "resume": 24644136, "status": 0, "r3": 24653628}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 137, "resume": 24644136, "status": 0, "r3": 256}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 85, "resume": 24644208, "status": 0, "r3": 81}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 79, "operation": 36, "resume": 24644108, "status": 0, "r3": 284032}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 78, "operation": 153, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 12, "handle": 1, "operation": 185, "resume": 24644208, "status": 0, "r3": 614400}
+{"event": "PJFS configuration SRAM read requested", "task": 584343552, "pc": 24652884, "handle": 72, "server": 640982016, "local": 397312, "physical": 3489701888, "mapped_pages": 54, "size": 4}
+{"event": "synthetic SRAM copy control", "pattern": "zero", "copied": 512, "distinct_bytes_read": 512, "source": 397312, "destination": 292352, "copy_sha256": "076a27c79e5ace2a3d47f9dd2e83e4ff6ea8872b3c2218f66c92b89b55f36560", "handle": 78, "operation": 88, "resume": 24644108}
+{"event": "synthetic SRAM copy control", "pattern": "ones", "copied": 512, "distinct_bytes_read": 512, "source": 397312, "destination": 292352, "copy_sha256": "9f56cda75fefeab90f6fa5d5ddc9601544b121732c5ecccab32e631060453a5d", "handle": 78, "operation": 88, "resume": 24644108}
+{"event": "synthetic SRAM copy control", "pattern": "indexed", "copied": 512, "distinct_bytes_read": 512, "source": 397312, "destination": 292352, "copy_sha256": "73c3bd408c5ee7948f7012628560f6560f03bb8fd01aa1ec420f083716e16f4c", "handle": 78, "operation": 88, "resume": 24644108}
+{"event": "PJFS service worker at first SRAM read", "name": "Worker_0_0", "parent": 584343552, "worker": 584302592, "handle": 79, "entry": 83504, "state": 4, "priority": 127}

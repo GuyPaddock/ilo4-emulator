@@ -5,12 +5,13 @@ import hashlib
 import struct
 from dataclasses import dataclass
 
-from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UC_MEM_WRITE_UNMAPPED, UC_MODE_ARM, Uc
+from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE, UC_MEM_READ_UNMAPPED, UC_MEM_WRITE_UNMAPPED, UC_ERR_READ_UNMAPPED, UC_MODE_ARM, Uc, UcError
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
 
 from initial_task_services import page_descriptor
+from pjfs_sram import check_sram_copy
 from retry_lookup import RetryLookups, local_slot
 from root_timer import check_retry_deadline
 from startup_region import SenderPacket, StartupRegion
@@ -156,6 +157,7 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
         assert (int.from_bytes(cpu.mem_read(request + 32, 4), "little") << 9) & 0xffffffff == health_parent
         events.append(dict(event="HEALTH lookup queued after PJFS registration", task=health_parent,
                            request=request, retained=retained, transferred=transferred))
+        client_sent = False
         for _ in range(2 * len(waiters)):
             assert selected in waiters
             turn = check_initial_partition(cpu, image, partitions, initial_partitions[selected], dram_base,
@@ -164,11 +166,65 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
             if selected == health_parent:
                 assert lookups.health_handle and turn[-1]["handle"] == lookups.health_handle
                 assert turn[-1]["operation"] == 152 and turn[-1]["state"] == 21
-                break
+                client_sent = True
             selected = int(turn[-1]["next_task"])
+            if selected not in waiters:
+                break
         else:
-            raise AssertionError("HEALTH did not use its returned PJFS reference")
+            raise AssertionError("Retry waiters did not finish sending")
+        assert client_sent and not lookups.requests
+        events.extend(check_server_registration(cpu, image, partitions, dram_base, dram, runnable_tasks,
+                                                pending, health_parent, transferred, retained))
     return events
+
+
+def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base: int,
+                              dram: ctypes.Array[ctypes.c_char], tasks: dict[int, int],
+                              pending: dict[int, PendingReply], health: int,
+                              client: int, original_peer: int) -> list[dict[str, int | str]]:
+    """Follow the native scheduler while HEALTH waits for the server endpoint."""
+    def word(address: int) -> int:
+        return int.from_bytes(cpu.mem_read(address, 4), "little")
+
+    request = word(health + 0x124)
+    cursor = word(request + 36)
+    assert request and word(client + 16) == original_peer and word(original_peer + 16) == client
+    queue = word(original_peer + 12)
+    assert queue
+    events: list[dict[str, int | str]] = []
+    server = 0
+    for _ in range(len(tasks)):
+        selected = word(0x203b5b4c)
+        turn = check_initial_partition(cpu, image, partitions, tasks[selected], dram_base, dram, pending,
+                                       resumed=True, ready_tasks=tasks, after_client_retries=True, published_server=server)
+        events.extend(turn)
+        assert word(health + 0x158) == 21 and word(health + 0x124) == request
+        assert word(request + 36) == cursor and word(health + 0x118) == 0
+        for row in turn:
+            if row["event"] == "PJFS registration reply":
+                assert row["name"] == "PJFSServerConnection" and row["retained"] == client
+                server = int(row["transferred"])
+                assert word(server + 12) == queue and word(client + 16) == server
+                events.append(dict(event="server registration with pending clients", client=client,
+                                   server=server, old_server=original_peer, queue=queue, health=health,
+                                   request=request, cursor=cursor))
+            if row["event"] == "PJFS configuration SRAM read requested":
+                assert server and word(server + 12) == queue
+                creation, = [item for item in turn if item.get("operation") == 24 and item["status"] == 0]
+                parent = int(row["task"])
+                namespace = word(parent + 0x78)
+                handle = int(creation["r3"])
+                record = local_slot(cpu, namespace, handle)
+                worker = word(record + 16)
+                assert word(record) == (handle << 6) | 6 and word(worker + 0x78) == namespace
+                name = bytes(cpu.mem_read(word(worker + 0xc4), word(worker + 0xc8))).decode("ascii")
+                entry, state, priority = word(worker + 28), word(worker + 0x158), word(worker + 0x90)
+                assert (name, entry, state, priority) == ("Worker_0_0", 0x14630, 4, 127)
+                events.append(dict(event="PJFS service worker at first SRAM read", name=name,
+                                   parent=parent, worker=worker, handle=handle, entry=entry,
+                                   state=state, priority=priority))
+                return events
+    raise AssertionError("PJFS did not reach its first configuration SRAM read")
 
 
 def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: int, dram_base: int,
@@ -177,7 +233,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             task_pair: tuple[int, int] | None = None,
                             timer_waiters: dict[int, tuple[int, int]] | None = None,
                             ready_tasks: dict[int, int] | None = None,
-                            lookups: RetryLookups | None = None) -> list[dict[str, int | str]]:
+                            lookups: RetryLookups | None = None,
+                            after_client_retries: bool = False, published_server: int = 0) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -233,11 +290,27 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             first_verified = True
             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
 
+    sram_read = False
+
     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
         """Expose an observed small-page translation using the constructor's physical DRAM."""
-        nonlocal first_write, copy_destination
+        nonlocal first_write, copy_destination, sram_read
         page = address & ~4095
         current = word(0x203b5b4c)
+        if published_server and partition == 12 and address == prefix + 0x61000:
+            assert machine is guest and current == task
+            assert access == UC_MEM_READ_UNMAPPED and size == 4
+            pc = machine.reg_read(UC_ARM_REG_PC)
+            assert pc == 0x1782c54 and machine.reg_read(UC_ARM_REG_LR) == 0x127d0
+            for offset in range(0, 0x36000, 4096):
+                assert page_descriptor(cpu, page + offset) == (0xd000a000 + offset) | 0xff2
+            handle = int.from_bytes(guest.mem_read(prefix + 0x3c09c, 4), "little")
+            assert word(object_record(handle) + 32) == published_server
+            events.append(dict(event="PJFS configuration SRAM read requested", task=task, pc=pc,
+                               handle=handle, server=published_server, local=address - prefix,
+                               physical=0xd000a000, mapped_pages=54, size=size))
+            sram_read = True
+            return False
         if lookups is not None and current != task:
             assert machine is cpu
             physical = lookups.checked_backing(cpu, address)
@@ -249,9 +322,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         if current != task and ready_tasks is not None:
             assert machine is cpu
             pc = machine.reg_read(UC_ARM_REG_PC)
-            assert pc == 0x200a38a0 or (sender_packet is not None and pc == 0x200b2fe8)
+            copy_loads = (0x200b2fe8, 0x200b3018)
+            assert pc == 0x200a38a0 or (sender_packet is not None and pc in copy_loads)
             assert bytes(cpu.mem_read(word(current + 0xc4), word(current + 0xc8))) == b"ResourceManager"
-            if pc == 0x200b2fe8:
+            if pc in copy_loads:
                 assert sender_packet is not None and address == sender_packet.payload_address == machine.reg_read(UC_ARM_REG_R1)
                 assert machine.reg_read(UC_ARM_REG_LR) == 0x200a7558 and copy_destination == 0
                 assert guest.mem_read(address, len(sender_packet.payload)) == sender_packet.payload
@@ -424,7 +498,13 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
     try:
         timer = None
         for index in range(256):
-            guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=200000)
+            try:
+                guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=200000)
+            except UcError as error:
+                if error.errno == UC_ERR_READ_UNMAPPED and sram_read:
+                    events.extend(check_sram_copy(cpu, guest, prefix, dram_base, ctypes.sizeof(dram)))
+                    return events
+                raise
             assert traps == [2]
             traps.clear()
             handle = guest.reg_read(UC_ARM_REG_R0)
@@ -465,6 +545,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 sender_packet = SenderPacket.capture(guest, prefix, guest.reg_read(UC_ARM_REG_R3),
                                               (word(task + 0x1ec), word(task + 0x1f0)), 50)
                 copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
+            if published_server and partition == 6 and (handle, operation) == (5, 152):
+                local = guest.reg_read(UC_ARM_REG_R3)
+                sender_packet = SenderPacket.capture(guest, prefix, local, (word(task + 0x1ec), word(task + 0x1f0)), 24)
+                copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
             if ready_tasks is not None and partition == 6 and (handle, operation) == (49, 21):
                 assert guest.reg_read(UC_ARM_REG_R3) == 48
                 assert any(row.get("operation") == 19 and row.get("r3") == 48 and row.get("status") == 0 for row in events)
@@ -484,14 +568,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 if kind == 1:
                     sender_packet = SenderPacket.capture(guest, prefix, local, (word(task + 0x1ec), word(task + 0x1f0)), 57)
                     assert sender_packet.payload.startswith(b"reglink name")
-                    assert sender_packet.payload[13:33] == b"PJFSClientConnection"
+                    name = "PJFSServerConnection" if after_client_retries else "PJFSClientConnection"
+                    assert sender_packet.payload[13:33] == name.encode("ascii")
                     kind2, endpoint, zero, unused = struct.unpack("<4I", guest.mem_read(prefix + local + 16, 16))
                     assert (kind2, zero, unused) == (66, 0, 0)
                     assert struct.unpack("<4I", guest.mem_read(prefix + local + 32, 16)) == (128, 0, 0, 0)
                     offered = object_record(endpoint)
                     retained = word(offered + 16)
                     assert word(offered) == (endpoint << 6) | 2 and word(retained + 16) == offered
-                    name = "PJFSClientConnection"
                     response_offset = 32
                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
                 else:
@@ -501,6 +585,13 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     name, = [name for name in ("__args_pjfs.elf", "__env_pjfs.elf", "__fds_pjfs.elf",
                                               "MRSRAM_CFG", "PJFSServerConnection")
                              if name.encode("ascii") in packet]
+                    if published_server:
+                        assert name == "PJFSServerConnection"
+                        row = struct.unpack("<4I", guest.mem_read(prefix + local + 32, 16))
+                        assert row[0] == 5 and row[2:] == (0, 0)
+                        nested = row[1]
+                        assert nested // 4096 == local // 4096
+                        assert guest.mem_read(prefix + nested, 16) == struct.pack("<4I", 130, 0, 0, 0)
                     response_offset = 16
                 response = (pages[prefix + (local & ~4095)] & ~4095) + local % 4096 + response_offset
                 assert cpu.mem_read(response, 16) == (bytes(16) if kind == 65 else struct.pack("<4I", 128, 0, 0, 0))
@@ -594,14 +685,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     if resumed:
                         assert word(task + 0x158) == 21
                 elif ready_tasks is not None:
-                    assert selected in ready_tasks and word(0xc0000098) == 10005000
+                    assert selected in ready_tasks and word(0xc0000098) == (10067500 if after_client_retries else 10005000)
                     entry = word(selected + 28)
                     assert word(selected + 0x158) == 0 and word(selected + 0x90) == 127
                     if partition == 12 and (handle, operation) == (5, 152):
                         assert word(task + 0x118) == request and word(request + 40) == 0
                         reply_word = word(response + 4)
                         if sender_packet is not None:
-                            assert copied and name == "PJFSClientConnection"
+                            assert copied
                             assert word(request + 36) == local + 32
                             assert struct.unpack("<8I", cpu.mem_read(response - 16, 32)) == (66, endpoint, 0, 1, 128, 0, 1024, 1)
                             transferred = word(retained + 16)
@@ -610,6 +701,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             events.append(dict(event="PJFS registration reply", name=name, endpoint=endpoint,
                                                transferred=transferred, retained=retained,
                                                response_word=reply_word))
+                        elif published_server:
+                            assert struct.unpack("<4I", cpu.mem_read(response, 16)) == (0, 0, 1024, 1)
+                            kind, acquired, unused, count = struct.unpack("<4I", guest.mem_read(prefix + nested, 16))
+                            assert (kind, unused, count) == (130, 0, 1)
+                            slot = object_record(acquired)
+                            assert word(slot) == (acquired << 6) | 1 and word(slot + 32) == published_server
+                            assert word(slot + 16) == word(task + 0x78) and word(request + 36) == nested + 16
+                            events.append(dict(event="PJFS received server reference", handle=acquired,
+                                               record=slot, server=published_server))
                         else:
                             assert struct.unpack("<4I", cpu.mem_read(response, 16)) == (0, 0 if name == "MRSRAM_CFG" else 138, 1024, 1)
                             events.append(dict(event="PJFS resource lookup", name=name, descriptor=local, response_word=reply_word))
