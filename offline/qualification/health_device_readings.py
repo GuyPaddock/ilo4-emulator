@@ -12,6 +12,8 @@ from retry_lookup import local_slot, word
 from startup_region import SenderPacket
 
 READINGS_MUTEX = "health_device_readings_mutex_sem"
+READINGS_BMC_SEMAPHORE = "health_device_readings_bmc_vas_sem"
+HEALTH_ILO_SERVICE = "iLOService"
 
 
 def resume_mutex_registrant(cpu: Uc, task: int, prefix: int) -> dict[str, int | str]:
@@ -48,7 +50,7 @@ def resume_mutex_registrant(cpu: Uc, task: int, prefix: int) -> dict[str, int | 
 
 
 @dataclass(frozen=True)
-class ReadingsMutexRegistration:
+class ReadingsSemaphoreRegistration:
     """The native semaphore registration and both source pages before dispatch."""
 
     local: int
@@ -58,14 +60,16 @@ class ReadingsMutexRegistration:
     semaphore_record: int
     semaphore_body: bytes
     packet: SenderPacket
+    name: str
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int,
-                mapped: dict[int, int]) -> "ReadingsMutexRegistration":
+                mapped: dict[int, int], name: str) -> "ReadingsSemaphoreRegistration":
         """Verify the separate heap descriptor, stack command and offered semaphore."""
         lower, upper = struct.unpack("<2I", cpu.mem_read(task + 0x1ec, 8))
-        packet = SenderPacket.capture(guest, prefix, local, (lower, upper), 69)
-        assert packet.payload.startswith(f"reglink name={READINGS_MUTEX} ".encode("ascii"))
+        length = {READINGS_MUTEX: 69, READINGS_BMC_SEMAPHORE: 71}[name]
+        packet = SenderPacket.capture(guest, prefix, local, (lower, upper), length)
+        assert packet.payload.startswith(f"reglink name={name} ".encode("ascii"))
         assert packet.payload.endswith(b"\0")
         desc_page, command_page = (address & ~4095 for address in (packet.descriptor_address, packet.payload_address))
         assert local >= upper and local % 4096 <= 4096 - 48
@@ -81,7 +85,7 @@ class ReadingsMutexRegistration:
         record = local_slot(cpu, namespace, offer)
         assert word(cpu, record) == (offer << 6) | 9
         body = bytes(cpu.mem_read(record + 4, 60))
-        return cls(local, physical, page, offer, record, body, packet)
+        return cls(local, physical, page, offer, record, body, packet, name)
 
     def complete(self, cpu: Uc, task: int, request: int) -> dict[str, int | str]:
         """Verify the completed descriptor and report the stock registration result."""
@@ -98,7 +102,7 @@ class ReadingsMutexRegistration:
 
         base = word(cpu, 0x20009c00)
         directory = bytes(cpu.mem_read(base, 1024 * 100))
-        name = READINGS_MUTEX.encode("ascii") + b"\0"
+        name = self.name.encode("ascii") + b"\0"
         offset = directory.index(name)
         index, alignment = divmod(offset, 100)
         assert not alignment and directory.count(name) == 1
@@ -109,7 +113,8 @@ class ReadingsMutexRegistration:
         moved = word(cpu, registration + 4)
         assert moved != self.semaphore_record and word(cpu, moved) & 63 == 9
         assert cpu.mem_read(moved + 4, 60) == self.semaphore_body
-        return dict(event="native HEALTH device-readings mutex registration reply", task=task,
+        label = "mutex" if self.name == READINGS_MUTEX else "BMC semaphore"
+        return dict(event=f"native HEALTH device-readings {label} registration reply", task=task,
                     descriptor=self.local, offer=self.offer, record=self.semaphore_record, status=result,
                     broker_record=moved, bucket=bucket, directory_slot=index,
                     request=request, cursor=self.local + 32)

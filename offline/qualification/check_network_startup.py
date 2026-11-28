@@ -16,7 +16,7 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1
 
 from board_record_producer import produce_board_page
 from check_root_boot import check_root_boot
-from health_device_readings import READINGS_MUTEX
+from health_device_readings import HEALTH_ILO_SERVICE, READINGS_BMC_SEMAPHORE, READINGS_MUTEX
 from runtime_lookup import CLIENT_SERVICE
 from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel
@@ -122,16 +122,39 @@ def check_network_startup(firmware: Path, elf: Path, through_health: bool,
                     assert native["stores"][0] == [0x6ece0, 0xbd000, 4]
                     assert native["stores"][-1] == [0x6ed8c, 0xbe271, 1]
                     exploration.extend((*failures, native))
-                    if explore_health_to in ("device-mutex", "device-mutex-lookup"):
+                    if explore_health_to in ("device-mutex", "device-mutex-lookup", "ilo-service"):
                         mutex, = [row for row in continuation if row.get("event") == "native HEALTH device-readings mutex registration reply"]
                         assert mutex["task"] == model["task"]
                         exploration.append(mutex)
-                        if explore_health_to == "device-mutex-lookup":
-                            resume, = [row for row in continuation if row.get("event") == "exploratory modeled HEALTH mutex resume"]
+                        if explore_health_to != "device-mutex":
+                            resumes = [row for row in continuation if row.get("event") == "exploratory modeled HEALTH mutex resume"]
+                            assert len(resumes) == (5 if explore_health_to == "ilo-service" else 1)
+                            assert all(row["task"] == model["task"] for row in resumes)
                             lookup, = [row for row in continuation if row.get("name") == READINGS_MUTEX]
-                            assert lookup["task"] == resume["task"] == model["task"]
+                            assert lookup["task"] == model["task"]
                             assert lookup["target"] == mutex["broker_record"] and lookup["response_word"] == 0
-                            exploration.extend((resume, lookup))
+                            exploration.extend((resumes[0], lookup))
+                            if explore_health_to == "ilo-service":
+                                bmc, = [row for row in continuation if row.get("event") == "native HEALTH device-readings BMC semaphore registration reply"]
+                                reacquired, = [row for row in continuation if row.get("name") == READINGS_BMC_SEMAPHORE]
+                                service, = [row for row in continuation if row.get("name") == HEALTH_ILO_SERVICE]
+                                assert bmc["task"] == reacquired["task"] == service["task"] == model["task"]
+                                assert bmc["status"] == reacquired["response_word"] == 0
+                                assert reacquired["target"] == bmc["broker_record"]
+                                assert service["event"] == "runtime resource lookup reply"
+                                assert service["response_word"] == 138 and "handle" not in service
+                                after_reply = continuation[continuation.index(service) + 1:]
+                                read, = [row for row in after_reply if row.get("event") == "runtime lookup result read"]
+                                timer, = [row for row in after_reply if row.get("event") == "runtime lookup timer armed"]
+                                wait, = [row for row in after_reply if row.get("event") == "native task switch"]
+                                assert read["local"] == service["descriptor"] + 20 and read["response_word"] == 138
+                                assert timer["remaining_q32"] == 1 << 29
+                                assert (wait["handle"], wait["operation"], wait["state"]) == (timer["handle"], 153, 21)
+                                assert read["task"] == timer["task"] == wait["task"] == model["task"]
+                                extra = (resumes[1], bmc, resumes[2], reacquired, resumes[3], service, resumes[4], read, timer, wait)
+                                observed_order = [row for row in continuation if any(row is event for event in extra)]
+                                assert all(observed is expected for observed, expected in zip(observed_order, extra, strict=True))
+                                exploration.extend(extra)
             else:
                 assert any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
                 evidence = Path(__file__).resolve().parents[2] / "evidence/lifecycle/xeplat-selector.json.gz"
@@ -157,9 +180,12 @@ if __name__ == "__main__":
     stage.add_argument("--explore-device-readings", action="store_true", help="model logging failures and run the first HEALTH device-readings writes")
     stage.add_argument("--explore-device-mutex", action="store_true", help="also follow the device-readings mutex registration")
     stage.add_argument("--explore-device-mutex-lookup", action="store_true", help="model the caller's resume and verify the native mutex lookup")
+    stage.add_argument("--explore-ilo-service", action="store_true", help="verify both device-readings semaphore lookups and observe the native iLOService lookup")
     options = parser.parse_args()
     boundary: HealthStartupBoundary | None = None
-    if options.explore_device_mutex_lookup:
+    if options.explore_ilo_service:
+        boundary = "ilo-service"
+    elif options.explore_device_mutex_lookup:
         boundary = "device-mutex-lookup"
     elif options.explore_device_mutex:
         boundary = "device-mutex"

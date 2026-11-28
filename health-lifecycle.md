@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** The kernel-side network replay starts native `InetServer`, loads the stock application ELF, and reaches HEALTH’s first filesystem request and PJFS’s first configuration SRAM read. In a separate replay, the stock HEALTH initial task completes libc initialization and sends its first request to `xeplat_service` at 24,817,500 µs of simulated time. That route uses synthetic board values and the fixture in which the internal TCP/IP endpoint stays unavailable. The staged constructor checks reach the fan child’s first semaphore wait and empty-platform pass. The persistent worker tests use a separately populated thermal table for PWM dispatch. [Network and filesystem trace](#from-native-network-boot-to-application-startup) · [Platform startup trace](#health-retry-and-pjfs-startup) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** The kernel-side network replay starts native `InetServer`, loads the stock application ELF, and reaches HEALTH’s first filesystem request and PJFS’s first configuration SRAM read. In a separate replay, the stock HEALTH initial task completes libc initialization and sends its first request to `xeplat_service` at 24,817,500 µs of simulated time. That route uses synthetic board values and the fixture in which the internal TCP/IP endpoint stays unavailable. An exploratory continuation reaches both device-readings semaphore registrations and HEALTH's first `iLOService` wait with modeled IPC resumes. The staged constructor checks reach the fan child’s first semaphore wait and empty-platform pass. The persistent worker tests use a separately populated thermal table for PWM dispatch. [Network and filesystem trace](#from-native-network-boot-to-application-startup) · [Platform startup trace](#health-retry-and-pjfs-startup) · [iLOService trace](evidence/lifecycle/health-ilo-service.ndjson) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -1131,10 +1131,20 @@ With those inputs, stock HEALTH issues the 69-byte procurement request for `heal
 
 An earlier continuation observed `R0 = 49` in the saved frame after the lookup as well. Its modeled selections left the active address-space pointer bound to the preceding peer. Under that incomplete model, operations 85 and 93 returned status 90, and HEALTH prepared the BMC semaphore’s `reglink` with an offered handle of zero. The probe stopped before submitting that command.
 
-With the address-space pointer restored, a separate exploratory continuation observed operation 85 return status zero and allocate class-9 handle 77. Stock ResourceManager accepted the BMC semaphore registration and placed it in bucket 125, slot 97. The next native lookup returned local handle 78 pointing to that same moved semaphore. Those probes use additional modeled selections, successful transport results, and diagnostic failures. The next observed request names `iLOService`. The packaged replay ends at the first mutex lookup.
+The longer exploratory replay restores the address-space pointer on each modeled selection. Stock operation 85 returns zero and allocates class-9 handle 77. Stock ResourceManager accepts the BMC semaphore registration and places it in bucket 125, slot 97. The next native lookup returns local handle 78 pointing to that same moved semaphore. Each modeled selection checks the stock saved frame before supplying transport status zero.
+
+HEALTH next asks ResourceManager for `iLOService`. ResourceManager returns 138 with no reference. On the next modeled resume, stock HEALTH reads that reply, arms timer 66 for 125 ms and blocks in operation 153. The kernel then selects another task. This is the first observed wait in this particular lookup. Subsequent retry behavior and the relation to fan-worker creation remain open.
+
+The stock ELF identifies the provider as partition 25, `svcsILO.elf`. A staged instruction probe starts at local `0x13720` and runs through its `VComService_Create` call at `0x13740`. It checks the `iLOService` name, handler `0x13178`, priority 127, 16 KiB stack, and 268-byte request and response sizes. At file offset `0x3e8b2c` in `.health.elf.text`, the client diagnostic names `VComClientSync_Call` with the same service. Provider startup and successful exchange still need to run in the same replay. This boundary is distinct from the earlier internal TCP/IP service registration. [Provider call probe](offline/qualification/check_platform_provider.py) · [Recorded iLOService lookup and wait](evidence/lifecycle/health-ilo-service.ndjson)
+
+The separate native network boot already reaches an earlier dependency of the provider. Partition 25 acquires PJFS client reference 50, submits operation 152 on it, and blocks. The trace stops before that request completes. This gives the provider startup investigation a concrete checkpoint. [Native network and PJFS trace](evidence/lifecycle/kernel-network-application.ndjson.gz)
 
 ```sh
 python -B offline/qualification/check_network_startup.py /path/to/firmware.bin /path/to/app.elf \
   --explore-device-mutex-lookup > /tmp/holoshed-health-device-mutex-lookup.ndjson
 cmp evidence/lifecycle/health-device-mutex-lookup.ndjson /tmp/holoshed-health-device-mutex-lookup.ndjson
+
+python -B offline/qualification/check_network_startup.py /path/to/firmware.bin /path/to/app.elf \
+  --explore-ilo-service > /tmp/holoshed-health-ilo-service.ndjson
+cmp evidence/lifecycle/health-ilo-service.ndjson /tmp/holoshed-health-ilo-service.ndjson
 ```

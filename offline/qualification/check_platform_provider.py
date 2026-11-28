@@ -126,7 +126,18 @@ def check_platform_provider(image: bytes) -> None:
 
     check_blackbox_worker(new_partition(34), stack, registration)
 
+    assert filenames[25] == "svcsILO.elf"
+    service = new_partition(25)
+    service.reg_write(UC_ARM_REG_SP, stack + 4096)
+    create_service = 0x1880be4
+    service.emu_start(0x13720, create_service, count=12)
+    assert service.reg_read(UC_ARM_REG_PC) == create_service
+    name, handler, priority, stack_size = (service.reg_read(register) for register in registers)
+    assert bytes(service.mem_read(name, 11)) == b"iLOService\0"
+    assert (handler, priority, stack_size) == (0x13178, 127, 16384)
+    assert struct.unpack("<3I", service.mem_read(stack + 4096, 12)) == (2, 268, 268)
+
 
 if __name__ == "__main__":
     check_platform_provider(Path(sys.argv[1]).read_bytes())
-    print("Matched svcsHost, STACKVAS and BLACKBOX task operands and shared registration target")
+    print("Matched svcsHost, STACKVAS and BLACKBOX task operands, shared registration target, and svcsILO service operands")

@@ -21,6 +21,9 @@ if [[ -n $firmware ]]; then
     "$python_bin" -B offline/qualification/check_network_startup.py "$firmware" "$elf" --through-health > "$scratch/network-startup.ndjson"
     cmp evidence/lifecycle/network-startup.ndjson "$scratch/network-startup.ndjson"
     echo "Matched HEALTH's TCP/IP retry control and first native platform request"
+    "$python_bin" -B offline/qualification/check_network_startup.py "$firmware" "$elf" --explore-ilo-service > "$scratch/health-ilo-service.ndjson"
+    cmp evidence/lifecycle/health-ilo-service.ndjson "$scratch/health-ilo-service.ndjson"
+    echo "Matched HEALTH's semaphore registrations and iLOService retry under the exploratory resume model"
     # Compare native PHY discovery and MAC initialization under independent board inputs.
     for variant in absent phy eeprom phy-eeprom; do
         "$python_bin" -B offline/qualification/check_kernel_network_boot.py "$firmware" "$variant" > "$scratch/kernel-network-$variant.ndjson"

@@ -48,7 +48,8 @@ class RuntimeLookup:
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, physical: int,
                 partition: int, filename: str, xeplat_endpoint: int = 0,
-                semaphore: tuple[str, int] | None = None) -> "RuntimeLookup":
+                semaphore: tuple[str, int, int] | None = None,
+                health_service: str | None = None) -> "RuntimeLookup":
         """Identify a bounded resource name and verify the caller's reply buffer before submission."""
         bottom, top = struct.unpack("<2I", cpu.mem_read(task + 0x1ec, 8))
         assert bottom <= local <= top - 48
@@ -56,7 +57,7 @@ class RuntimeLookup:
         page = bytearray(guest.mem_read(prefix + local - offset, 4096))
         assert cpu.mem_read(physical, 4096) == page
         kind, payload, length, done = struct.unpack_from("<4I", page, offset)
-        max_length = 69 if semaphore else 64
+        max_length = semaphore[2] if semaphore else 64
         assert (kind, done) == (65, 0) and 0 < length <= max_length and bottom <= payload <= top - length
         packet = bytes(guest.mem_read(prefix + payload, length))
         assert packet.endswith(bytes(1))
@@ -76,6 +77,8 @@ class RuntimeLookup:
             allowed.update(("MR80000", "MRD1000", "MR80200", "MRC0000", "xeplat_service"))
             if xeplat_endpoint:
                 allowed.add("BLACKBOX")
+            if health_service:
+                allowed.add(health_service)
         if partition == 9:
             allowed.update(("MR800F0", "MRC0000", "MR80000", "MR80200"))
         if partition in (4, 9, 14, 23, 27, 38, 47, 49):
@@ -105,7 +108,7 @@ class RuntimeLookup:
                 allowed.add("MR80000")
         linked = 0
         if semaphore and name == semaphore[0]:
-            assert length == 69 and word(cpu, semaphore[1]) & 63 == 9
+            assert length == semaphore[2] and word(cpu, semaphore[1]) & 63 == 9
             linked = semaphore[1]
         assert (linked or length <= 64 and name in allowed) and page[offset + 16:offset + 32] == bytes(16)
         free_handles = ()

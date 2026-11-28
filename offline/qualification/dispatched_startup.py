@@ -10,7 +10,10 @@ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC
                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
 
-from health_device_readings import READINGS_MUTEX, DeviceReadingsProbe, ReadingsMutexRegistration, resume_mutex_registrant
+from health_device_readings import (
+    HEALTH_ILO_SERVICE, READINGS_BMC_SEMAPHORE, READINGS_MUTEX, DeviceReadingsProbe,
+    ReadingsSemaphoreRegistration, resume_mutex_registrant,
+)
 from i2c_board_sample import check_board_sample
 from initial_task_services import page_descriptor
 from posix_startup import PosixStartup
@@ -347,7 +350,9 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
             observe_tcpip_retry: bool = False, vsp_timeout: bool = False, expect_idle: bool = False, platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
             armed_handle: int = 0, interval_q32: int = 1 << 29, collect_sends: list[ClientSend] | None = None,
-            readings_mutex: int = 0) -> list[dict[str, int | str]]:
+            readings_lookup: tuple[str, int, int] | None = None,
+            register_readings_bmc: bool = False,
+            lookup_health_service: bool = False) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
         paired_client = None
         if task == waiting_receive.worker:
@@ -364,7 +369,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
                                        interval_q32=interval_q32,
                                        explore_health_to=explore_health_to if task == health else None,
-                                       readings_mutex=readings_mutex)
+                                       readings_lookup=readings_lookup, register_readings_bmc=register_readings_bmc,
+                                       lookup_health_service=lookup_health_service)
 
     def health_queue_position(expected_ahead: int, expected_runnable: int = 48) -> dict[str, int | str]:
         """Walk the native priority-127 queue from the selected task to the recorded tail."""
@@ -1002,14 +1008,31 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                             if explore_health_to == "device-readings" and result["event"] == "native HEALTH device readings initialized":
                                 assert owner == health
                                 return events + witness.controls
-                            if explore_health_to in ("device-mutex", "device-mutex-lookup") and result["event"] == "native HEALTH device-readings mutex registration reply":
+                            if explore_health_to in ("device-mutex", "device-mutex-lookup", "ilo-service") and result["event"] == "native HEALTH device-readings mutex registration reply":
                                 assert owner == health
-                                if explore_health_to == "device-mutex-lookup":
+                                if explore_health_to != "device-mutex":
                                     prefix, = [int(row["prefix"]) for row in scheduled if row["event"] == "partition resumed with verified initial mapping"]
                                     events.append(resume_mutex_registrant(cpu, health, prefix))
-                                    followup = run(health, counter=counter, readings_mutex=int(result["broker_record"]))
+                                    followup = run(health, counter=counter, readings_lookup=(READINGS_MUTEX, int(result["broker_record"]), 69))
                                     assert followup[-1]["name"] == READINGS_MUTEX and followup[-1]["target"] == result["broker_record"]
                                     events.extend(followup)
+                                    if explore_health_to == "ilo-service":
+                                        events.append(resume_mutex_registrant(cpu, health, prefix))
+                                        registration = run(health, counter=counter, register_readings_bmc=True)
+                                        assert registration[-1]["event"] == "native HEALTH device-readings BMC semaphore registration reply"
+                                        events.extend(registration)
+                                        target = int(registration[-1]["broker_record"])
+                                        events.append(resume_mutex_registrant(cpu, health, prefix))
+                                        acquired = run(health, counter=counter, readings_lookup=(READINGS_BMC_SEMAPHORE, target, 71))
+                                        assert acquired[-1]["name"] == READINGS_BMC_SEMAPHORE and acquired[-1]["target"] == target
+                                        events.extend(acquired)
+                                        events.append(resume_mutex_registrant(cpu, health, prefix))
+                                        service = run(health, counter=counter, lookup_health_service=True)
+                                        assert service[-1]["name"] == HEALTH_ILO_SERVICE and service[-1]["response_word"] == 138
+                                        events.extend(service)
+                                        events.append(resume_mutex_registrant(cpu, health, prefix))
+                                        response = int(service[-1]["descriptor"]) + 20
+                                        events.extend(run(health, reply_address=response, counter=counter))
                                 return events + witness.controls
                             if tasks[owner] == 17 and result.get("name") == CLIENT_SERVICE:
                                 attempt, = [r for r in scheduled if r["event"] == "svcsHost TCP/IP retry counter"]
@@ -1143,7 +1166,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             inet_server: int = 0, retry_waiter_priorities: dict[int, int] | None = None,
                             has_shared_boot_fyi: bool = False,
                             explore_health_to: HealthStartupBoundary | None = None,
-                            readings_mutex: int = 0) -> list[dict[str, int | str]]:
+                            readings_lookup: tuple[str, int, int] | None = None,
+                            register_readings_bmc: bool = False,
+                            lookup_health_service: bool = False) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1355,7 +1380,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
 
     platform_send: PlatformSend | None = None
     readings_probe: DeviceReadingsProbe | None = None
-    mutex_registration: ReadingsMutexRegistration | None = None
+    readings_registration: ReadingsSemaphoreRegistration | None = None
 
     inet_request = 0
     shared_fyi = FyiRegion.board_bounds(cpu) if has_shared_boot_fyi else None
@@ -1786,7 +1811,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 if explore_health_to:
                     assert partition == 8
                     events.append(platform_send.replay_health_reply(cpu, guest, prefix))
-                    if explore_health_to in ("device-readings", "device-mutex", "device-mutex-lookup"):
+                    if explore_health_to in ("device-readings", "device-mutex", "device-mutex-lookup", "ilo-service"):
                         assert readings_probe is None
                         readings_probe = DeviceReadingsProbe(task, prefix, explore_health_to == "device-readings")
                     platform_send = None
@@ -2008,13 +2033,16 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 filesystem_path = path
             if after_filesystem and (handle, operation) == (5, 152) and registration_page is None:
                 local = guest.reg_read(UC_ARM_REG_R3)
-                if explore_health_to in ("device-mutex", "device-mutex-lookup") and not readings_mutex and local == 0x157d44:
-                    assert readings_probe is not None and len(readings_probe.mapped_pages) == 2
-                    assert mutex_registration is None
-                    mutex_registration = ReadingsMutexRegistration.capture(cpu, guest, task, prefix, local, pages)
-                    assert any(row.get("operation") == 93 and row.get("r3") == mutex_registration.offer
+                if explore_health_to in ("device-mutex", "device-mutex-lookup", "ilo-service") and local == 0x157d44:
+                    assert readings_registration is None and partition == 8
+                    name, allocation = READINGS_BMC_SEMAPHORE, 85
+                    if not register_readings_bmc:
+                        assert readings_probe is not None and len(readings_probe.mapped_pages) == 2
+                        name, allocation = READINGS_MUTEX, 93
+                    readings_registration = ReadingsSemaphoreRegistration.capture(cpu, guest, task, prefix, local, pages, name)
+                    assert any(row.get("operation") == allocation and row.get("r3") == readings_registration.offer
                                and row.get("status") == 0 for row in events)
-                    sender_packet = mutex_registration.packet
+                    sender_packet = readings_registration.packet
                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
                 elif partition in (10, 17, 22) and local < word(task + 0x1f0) and guest.mem_read(prefix + local, 4) == struct.pack("<I", 1):
                     bottom, top = word(task + 0x1ec), word(task + 0x1f0)
@@ -2076,9 +2104,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     page = prefix + (local & ~4095)
                     pte = page_descriptor(cpu, page)
                     assert pte & 4095 == 0xffe and pages[page] == pte
-                    semaphore = (READINGS_MUTEX, readings_mutex) if readings_mutex else None
                     resource_lookup = RuntimeLookup.capture(cpu, guest, task, prefix, local, pte & ~4095, partition, filename,
-                                                            xeplat_endpoint, semaphore=semaphore)
+                                                            xeplat_endpoint, semaphore=readings_lookup,
+                                                            health_service=HEALTH_ILO_SERVICE if lookup_health_service else None)
                     if partition == 23 and resource_lookup.name == "MRC0000":
                         assert fyi is not None and fyi_views is not None
                         fyi.verify_append(cpu, b"fum")
@@ -2528,9 +2556,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 events.append(dict(event="native task switch", state=word(task + 0x158), priority=word(task + 0x90), partition=partition, task=task, handle=handle,
                                    operation=operation, resume=resume, next_task=selected,
                                    pc=entry, sp=cpu.reg_read(UC_ARM_REG_SP), pages=len(pages)))
-                if mutex_registration is not None:
+                if readings_registration is not None:
                     assert copied
-                    events.append(mutex_registration.complete(cpu, task, request))
+                    events.append(readings_registration.complete(cpu, task, request))
                     return events
                 if registration_page is not None:
                     assert copied and word(task + 0x118) == request and word(request + 40) == 0
@@ -2635,9 +2663,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
-            if mutex_registration is not None:
+            if readings_registration is not None:
                 assert copied and result == 0
-                events.append(mutex_registration.complete(cpu, task, request))
+                events.append(readings_registration.complete(cpu, task, request))
                 return events
             if partition == 17 and registration_page is not None and (handle, operation) == (5, 152):
                 assert result == 0 and copied and word(task + 0x158) == 0
