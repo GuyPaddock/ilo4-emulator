@@ -322,17 +322,21 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         return int.from_bytes(cpu.mem_read(address, 4), "little")
 
     backup_sends: list[ClientSend] = []
+    fyi_views: dict[int, FyiRegion] = {}
 
     def run(task: int, reply_address: int = 0, counter: int = 10067500,
-            platform_retry: bool = False) -> list[dict[str, int | str]]:
+            platform_retry: bool = False, reposted: list[WaitingReceive] | None = None,
+            interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
         assert task == word(0x203b5b4c)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
-                                       after_filesystem=True, waiting_receive=waiting_receive, i2c_inputs=i2c_inputs,
+                                       after_filesystem=True, waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs,
+                                       fyi_views=fyi_views,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
                                        runtime_counter=counter,
-                                       retry_witness=witness if task == health else None, platform_retry=platform_retry)
+                                       retry_witness=witness if task == health else None, platform_retry=platform_retry,
+                                       interval_q32=interval_q32)
 
     events: list[dict[str, int | str]] = []
     witness = RetryWitness()
@@ -400,7 +404,11 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             events.extend(turn)
             assert not backup_replied and word(0x203b5b4c) == task
             backup_replied = True
-            turn = run(task, counter=10192500)
+            reposted: list[WaitingReceive] = []
+            turn = run(task, counter=10192500, reposted=reposted)
+            next_receive, = reposted
+            assert (next_receive.request, next_receive.worker) == (waiting_receive.request, waiting_receive.worker)
+            waiting_receive = next_receive
             assert (turn[-1]["operation"], turn[-1]["state"], tasks[word(0x203b5b4c)]) == (56, 21, 13)
             assert any(row.get("operation") == 59 and row.get("handle") == 89 and row["status"] == 0 for row in turn)
             events.extend(turn)
@@ -408,9 +416,10 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         previous = next(row for row in reversed(events) if row.get("task") == task and
                         row["event"] in ("runtime resource lookup reply", "native task switch"))
         name = previous.get("name")
-        expects_wait = name in (CLIENT_SERVICE, "xeplat_service", "uefi_api")
-        address = int(previous["descriptor"]) + 20 if expects_wait else 0
-        turn = run(task, address, counter=10192500, platform_retry=tasks[task] == 14 and name == "xeplat_service")
+        reads_reply = name in (CLIENT_SERVICE, "xeplat_service", "uefi_api", "iLOEvents", "debug_fyi")
+        address = int(previous["descriptor"]) + 20 if reads_reply else 0
+        turn = run(task, address, counter=10192500, platform_retry=tasks[task] == 14 and name == "xeplat_service",
+                   interval_q32=(5 << 32) if name == "iLOEvents" else (1 << 29))
         events.extend(turn)
         if task == health:
             assert address == replies[health] and turn[-1]["event"] == "native task switch"
@@ -421,13 +430,13 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         if name in ("xeplat_service", "uefi_api"):
             partition = tasks[task]
             assert (partition, name) in ((4, "xeplat_service"), (14, "xeplat_service"), (18, "uefi_api"),
-                                         (38, "xeplat_service"))
+                                         (38, "xeplat_service"), (9, "xeplat_service"))
             assert (turn[-1]["event"], turn[-1]["state"], turn[-1]["operation"]) == ("native task switch", 21, 153)
             armed, = [row for row in turn if row["event"] == "runtime lookup timer armed"]
             assert armed["handle"] == turn[-1]["handle"] and armed["remaining_q32"] == 1 << 29
             service_waiters.add(partition)
         if turn[-1].get("name") == "MR80200":
-            assert tasks[task] == 22 and turn[-1]["response_word"] == 0
+            assert (tasks[task], name) in ((22, "MRFYIRAM"), (9, "MR80000")) and turn[-1]["response_word"] == 0
         if turn[-1].get("name") == "MRC0000":
             assert turn[-1]["response_word"] == 0
             namespace = word(task + 0x78)
@@ -439,14 +448,29 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                 assert word(local_slot(cpu, namespace, 51) + 32) == i2c_reference
                 events.append(dict(event="shared MRC0000 object", task=task, handle=51, object=i2c_reference))
         if turn[-1]["event"] == "backup filesystem header and path delivered":
-            assert tasks[task] == 10 and name == "MRFYIRAM"
-            assert health_blocked and service_waiters == {4, 14, 18}
+            assert tasks[task] == 10 and health_blocked
+            if not backup_delivered:
+                assert name == "MRFYIRAM" and service_waiters == {4, 14, 18}
+            else:
+                assert backup_replied and len(backup_sends) == 2
             backup_delivered = True
-        if backup_replied:
-            assert tasks[task] == 13 and turn[-1]["name"] == "iLOEvents" and turn[-1]["response_word"] == 138
-        if turn[-1]["event"] == "isolated i2c board sample" or backup_replied:
-            assert backup_delivered and service_waiters == {4, 14, 18, 38}
-            assert backup_replied or (tasks[task] == 9 and name == "MRC0000")
+        if turn[-1].get("name") in ("iLOEvents", "debug_fyi"):
+            assert backup_replied and turn[-1]["response_word"] == 138
+        fss_wait = name == "iLOEvents"
+        if fss_wait:
+            assert backup_replied and tasks[task] == 13 and len(backup_sends) == 2
+            assert (turn[-1]["operation"], turn[-1]["handle"], turn[-1]["state"]) == (153, 47, 21)
+            assert tasks[word(0x203b5b4c)] == 22
+        rom_started = name == "debug_fyi"
+        if rom_started:
+            assert fyi_views[task].reads == [(32, 4, 0)] and not fyi_views[task].writes
+            assert [r["name"] for r in turn if r["event"] == "romchf child activated"] == [
+                "romchf_daemon", "romchf_service_TASK", "romchf_service_MON"]
+            assert (turn[-1]["handle"], turn[-1]["operation"], turn[-1]["state"]) == (4, 98, 5)
+            assert tasks[word(0x203b5b4c)] == (9 if i2c_inputs[1] <= 5 else 12)
+        if turn[-1]["event"] == "isolated i2c board sample" or rom_started:
+            assert backup_delivered and {4, 14, 18, 38} <= service_waiters
+            assert rom_started or (tasks[task] == 9 and name == "MRC0000")
             events.append(dict(event="observed HEALTH lookup counters", task=health, pc=0x1c25e08,
                                first=witness.attempts[0], second=witness.attempts[1]))
             return events + witness.controls
@@ -469,7 +493,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             retry_witness: RetryWitness | None = None, pjfs_parent: int = 0, pjfs_client: int = 0,
                             waiting_receives: list[WaitingReceive] | None = None,
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
-                            i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None) -> list[dict[str, int | str]]:
+                            i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
+                            fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -508,16 +533,20 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
     if retry_witness is not None:
         assert partition == 8
         retry_witness.observe(cpu, guest, prefix, dram_base, dram_base + ctypes.sizeof(dram))
+    rom_startup = partition == 22 and bool(reply_address)
+    created_children: dict[int, int] = {}
     if reply_address:
         def read_result(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
             """Identify the stock load of the exact completed reply word."""
             pc = machine.reg_read(UC_ARM_REG_PC)
             assert pc == 0x17a3544 and size == 4 and address == prefix + reply_address
             assert machine.mem_read(address, size) == struct.pack("<I", 138)
+            if rom_startup:
+                machine.hook_del(result_hook)
             events.append(dict(event="runtime lookup result read", task=task, pc=pc,
                                local=reply_address, response_word=138))
 
-        guest.hook_add(UC_HOOK_MEM_READ, read_result, begin=prefix + reply_address, end=prefix + reply_address + 3)
+        result_hook = guest.hook_add(UC_HOOK_MEM_READ, read_result, begin=prefix + reply_address, end=prefix + reply_address + 3)
         if platform_retry:
             assert partition == 14
 
@@ -556,7 +585,28 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
 
     backup_path = b""
     sram_read = False
-    fyi: FyiRegion | None = None
+    fyi = fyi_views.get(task) if fyi_views is not None else None
+    if fyi is not None:
+        fyi.check_mapping(cpu, prefix)
+        if rom_startup:
+            assert backup_sends is not None and len(backup_sends) == 2 and fyi_views is not None
+            writer = fyi_views[backup_sends[-1].task]
+            assert writer.physical_record == fyi.physical_record and writer.labels == fyi.labels + (b"backup",)
+            fyi.labels = writer.labels
+        fyi.check_labels(cpu)
+    if partition == 10 and backup_sends:
+        prior = backup_sends[-1]
+        assert prior.task == task and guest.reg_read(UC_ARM_REG_PC) == prior.resume
+        reply_local = struct.unpack_from("<I", prior.page, prior.descriptor % 4096 + 68)[0]
+        def read_backup_reply(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
+            """Record the two native loads before later stack reuse."""
+            pc = machine.reg_read(UC_ARM_REG_PC)
+            if pc in (0x2152c, 0x21540):
+                offset, expected = (0, 0xffffffff) if pc == 0x2152c else (8, 2)
+                assert address == prefix + reply_local + offset and size == 4 and machine.mem_read(address, 4) == struct.pack("<I", expected)
+                events.append(dict(event="backup filesystem reply read", task=task, pc=pc, offset=offset, value=expected))
+        guest.hook_add(UC_HOOK_MEM_READ, read_backup_reply, begin=prefix + reply_local, end=prefix + reply_local + 15)
+
     receive: ServiceReceive | None = None
     reply: ServiceReply | None = None
 
@@ -565,7 +615,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         assert i2c_inputs is not None
         pc = machine.reg_read(UC_ARM_REG_PC)
         expected_pc, expected_offset, expected_size, physical = (
-            (0x37624, 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
+            (0x30d54 if partition == 22 else 0x37624, 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
         assert (pc, offset, size) == (expected_pc, expected_offset, expected_size)
         events.append(dict(event="synthetic i2c register input", task=task, pc=pc, physical=physical,
                            size=size, sample=i2c_inputs[register]))
@@ -580,15 +630,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         nonlocal first_write, copy_destination, sram_read
         page = address & ~4095
         current = word(0x203b5b4c)
-        if after_filesystem and partition == 9 and page == prefix + 0x1f10000:
+        if after_filesystem and partition in (9, 22) and page == prefix + 0x1f10000:
             pc = machine.reg_read(UC_ARM_REG_PC)
-            assert machine is guest and current == task and pc == 0x37624
+            assert machine is guest and current == task and pc == (0x37624 if partition == 9 else 0x30d54)
             assert access == UC_MEM_READ_UNMAPPED and size == 2 and address == page + 12
             assert machine.reg_read(UC_ARM_REG_R5) == address - prefix
             assert guest.mem_read(prefix + pc, 4) == struct.pack("<I", 0xe1d500b0)
             assert page_descriptor(cpu, page) == 0xc0000ff2
             assert word(device_view + 48) == device_region and word(device_view + 60) == 1
-            events.append(dict(event="i2c board register read requested", task=task, pc=pc, local=address - prefix,
+            events.append(dict(event="i2c board register read requested" if partition == 9 else "romchf board register read requested", task=task, pc=pc, local=address - prefix,
                                physical=0xc000000c, size=size))
             if i2c_inputs is None:
                 return False
@@ -625,8 +675,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             pages[page] = page_descriptor(cpu, page)
             return True
         if fyi is not None and page == prefix + fyi.local:
-            assert machine is guest and current == task and address == page + 4
-            assert access == UC_MEM_READ_UNMAPPED and size == 1
+            assert machine is guest and current == task and access == UC_MEM_READ_UNMAPPED
+            if rom_startup:
+                assert (address - page, size, machine.reg_read(UC_ARM_REG_PC)) == (32, 4, 0x30bec)
+            else:
+                assert (address - page, size) == (4, 1)
             fyi.check_mapping(cpu, prefix)
             fyi.map_first_page(cpu, guest, page)
             pages[page] = page_descriptor(cpu, page)
@@ -961,10 +1014,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert guest.reg_read(UC_ARM_REG_R3) == 48
                 assert any(row.get("operation") == 19 and row.get("r3") == 48 and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(48), object_record(49), prefix)
-            if after_filesystem and partition == 9 and operation == 21:
+            if after_filesystem and operation == 21 and (partition == 9 or (partition == 22 and handle == 26)):
                 source_handle, device_local, device_physical, device_name = {
+                    10: (52, 0x1f00000, 0x80000000, "MR80000"),
                     11: (49, 0x1f01000, 0x800f0000, "MR800F0"),
-                    26: (50, 0x1f10000, 0xc0000000, "MRC0000"),
+                    26: (50 if partition == 9 else 51, 0x1f10000, 0xc0000000, "MRC0000"),
                 }[handle]
                 assert guest.reg_read(UC_ARM_REG_R3) == source_handle
                 device_region = word(object_record(source_handle) + 32)
@@ -975,7 +1029,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert word(device_view + 48) == word(device_view + 60) == 0
             if after_filesystem and partition == 10 and (handle, operation) == (48, 152):
                 assert fyi is not None and pjfs_client and word(object_record(handle) + 32) == pjfs_client
-                fyi.verify_lookup(cpu, b"exit")
+                if backup_sends:
+                    assert [r["offset"] for r in events if r["event"] == "backup filesystem reply read"] == [0, 8]
+                    fyi.verify_append(cpu, b"backup", transient=2)
+                    events.append(dict(event="backup FYI append", task=task, offset=52, label="backup", transient=2))
+                else:
+                    fyi.verify_lookup(cpu, b"exit")
                 local = guest.reg_read(UC_ARM_REG_R3)
                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
@@ -988,7 +1047,13 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 events.append(dict(event="backup filesystem request", task=task, handle=handle, endpoint=pjfs_client,
                                    operation=operation, command=header[0], path=path[:-1].decode("ascii"), descriptor=local))
                 if i2c_inputs is not None:
-                    assert backup_sends is not None and not backup_sends
+                    assert backup_sends is not None and len(backup_sends) <= 1
+                    assert header[13] == (15 if backup_sends else 1)
+                    if backup_sends:
+                        prior_header = struct.unpack("<18I", backup_sends[0].header)
+                        assert [i for i in range(18) if header[i] != prior_header[i]] == [6, 13]
+                        events.append(dict(event="second backup command header", task=task, word13=header[13],
+                                           first_word13=prior_header[13]))
                     backup_sends.append(ClientSend.capture(cpu, guest, task, prefix, local))
                 backup_path = path
             if after_filesystem and (handle, operation) == (5, 152):
@@ -1034,8 +1099,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                         assert resource_lookup.name == "iLOEvents"
                         fyi.verify_lookup(cpu, b"svcsILO")
                         events.append(dict(event="FSS FYI label read", task=task, label="svcsILO", offset=20))
-                    if partition == 22 and fyi is not None:
-                        assert resource_lookup.name == "MR80200"
+                    if partition == 22 and fyi is not None and resource_lookup.name == "MR80200":
                         fyi.verify_lookup(cpu, b"exit")
                         events.append(dict(event="romchf FYI label read", task=task, label="exit", offset=36))
                     if partition == 38 and fyi is not None:
@@ -1101,7 +1165,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     labels += (b"exit",)
                 fyi = FyiRegion.before_mapping(cpu, object_record(49), object_record(handle), word(task + 0x78),
                                                local_base, labels)
-            if reply_address and operation == 70:
+            if reply_address and not rom_startup and operation == 70:
                 if platform_retry:
                     assert [row["pc"] for row in events if row["event"] == "platform lookup retry branch"] == [
                         0x18818c4, 0x188185c]
@@ -1110,15 +1174,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 packet = guest.reg_read(UC_ARM_REG_R3)
                 assert word(task + 0x1ec) <= packet <= word(task + 0x1f0) - 32
                 seconds, fraction = struct.unpack("<2I", guest.mem_read(prefix + packet, 8))
-                assert (seconds, fraction) == (0, 1 << 29) and guest.mem_read(prefix + packet + 28, 4) == struct.pack("<I", 2)
+                assert (seconds << 32) + fraction == interval_q32 and guest.mem_read(prefix + packet + 28, 4) == struct.pack("<I", 2)
                 runtime_timer = handle
-            if reply_address and operation == 153:
+            if reply_address and not rom_startup and operation == 153:
                 assert handle == runtime_timer and events[-1].get("operation") == 70 and events[-1]["status"] == 0
                 record = object_record(handle)
                 assert word(record) == (handle << 6) | 7 and word(record + 48) == 0x200ef33c
                 seconds, fraction = struct.unpack("<II", cpu.mem_read(0x200ef3dc, 8))
                 remaining = ((word(record + 32) - seconds) << 32) + word(record + 36) - fraction
-                assert remaining == 1 << 29
+                assert remaining == interval_q32
                 events.append(dict(event="runtime lookup timer armed", task=task, handle=handle, record=record,
                                    remaining_q32=remaining, board_counter=word(0xc0000098)))
             if resumed and task_pair and task == task_pair[0] and operation == 70:
@@ -1394,6 +1458,27 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
             output = cpu.reg_read(UC_ARM_REG_R3)
+            if rom_startup and operation in (24, 54):
+                assert result == 0 and ready_tasks is not None
+                local_handle = output if operation == 24 else handle
+                slot = object_record(local_handle)
+                child = word(slot + 16)
+                assert word(slot) == (local_handle << 6) | 6 and word(child + 0x78) == word(task + 0x78)
+                if operation == 24:
+                    assert child not in ready_tasks and local_handle not in created_children
+                    assert (word(child + 28), word(child + 0x158)) == (0, 4)
+                    created_children[local_handle] = child
+                else:
+                    assert created_children[local_handle] == child
+                    child_name = bytes(cpu.mem_read(word(child + 0xc4), word(child + 0xc8))).decode("ascii")
+                    entry = word(child + 28)
+                    assert (entry, child_name) == {
+                        62: (0x10650, "romchf_daemon"), 68: (0x10608, "romchf_service_TASK"),
+                        74: (0x10a98, "romchf_service_MON")}[local_handle]
+                    assert (word(child + 0x90), word(child + 0x158)) == (127, 0)
+                    ready_tasks[child] = partition
+                    events.append(dict(event="romchf child activated", parent=task, child=child, handle=local_handle,
+                                       name=child_name, entry=entry, priority=127))
             if reply is not None and after_filesystem and operation == 167:
                 assert result == 0 and word(reply.receive.client.task + 0x158) == 0
                 events.append(reply.completed(cpu))
@@ -1408,13 +1493,17 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, unused, count) == (130, 0, 1)
                 assert word(request + 36) == nested + 16
                 events.append(dict(event="PJFS FYI reference returned", handle=acquired, name=name))
-            if after_filesystem and partition == 9 and operation == 21:
+            if after_filesystem and operation == 21 and (partition == 9 or (partition == 22 and handle == 26)):
                 assert result == 0 and word(device_view + 48) == device_region and word(device_view + 60) == 1
                 assert page_descriptor(cpu, prefix + device_local) == device_physical | 0xff2
-                events.append(dict(event=f"i2c {device_name} mapping", local=device_local, physical=device_physical, pages=1))
+                owner_name = "i2c" if partition == 9 else "romchf"
+                events.append(dict(event=f"{owner_name} {device_name} mapping", local=device_local, physical=device_physical, pages=1))
             if fyi is not None and (handle, operation) == (256, 21):
                 assert result == 0
                 fyi.check_mapping(cpu, prefix)
+                if fyi_views is not None and partition in (10, 22):
+                    assert task not in fyi_views
+                    fyi_views[task] = fyi
                 events.append(dict(event={12: "PJFS FYI mapping", 38: "discovery FYI mapping",
                                           13: "FSS FYI mapping", 10: "backup FYI mapping", 22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
                                    local=fyi.local, length=fyi.length))

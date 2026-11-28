@@ -51,9 +51,9 @@ class RuntimeLookup:
         if partition == 13:
             allowed.add("iLOEvents")
         if partition == 22:
-            allowed.update(("MR80200", "MRC0000"))
+            allowed.update(("MR80200", "MRC0000", "debug_fyi"))
         if partition == 9:
-            allowed.update(("MR800F0", "MRC0000", "MR80000"))
+            allowed.update(("MR800F0", "MRC0000", "MR80000", "MR80200"))
         if partition in (4, 9, 14, 38):
             allowed.add("xeplat_service")
         if partition == 18:
@@ -62,7 +62,7 @@ class RuntimeLookup:
         free_handles = ()
         if name in PHYSICAL_RESOURCES:
             namespace = word(cpu, task + 0x78)
-            free_handles = tuple(handle for handle in range(49, 53)
+            free_handles = tuple(handle for handle in range(49, 54)
                                 if word(cpu, local_slot(cpu, namespace, handle)) == handle << 6)
             assert free_handles
         return cls(name, local, physical, page, free_handles)

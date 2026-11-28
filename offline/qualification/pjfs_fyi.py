@@ -77,14 +77,14 @@ class FyiRegion:
             expected[start:start + len(label)] = label
         assert cpu.mem_read(self.physical, self.length) == expected
 
-    def verify_append(self, cpu: Uc, label: bytes) -> None:
+    def verify_append(self, cpu: Uc, label: bytes, transient: int = 1) -> None:
         """Verify the guest scanned occupied slots and wrote one new FYI entry."""
         start = 16 * len(self.labels) + 4
         reads = [(16 * i + 4, 1, prior[0]) for i, prior in enumerate(self.labels) for _ in range(2)]
         assert self.reads == reads + [(start, 1, 0), (start, 1, 0), (start, 4, 0), (start - 4, 4, 0)]
         assert self.writes == [(start, 4, int.from_bytes(label[:4], "little")),
                                *((start + i, 1, value) for i, value in enumerate(label + bytes(1))),
-                               (start - 4, 4, 1), (start - 4, 4, 0)]
+                               (start - 4, 4, transient), (start - 4, 4, 0)]
         self.labels += (label,)
         self.check_labels(cpu)
         self.reads.clear()
@@ -100,3 +100,5 @@ class FyiRegion:
         assert self.reads == scanned + suffix + [(start, 1, label[0]), (start - 4, 4, 0)]
         assert self.writes == [(start - 4, 4, 0)]
         self.check_labels(cpu)
+        self.reads.clear()
+        self.writes.clear()
