@@ -162,7 +162,7 @@ def run_kernel_network_boot(kernel: bytes, handoff: BoardHandoff, scenario: str,
         through_application: Continue the same run through native application startup and PJFS registration.
         finish_pjfs_clients: Also complete the initial queued PJFS exchanges on modeled configuration SRAM.
         through_health_network: Continue through the native board lookups and HEALTH's platform wait.
-        svcsilo_board_word: Use this experimental register sample and follow HEALTH's first platform request.
+        svcsilo_board_word: Use this experimental register sample and follow HEALTH's first platform reply.
 
     Returns:
         Deterministic trace of native calls, observed allocations and model inputs.
@@ -309,7 +309,7 @@ if __name__ == "__main__":
     limit.add_argument("--through-health-network", action="store_true",
                        help="also follow native HEALTH board setup through the platform wait")
     parser.add_argument("--svcsilo-board-word", type=int, metavar="UINT32",
-                        help="supply a synthetic decimal startup-register value and follow HEALTH's first platform request")
+                        help="supply a synthetic decimal startup-register value and follow HEALTH's first platform reply")
     args = parser.parse_args()
     if args.svcsilo_board_word is not None and (not args.through_health_network or not 0 <= args.svcsilo_board_word < 1 << 32):
         parser.error("--svcsilo-board-word requires --through-health-network and an unsigned 32-bit value")

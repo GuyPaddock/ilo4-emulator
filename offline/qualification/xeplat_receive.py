@@ -23,6 +23,7 @@ class PlatformSend:
     physical: int
     page: bytes
     payload: bytes
+    resume: int
     mapped: list[int] = field(default_factory=list)
 
     @classmethod
@@ -44,7 +45,8 @@ class PlatformSend:
         assert (kind, capacity, done) == (145, 40, 0) and lower <= destination <= upper - capacity
         request = word(cpu, client + 0x118)
         assert (word(cpu, request + 32) << 9) & 0xffffffff == client
-        return cls(client, request, local, pte & ~4095, snapshot, snapshot[address - base:address - base + count])
+        return cls(client, request, local, pte & ~4095, snapshot, snapshot[address - base:address - base + count],
+                   guest.reg_read(UC_ARM_REG_PC))
 
     def replay_health_reply(self, cpu: Uc, guest: Uc, prefix: int) -> dict[str, int | str]:
         """Supply the observed response bytes before a send in an exploratory HEALTH run."""
@@ -68,7 +70,7 @@ class PlatformSend:
 
 @dataclass
 class PlatformReceive:
-    """The worker's first native receive and the blocked requests observed at its endpoint."""
+    """Track a native receive object and the blocked requests observed at its endpoint."""
 
     worker: int
     server: int
@@ -79,6 +81,7 @@ class PlatformReceive:
     buffer: int
     waiting: set[int] = field(default_factory=set)
     paired: int = 0
+    sends: dict[int, PlatformSend] = field(default_factory=dict)
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, worker: int, server: int, request: int,
@@ -97,9 +100,9 @@ class PlatformReceive:
         assert (word(cpu, request + 32) << 9) & 0xffffffff == worker
         return cls(worker, server, request, local, pte & ~4095, snapshot, buffer)
 
-    def backing(self, cpu: Uc, address: int, send: PlatformSend) -> int:
+    def backing(self, cpu: Uc, address: int, send: PlatformSend, rearming: bool = False) -> int:
         """Validate both native request records before exposing a descriptor page."""
-        assert not self.paired and word(cpu, 0x203b5b4c) == send.client
+        assert not self.paired and word(cpu, 0x203b5b4c) == (self.worker if rearming else send.client)
         assert cpu.reg_read(UC_ARM_REG_R7) == send.request and cpu.reg_read(UC_ARM_REG_R6) == self.request
         for request, peer, owner, local in (
                 (send.request, self.request, send.client, send.local),
@@ -119,40 +122,143 @@ class PlatformReceive:
         send.mapped.append(physical)
         return physical
 
+    def verify_delivery(self, cpu: Uc, send: PlatformSend) -> None:
+        """Verify that the native transfer advanced both cursors and copied the posted payload."""
+        assert send.mapped == [send.physical, self.physical] and word(cpu, self.worker + 0x158) == 0
+        assert word(cpu, send.request + 40) == self.request and word(cpu, self.request + 40) == send.request
+        assert word(cpu, send.request + 36) == send.local + 32
+        assert word(cpu, self.request + 36) == self.local + 32
+        expected = bytearray(self.page)
+        struct.pack_into("<12I", expected, self.local % 4096, 0, 256, 0, 1,
+                         17, self.buffer, 12, 12, 148, self.buffer + 12, 0, 0)
+        expected[self.buffer % 4096:self.buffer % 4096 + 12] = send.payload
+        assert cpu.mem_read(self.physical, 4096) == expected
+        self.paired = send.request
+
+    def verify_pending_tree(self, cpu: Uc) -> None:
+        """Compare the stock request tree with the set of observed pending submissions."""
+        head = word(cpu, self.server + 12) & ~63
+        pending = [(head, self.server + 12)] if head else []
+        visible = set()
+        while pending:
+            current, backlink = pending.pop()
+            assert current in self.waiting and current not in visible
+            assert word(cpu, current + 40) == 127 and word(cpu, current + 60) & ~3 == backlink
+            visible.add(current)
+            for offset in (52, 56):
+                link = word(cpu, current + offset)
+                if link:
+                    assert link & 63 == 52
+                    pending.append((link & ~63, current + 52))
+        assert visible == self.waiting
+
     def complete(self, cpu: Uc, send: PlatformSend) -> dict[str, int | str]:
         """Verify native delivery or the client's membership in the pending request tree."""
         assert word(cpu, send.client + 0x158) == 21 and word(cpu, send.client + 0x118) == 0
         assert word(cpu, send.client + 0x124) == send.request
         assert cpu.mem_read(send.physical, 4096) == send.page
+        assert send.request not in self.sends
+        self.sends[send.request] = send
         if not self.paired:
-            assert send.mapped == [send.physical, self.physical] and word(cpu, self.worker + 0x158) == 0
-            assert word(cpu, send.request + 40) == self.request and word(cpu, self.request + 40) == send.request
-            assert word(cpu, send.request + 36) == send.local + 32
-            assert word(cpu, self.request + 36) == self.local + 32
-            expected = bytearray(self.page)
-            struct.pack_into("<12I", expected, self.local % 4096, 0, 256, 0, 1,
-                             17, self.buffer, 12, 12, 148, self.buffer + 12, 0, 0)
-            expected[self.buffer % 4096:self.buffer % 4096 + 12] = send.payload
-            assert cpu.mem_read(self.physical, 4096) == expected
-            self.paired = send.request
+            self.verify_delivery(cpu, send)
             event = "xeplat received request"
         else:
             assert not send.mapped and word(cpu, send.request + 36) == send.local
             assert word(cpu, self.request + 40) == self.paired
             self.waiting.add(send.request)
-            visible = set()
-            pending = [(word(cpu, self.server + 12) & ~63, self.server + 12)]
-            while pending:
-                current, backlink = pending.pop()
-                assert current in self.waiting and current not in visible
-                assert word(cpu, current + 40) == 127 and word(cpu, current + 60) & ~3 == backlink
-                visible.add(current)
-                for offset in (52, 56):
-                    link = word(cpu, current + offset)
-                    if link:
-                        assert link & 63 == 52
-                        pending.append((link & ~63, current + 52))
-            assert visible == self.waiting
+            self.verify_pending_tree(cpu)
             event = "xeplat request queued"
         return dict(event=event, task=send.client, request=send.request, receiver=self.request,
                     payload_hex=send.payload.hex(), queue_depth=len(self.waiting))
+
+    def prepare_rearm(self, cpu: Uc, guest: Uc, prefix: int, local: int) -> None:
+        """Snapshot the worker's new descriptor before the stock kernel picks a pending sender."""
+        assert not self.paired and self.waiting
+        posted = self.capture(cpu, guest, self.worker, self.server, self.request, prefix, local)
+        assert (posted.local, posted.physical, posted.buffer) == (self.local, self.physical, self.buffer)
+        self.page = posted.page
+
+    def complete_rearm(self, cpu: Uc) -> dict[str, int | str]:
+        """Verify the selected client, receive-page contents and remaining native queue."""
+        selected = word(cpu, self.request + 40)
+        self.waiting.remove(selected)
+        send = self.sends[selected]
+        assert word(cpu, send.client + 0x158) == 21 and word(cpu, send.client + 0x124) == selected
+        self.verify_delivery(cpu, send)
+        self.verify_pending_tree(cpu)
+        return dict(event="xeplat rearmed receive selected pending request", task=self.worker, client=send.client,
+                    request=selected, receiver=self.request, queue_depth=len(self.waiting))
+
+
+@dataclass
+class PlatformReply:
+    """The worker's native reply and the originating client's saved descriptor page."""
+
+    receive: PlatformReceive
+    send: PlatformSend
+    cursor: int
+    source_page: bytes
+    expected_client_page: bytearray
+    payload: bytes
+    aliases_mapped: int = 0
+
+    @classmethod
+    def capture(cls, cpu: Uc, guest: Uc, receive: PlatformReceive, prefix: int, cursor: int) -> "PlatformReply":
+        """Capture the real reply bytes and calculate the permitted changes to the client page."""
+        send = receive.sends[receive.paired]
+        assert word(cpu, receive.request + 40) == send.request and word(cpu, send.request + 40) == receive.request
+        assert word(cpu, receive.request + 36) == cursor and word(cpu, send.request + 36) == send.local + 32
+        assert cursor // 4096 == receive.local // 4096 and cursor % 4096 <= 4096 - 16
+        page = bytes(guest.mem_read(prefix + (cursor & ~4095), 4096))
+        assert cpu.mem_read(receive.physical, 4096) == page
+        kind, source, length, completed = struct.unpack_from("<4I", page, cursor % 4096)
+        assert (kind, length, completed) == (145, 40, 0)
+        assert source // 4096 == cursor // 4096 and source % 4096 <= 4096 - length
+        payload = page[source % 4096:source % 4096 + length]
+        assert cpu.mem_read(send.physical, 4096) == send.page
+        expected = bytearray(send.page)
+        offset = send.local % 4096 + 32
+        kind, destination, capacity, completed = struct.unpack_from("<4I", expected, offset)
+        assert (kind, capacity, completed) == (145, length, 0)
+        assert destination // 4096 == send.local // 4096 and destination % 4096 <= 4096 - capacity
+        expected[destination % 4096:destination % 4096 + length] = payload
+        struct.pack_into("<I", expected, offset + 12, length)
+        return cls(receive, send, cursor, page, expected, payload)
+
+    def backing(self, cpu: Uc, address: int) -> int:
+        """Validate both native reply descriptor aliases before exposing their backing pages."""
+        receive, send = self.receive, self.send
+        assert word(cpu, 0x203b5b4c) == receive.worker
+        assert cpu.reg_read(UC_ARM_REG_R7) == receive.request and cpu.reg_read(UC_ARM_REG_R6) == send.request
+        for request, peer, owner, local in (
+                (receive.request, send.request, receive.worker, self.cursor),
+                (send.request, receive.request, send.client, send.local + 32)):
+            assert word(cpu, request + 40) == peer and word(cpu, request + 36) == local
+            assert (word(cpu, request + 32) << 9) & 0xffffffff == owner
+        pc = cpu.reg_read(UC_ARM_REG_PC)
+        if pc == 0x200a38a0:
+            assert self.aliases_mapped == 0 and cpu.reg_read(UC_ARM_REG_R9) == address
+            local, physical, snapshot = self.cursor, receive.physical, self.source_page
+        else:
+            assert pc == 0x200a38a8 and self.aliases_mapped == 1 and cpu.reg_read(UC_ARM_REG_R10) == address
+            local, physical, snapshot = send.local + 32, send.physical, send.page
+        assert address & 0x1ffffff == local and page_descriptor(cpu, address & ~4095) == physical | 0xffe
+        assert cpu.mem_read(physical, 4096) == snapshot
+        self.aliases_mapped += 1
+        return physical
+
+    def complete(self, cpu: Uc) -> dict[str, int | str]:
+        """Check the native copy, unpairing and resumption state without supplying a reply."""
+        receive, send = self.receive, self.send
+        assert self.aliases_mapped == 2 and receive.paired == send.request
+        assert cpu.mem_read(send.physical, 4096) == self.expected_client_page
+        assert word(cpu, send.client + 0x118) == word(cpu, send.client + 0x124) == send.request
+        assert word(cpu, send.client + 0x158) == 0 and word(cpu, send.client + 28) == send.resume
+        assert word(cpu, receive.request + 40) == word(cpu, send.request + 40) == 0
+        assert word(cpu, receive.request + 36) == self.cursor + 16
+        assert word(cpu, send.request + 36) == send.local + 48
+        del receive.sends[send.request]
+        receive.paired = 0
+        receive.verify_pending_tree(cpu)
+        return dict(event="xeplat native platform reply copied", task=send.client, worker=receive.worker,
+                    request=send.request, receiver=receive.request, reply_hex=self.payload.hex(), resume=send.resume)

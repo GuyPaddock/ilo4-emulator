@@ -25,7 +25,7 @@ from root_timer import check_retry_deadline, resume_from_idle, run_platform_retr
 from runtime_lookup import CLIENT_SERVICE, RuntimeLookup, launch_filenames
 from runtime_retry_bound import RetryWitness
 from startup_region import SenderPacket, StartupRegion
-from xeplat_receive import HealthStartupBoundary, PlatformReceive, PlatformSend
+from xeplat_receive import HealthStartupBoundary, PlatformReceive, PlatformReply, PlatformSend
 
 
 COLD_DEVICE_VIEWS = {
@@ -415,6 +415,7 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
     platform_reporter = 0
     health_retry_timer = 0
     health_platform_handle = 0
+    health_platform_request = 0
     asm_sram: ctypes.Array[ctypes.c_char] | None = None
     svcsilo_mr802f0 = 0
     retry_intervals = {"NetworkService": 1 << 29, "iLOEvents": 5 << 32, "xeplat_service": 1 << 29,
@@ -502,13 +503,18 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
                 events.extend(run_platform_retry_clock(cpu, int(row["selected"]), inet_server,
                                                        health, health_retry_timer, set(tasks)))
             if event == "xeplat request queued" and active == health:
-                assert health_platform_handle and row["task"] == health
+                assert health_platform_handle and not health_platform_request and row["task"] == health
                 listener, = platform_receives
                 assert row["request"] in listener.waiting and row["receiver"] == listener.request
                 assert row["payload_hex"] == struct.pack("<3I", 0, 0x507, 0x3043524d).hex()
                 assert turn[-2]["handle"] == health_platform_handle and turn[-2]["state"] == 21
                 events.append(dict(event="cold HEALTH first platform request blocked on native queue", task=health,
                                    request=row["request"], receiver=row["receiver"], queued=row["queue_depth"]))
+                health_platform_request = int(row["request"])
+            if event == "xeplat native platform reply copied" and row["task"] == health:
+                assert active == platform_child and row["request"] == health_platform_request
+                events.append(dict(event="cold HEALTH made runnable after native platform reply", task=health,
+                                   request=health_platform_request, worker=platform_child, resume=row["resume"]))
                 return events
             if event != "runtime resource lookup reply":
                 continue
@@ -604,7 +610,7 @@ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base
             retry_intervals["debug_fyi"] = 1 << 29
             events.append(dict(event="exploratory svcsILO startup register input",
                                physical=0x802f002c, value=svcsilo_board_word))
-    raise AssertionError(f"Cold startup did not reach the platform request checkpoint. Last event was {events[-1]!r}")
+    raise AssertionError(f"Cold startup did not reach the platform reply checkpoint. Last event was {events[-1]!r}")
 
 
 def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
@@ -1709,6 +1715,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                            physical=physical + offset, size=size, value=value))
 
     platform_send: PlatformSend | None = None
+    platform_reply: PlatformReply | None = None
+    platform_rearming = False
     server = 0
     readings_probe: DeviceReadingsProbe | None = None
     readings_registration: ReadingsSemaphoreRegistration | None = None
@@ -1837,10 +1845,19 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             assert address == page + 8 and size == 1 and page_descriptor(cpu, page) == 0x800f0ff2
             guest.mmio_map(page, 4096, read_i2c_sample, 1, reject_i2c_write, 1)
             return True
-        if machine is cpu and platform_send is not None and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8):
+        if (machine is cpu and (platform_send is not None or platform_reply is not None or platform_rearming)
+                and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8)):
             assert platform_receives is not None and access == UC_MEM_READ_UNMAPPED and size == 4
             platform, = platform_receives
-            physical = platform.backing(cpu, address, platform_send)
+            if platform_reply is not None:
+                physical = platform_reply.backing(cpu, address)
+            elif platform_rearming:
+                sender = machine.reg_read(UC_ARM_REG_R7)
+                assert sender in platform.waiting
+                physical = platform.backing(cpu, address, platform.sends[sender], rearming=True)
+            else:
+                assert platform_send is not None
+                physical = platform.backing(cpu, address, platform_send)
             assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
             cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
             kernel_pages.append(page)
@@ -2237,6 +2254,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert is_cold_platform_task or (handle, guest.reg_read(UC_ARM_REG_R3)) == (63, 69)
                 platform_receives.append(PlatformReceive.capture(
                     cpu, guest, task, server, object_record(handle), prefix, guest.reg_read(UC_ARM_REG_R5)))
+            if is_cold_platform_task and platform_receives and not is_platform_receive and operation in (59, 66):
+                platform, = platform_receives
+                if object_record(handle) == platform.request:
+                    if operation == 59:
+                        assert object_record(guest.reg_read(UC_ARM_REG_R3)) == platform.server
+                        platform.prepare_rearm(cpu, guest, prefix, guest.reg_read(UC_ARM_REG_R5))
+                        platform_rearming = True
+                    else:
+                        platform_reply = PlatformReply.capture(cpu, guest, platform, prefix, guest.reg_read(UC_ARM_REG_R3))
             if collect_sends is not None and operation == 152:
                 collect_sends.append(ClientSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3)))
             if posix is not None and operation == 153:
@@ -3199,6 +3225,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
+            if platform_rearming:
+                assert platform_receives is not None and result == 0
+                platform, = platform_receives
+                events.append(platform.complete_rearm(cpu))
+                platform_rearming = False
+            if platform_reply is not None:
+                assert result == 0 and word(task + 0x158) == 0
+                events.append(platform_reply.complete(cpu))
+                return events
             if acquired_semaphore:
                 assert result == 0 and word(task + 0x158) == 0
                 depth, owner = struct.unpack("<2I", cpu.mem_read(acquired_semaphore + 28, 8))
