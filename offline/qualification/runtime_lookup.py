@@ -17,7 +17,8 @@ PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 
                       "MR802F0": (38, 0x802f0000, 0x802f0fff),
                       "MR80FC0": (72, 0x80fc0000, 0x80fc0fff),
                       "MRC0010": (101, 0xc0010000, 0xc0010fff),
-                      "MRSRAM_ASM": (118, 0xd0000000, 0xd0007fff)}
+                      "MRSRAM_ASM": (118, 0xd0000000, 0xd0007fff),
+                      "MRSRAM_CFG": (120, 0xd000a000, 0xd003ffff)}
 
 def launch_filenames(image: bytes) -> dict[int, str]:
     """Index application filenames by the owner in each stock launch record."""
