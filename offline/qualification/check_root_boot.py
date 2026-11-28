@@ -285,7 +285,7 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                     hold_retry_clock: bool = False, sram_fill: int | None = None,
                     i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
                     xeplat_selector: int | None = None, attach_observers: Callable[[Uc], None] | None = None,
-                    network_sram_fill: int | None = None) -> None:
+                    network_sram_fill: int | None = None, explore_health_platform_reply: bool = False) -> None:
     """Check the objects and task frames produced by the board startup slice."""
     cpu = make_service_machine(kernel, UC_CPU_ARM_926)
     if attach_observers is not None:
@@ -451,7 +451,8 @@ def check_root_boot(kernel: bytes, image: bytes | None = None, trace: Path | Non
                 assert int.from_bytes(cpu.mem_read(source, 4), "little") & 63 == 1
                 assert int.from_bytes(cpu.mem_read(target, 4), "little") & 63 == 2
                 boot_events.extend(construct_initial_tasks(cpu, image, metadata, partitions, dram_base,
-                                                          dram, startup_stage=startup_stage, hold_retry_clock=hold_retry_clock, sram_fill=sram_fill, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter, xeplat_selector=xeplat_selector))
+                                                          dram, startup_stage=startup_stage, hold_retry_clock=hold_retry_clock, sram_fill=sram_fill, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter, xeplat_selector=xeplat_selector,
+                                                          explore_health_platform_reply=explore_health_platform_reply))
                 transfers = [row for row in boot_events if row.get("name") == "CONGKIMG" and "reference" in row]
                 entered_peer_startup = any(row.get("event") == "platform provider pending during peer initialization"
                                            for row in boot_events)

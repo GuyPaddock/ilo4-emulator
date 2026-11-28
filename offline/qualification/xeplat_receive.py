@@ -4,7 +4,7 @@ import struct
 from dataclasses import dataclass, field
 
 from unicorn import Uc
-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
 
 from initial_task_services import page_descriptor
 from retry_lookup import word
@@ -42,6 +42,25 @@ class PlatformSend:
         request = word(cpu, client + 0x118)
         assert (word(cpu, request + 32) << 9) & 0xffffffff == client
         return cls(client, request, local, pte & ~4095, snapshot, snapshot[address - base:address - base + count])
+
+    def replay_health_reply(self, cpu: Uc, guest: Uc, prefix: int) -> dict[str, int | str]:
+        """Supply the observed response bytes before a send in an exploratory HEALTH run."""
+        assert self.payload == struct.pack("<3I", 0, 0x507, 0x3043524d)
+        reply = struct.pack("<10I", 0, 0x48000020, 0x1e18008c, 0x00800000, 16, 0, 0, 0, 0, 0)
+        row = self.local % 4096 + 32
+        kind, destination, capacity, completed = struct.unpack_from("<4I", self.page, row)
+        assert (kind, capacity, completed) == (145, len(reply), 0)
+        assert destination // 4096 == self.local // 4096 and destination % 4096 <= 4096 - len(reply)
+        guest.mem_write(prefix + destination, reply)
+        guest.mem_write(prefix + self.local + 44, struct.pack("<I", len(reply)))
+        guest.reg_write(UC_ARM_REG_R0, 0)
+        expected = bytearray(self.page)
+        expected[destination % 4096:destination % 4096 + len(reply)] = reply
+        struct.pack_into("<I", expected, row + 12, len(reply))
+        assert cpu.mem_read(self.physical, 4096) == expected
+        return dict(event="exploratory modeled HEALTH platform reply", task=self.client,
+                    resume=guest.reg_read(UC_ARM_REG_PC), destination=destination,
+                    request_hex=self.payload.hex(), reply_hex=reply.hex(), status=0)
 
 
 @dataclass

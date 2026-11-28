@@ -21,20 +21,24 @@ from stock_tail import IMAGE_HASH
 from verify_processor_query import load_kernel
 
 
-def check_network_startup(firmware: Path, elf: Path, through_health: bool) -> list[dict[str, int | str]]:
+def check_network_startup(firmware: Path, elf: Path, through_health: bool,
+                          explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
     """Verify the stock launcher decision and, optionally, the client-visible result.
 
     Args:
         firmware: Pinned v2.77 firmware image.
         elf: Pinned stock application ELF.
         through_health: Continue to HEALTH's first request to xeplat.
+        explore_health_platform_reply: Supply the observed platform reply and check the native BLACKBOX lookup.
 
     Returns:
         Native instruction observations in execution order.
     """
     image = elf.read_bytes()
     assert __debug__ and hashlib.sha256(image).hexdigest() == IMAGE_HASH
+    assert through_health or not explore_health_platform_reply
     events: list[dict[str, int | str]] = []
+    exploration: list[dict[str, int | str]] = []
 
     def observe(cpu: Uc, pc: int, size: int, name: str) -> None:
         """Capture the lookup operand, service statuses and launcher flags.
@@ -87,7 +91,7 @@ def check_network_startup(firmware: Path, elf: Path, through_health: bool) -> li
             board_page=produce_board_page(firmware, 0x1B1C), hold_retry_clock=through_health,
             sram_fill=0 if through_health else None, i2c_inputs=(4, 5) if through_health else None,
             dhcp_counter=12885025344 if through_health else None, xeplat_selector=234 if through_health else None,
-            attach_observers=attach,
+            attach_observers=attach, explore_health_platform_reply=explore_health_platform_reply,
         )
         if through_health:
             rows = [json.loads(line) for line in trace.read_text().splitlines()]
@@ -97,9 +101,17 @@ def check_network_startup(firmware: Path, elf: Path, through_health: bool) -> li
                 and row.get("partition") == 8 and row.get("name") == CLIENT_SERVICE
             ]
             assert lookup_replies == [138] * 80
-            assert any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
-            evidence = Path(__file__).resolve().parents[2] / "evidence/lifecycle/xeplat-selector.json.gz"
-            assert hashlib.sha256(trace.read_bytes()).hexdigest() == json.loads(gzip.decompress(evidence.read_bytes()))["sha256"]
+            if explore_health_platform_reply:
+                model, = [row for row in rows if row.get("event") == "exploratory modeled HEALTH platform reply"]
+                native, = [row for row in rows if row.get("name") == "BLACKBOX" and row.get("partition") == 8]
+                assert native["event"] == "runtime resource lookup reply" and native["response_word"] == 138
+                assert model["task"] == native["task"] and rows.index(model) < rows.index(native)
+                assert not any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
+                exploration.extend((model, native))
+            else:
+                assert any(row.get("event") == "HEALTH blocked on first xeplat request" for row in rows)
+                evidence = Path(__file__).resolve().parents[2] / "evidence/lifecycle/xeplat-selector.json.gz"
+                assert hashlib.sha256(trace.read_bytes()).hexdigest() == json.loads(gzip.decompress(evidence.read_bytes()))["sha256"]
     assert events == [
         dict(event="InetServer launcher", pc=0x20044B64),
         dict(event="network configuration lookup", pc=0x20040BA0, name="IODNETCFG"),
@@ -108,14 +120,17 @@ def check_network_startup(firmware: Path, elf: Path, through_health: bool) -> li
         dict(event="native network flags", pc=0x20040C2C, interface0_flags=0, interface1_flags=0),
         dict(event="InetServer prerequisite result", pc=0x20044B74, status=1),
     ]
-    return events
+    return events + exploration
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("elf", type=Path)
-    parser.add_argument("--through-health", action="store_true", help="also verify the longer selector replay")
+    stage = parser.add_mutually_exclusive_group()
+    stage.add_argument("--through-health", action="store_true", help="also verify the longer selector replay")
+    stage.add_argument("--explore-health-reply", action="store_true", help="replay an observed platform reply and run the BLACKBOX lookup")
     options = parser.parse_args()
-    for event in check_network_startup(options.firmware, options.elf, options.through_health):
+    for event in check_network_startup(options.firmware, options.elf, options.through_health or options.explore_health_reply,
+                                       explore_health_platform_reply=options.explore_health_reply):
         print(json.dumps(event))

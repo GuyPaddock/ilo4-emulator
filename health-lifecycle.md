@@ -13,7 +13,8 @@ flowchart TD
     health --> request[Native HEALTH platform request]
     platform[xeplat provider with modeled board attributes] --> request
     request --> reply[Platform reply and parent continuation]
-    reply --> init[Continuous fan configuration and semaphore initialization]
+    reply --> blackbox[BLACKBOX lookup and logging-service initialization]
+    blackbox --> init[Continuous fan configuration and semaphore initialization]
     init --> fan[Fan child creation and scheduling]
     table[Populated board thermal table] --> pwm[First native PWM dispatch]
     fan --> pwm
@@ -1085,4 +1086,16 @@ Four peers and then HEALTH submit requests on the same endpoint while the first 
 
 A separate exploratory continuation observed the worker prepare HEALTH’s 40-byte reply with operation 106. The destination remained zero just before operation 66. After operation 66, the client buffer matched the worker’s payload, the client cursor advanced 16 bytes and HEALTH became runnable. The checked cold trace ends before this reply. The next verification needs to cover the repeated receives, delivery of the reply and execution from HEALTH’s resumed context. The selector and attribute words remain synthetic. [Selector trace evidence](evidence/lifecycle/xeplat-selector.json.gz)
 
-In a second exploratory run, the emulator supplied those observed reply bytes to the same HEALTH startup context before submitting the send. It modeled the transport return and completed byte count. Stock HEALTH then issued operations 91 and 93, waited successfully on the resulting local handle 74, and asked ResourceManager for `BLACKBOX`. That lookup is the next observed application dependency. This probe leaves the native platform request queue untouched and is outside the qualification replay. The three calls provide no evidence that HEALTH has reached fan synchronization or created the fan child.
+The opt-in platform-reply replay supplies those observed reply bytes to the same HEALTH startup context before submitting the send. It models the transport status and completed byte count, verifies the write against the caller’s physical stack page, and leaves the native platform request queue untouched. Stock HEALTH then issues operations 91 and 93, waits successfully on the resulting local handle 74, and receives native ResourceManager status 138 for `BLACKBOX`. The comparison verifies the full ResourceManager reply page and the caller’s native request cursor. The run is exploratory because the previous platform reply is modeled. The three calls precede fan synchronization.
+
+From an extracted archive, reproduce the modeled reply and the subsequent native lookup with the stock inputs.
+
+```sh
+python -B offline/qualification/check_network_startup.py /path/to/firmware.bin /path/to/app.elf \
+  --explore-health-reply > /tmp/holoshed-health-platform-reply.ndjson
+cmp evidence/lifecycle/health-platform-reply.ndjson /tmp/holoshed-health-platform-reply.ndjson
+```
+
+`--through-health` checks the original trace, including the real queued platform request. [Explorer and control](offline/qualification/check_network_startup.py) · [Exploratory trace](evidence/lifecycle/health-platform-reply.ndjson)
+
+A separate probe supplied the same absence result and followed the retry branch. HEALTH armed timer 66 through operation 70 with Q32 arguments `(0, 536870912)`, corresponding to 125 ms, and waited on it in operation 153. The stock lookup code at local `0x188185c`–`0x18818c4` repeats status 138, reports repeated attempts and resets its diagnostic counter. The branch does not turn absence into success. The boot metadata names `blackbox.elf` in partition 34. HEALTH’s caller at `0x15574` enters the logging setup before the call at `0x15580` to the native fan initializer. Finding a reproducible route through the logging dependency is now on the path to that initializer.

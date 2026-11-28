@@ -71,6 +71,8 @@ class RuntimeLookup:
             allowed.update(("MR80200", "MRC0000", "debug_fyi", "__ghs_VFSClientConnection"))
         if partition == 8:
             allowed.update(("MR80000", "MRD1000", "MR80200", "MRC0000", "xeplat_service"))
+            if xeplat_endpoint:
+                allowed.add("BLACKBOX")
         if partition == 9:
             allowed.update(("MR800F0", "MRC0000", "MR80000", "MR80200"))
         if partition in (4, 9, 14, 23, 27, 38, 47, 49):

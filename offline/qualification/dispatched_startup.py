@@ -42,7 +42,8 @@ class PendingReply:
 def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int, dram_base: int,
                              dram: ctypes.Array[ctypes.c_char], hold_retry_clock: bool = False, sram_fill: int | None = None,
                              i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
-                             xeplat_selector: int | None = None, inet_server: int = 0) -> list[dict[str, int | str]]:
+                             xeplat_selector: int | None = None, inet_server: int = 0,
+                             explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
     """Check the initial tasks, queued replies and scheduler-driven HEALTH parent/child exchange."""
     def initial_task(partition: int) -> int:
         """Resolve the task through the partition’s boot record and its object owner."""
@@ -187,7 +188,8 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
             raise AssertionError("Retry waiters did not finish sending")
         assert client_sent and not lookups.requests
         events.extend(check_server_registration(cpu, image, partitions, dram_base, dram, runnable_tasks,
-                                                pending, health_parent, transferred, retained, sram_fill, lookups.client_sends, i2c_inputs, dhcp_counter, xeplat_selector))
+                                                pending, health_parent, transferred, retained, sram_fill, lookups.client_sends, i2c_inputs, dhcp_counter, xeplat_selector,
+                                                explore_health_platform_reply=explore_health_platform_reply))
     return events
 
 
@@ -197,7 +199,8 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                               client: int, original_peer: int, sram_fill: int | None = None,
                               client_sends: list[ClientSend] | None = None,
                               i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None,
-                              xeplat_selector: int | None = None, has_shared_boot_fyi: bool = False) -> list[dict[str, int | str]]:
+                              xeplat_selector: int | None = None, has_shared_boot_fyi: bool = False,
+                              explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
     """Follow the native scheduler while HEALTH waits for the server endpoint."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -298,7 +301,8 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                 waiting_receive, = waiting_receives
                 assert waiting_receive.worker == worker and waiting_receive.request == worker_request
                 events.extend(check_runtime_retries(cpu, image, partitions, dram_base, dram, tasks, pending,
-                                                    client_sends, health, parent, client, waiting_receive, sram, i2c_inputs, dhcp_counter, xeplat_selector))
+                                                    client_sends, health, parent, client, waiting_receive, sram, i2c_inputs, dhcp_counter, xeplat_selector,
+                                                    explore_health_platform_reply=explore_health_platform_reply))
                 return events
             if row["event"] == "PJFS configuration SRAM read requested":
                 assert server and word(server + 12) == queue
@@ -324,7 +328,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                           pending: dict[int, PendingReply], clients: list[ClientSend],
                           health: int, pjfs_parent: int, pjfs_client: int,
                           waiting_receive: WaitingReceive, sram: SyntheticSram,
-                          i2c_inputs: tuple[int, int] | None, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> list[dict[str, int | str]]:
+                          i2c_inputs: tuple[int, int] | None, dhcp_counter: int | None = None, xeplat_selector: int | None = None,
+                          explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
     """Follow the scheduled clients through their lookups, deadlines and HEALTH's repeated request."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -355,7 +360,8 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
                                        runtime_counter=counter, observe_tcpip_retry=observe_tcpip_retry, vsp_timeout=vsp_timeout, expect_idle=expect_idle, armed_handle=armed_handle, health_platform=platform_started and task == health,
                                        retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
-                                       interval_q32=interval_q32)
+                                       interval_q32=interval_q32,
+                                       explore_health_platform_reply=explore_health_platform_reply and task == health)
 
     def health_queue_position(expected_ahead: int, expected_runnable: int = 48) -> dict[str, int | str]:
         """Walk the native priority-127 queue from the selected task to the recorded tail."""
@@ -987,6 +993,9 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                             events.extend(scheduled)
                             result = scheduled[-1]
                             latest[owner] = result
+                            if explore_health_platform_reply and owner == health and result.get("name") == "BLACKBOX":
+                                assert result["event"] == "runtime resource lookup reply" and result["response_word"] == 138
+                                return events + witness.controls
                             if tasks[owner] == 17 and result.get("name") == CLIENT_SERVICE:
                                 attempt, = [r for r in scheduled if r["event"] == "svcsHost TCP/IP retry counter"]
                                 assert previous_attempt is not None and attempt["remaining"] == previous_attempt - 1
@@ -1117,7 +1126,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None, xeplat_selector: int | None = None,
                             xeplat_endpoint: int = 0, platform_receives: list[PlatformReceive] | None = None,
                             inet_server: int = 0, retry_waiter_priorities: dict[int, int] | None = None,
-                            has_shared_boot_fyi: bool = False) -> list[dict[str, int | str]]:
+                            has_shared_boot_fyi: bool = False,
+                            explore_health_platform_reply: bool = False) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1745,6 +1755,11 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     fyi.verify_lookup(cpu, b"VCom")
                     events.append(dict(event="xeplat client FYI lookup", task=task, partition=partition, offset=100))
                 platform_send = PlatformSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3))
+                if explore_health_platform_reply:
+                    assert partition == 8
+                    events.append(platform_send.replay_health_reply(cpu, guest, prefix))
+                    platform_send = None
+                    continue
             if (after_filesystem and partition == 17 and xeplat_selector is not None and (handle, operation) == (63, 59)):
                 assert platform_receives is not None and not platform_receives
                 assert object_record(69) == server and guest.reg_read(UC_ARM_REG_R3) == 69
