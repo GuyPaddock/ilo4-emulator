@@ -1,0 +1,48 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2854,7 +2854,7 @@
+                     copy_source_hook = cpu.hook_add(UC_HOOK_MEM_READ, observe_stack_copy, begin=prefix + payload, end=prefix + payload)
+                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
+                 elif (partition in (10, 13, 17, 22) or (tcpip_endpoint and partition in (29,34,46))
+-                      or after_rdp_reply and partition == 29) and local >= word(task + 0x1f0):
++                      or after_rdp_reply and guest.mem_read(prefix+local,4) == struct.pack("<I",1)) and local >= word(task + 0x1f0):
+                     # This registration uses the partition's writable image region and a separate stack payload.
+                     matches = [struct.unpack("<8I", cpu.mem_read(regions + i * 32, 32)) for i in range(region_count)]
+                     region_row, = [r for r in matches if r[0] == 1 and r[2] <= local <= r[2] + r[3] - 48]
+@@ -2869,6 +2869,18 @@
+                         peer = object_record(registration_handle)
+                         assert (word(server), word(peer)) == (server_handle << 6 | 2, registration_handle << 6 | 2)
+                         assert word(server + 16) == peer and word(peer + 16) == server
++                    elif partition not in (10,13,17,22,29,34,46):
++                        kind, ptr, size, done, kind2, offered = struct.unpack("<6I",guest.mem_read(prefix+local,24))
++                        assert (kind, done, kind2) == (1,0,66) and 1 <= size <= 64
++                        assert word(task+0x1ec) <= ptr <= word(task+0x1f0)-size
++                        packet = bytes(guest.mem_read(prefix+ptr,size))
++                        assert packet.startswith(b"reglink name=") and packet.endswith(bytes(1))
++                        registration_name = packet[13:-1].decode("ascii")
++                        peer = object_record(offered)
++                        server = word(peer+16)
++                        assert word(peer) == offered << 6 | 2 and word(server) & 63 == 2 and word(server+16) == peer
++                        registration_handle, registration_label = offered, registration_name
++                        print("REGION_REGISTRATION", hex(task), registration_name, offered, region_row[2:5], flush=True)
+                     elif partition==29:
+                         assert after_rdp_reply and word(object_record(98)+16)==object_record(99) and word(object_record(99)+16)==object_record(98)
+                         registration_name,registration_handle,registration_label="SNMPService",99,"SNMP service"
+@@ -2933,6 +2945,8 @@
+                     events.append(dict(event=f"{registration_label} registration submitted", task=task, handle=handle, operation=operation,
+                                        name=registration_name, descriptor=local, payload=payload, segment=region_row[4]))
+                 else:
++                    if not word(task+0x1ec) <= local <= word(task+0x1f0)-48:
++                        print("OFF_STACK", partition, hex(task), hex(local), hex(word(task+0x1ec)), hex(word(task+0x1f0)), hex(page_descriptor(cpu,prefix+(local&~4095))), list(struct.iter_unpack("<4I",guest.mem_read(prefix+local,48))), flush=True)
+                     assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 48
+                     page = prefix + (local & ~4095)
+                     pte = page_descriptor(cpu, page)
+@@ -3747,6 +3761,8 @@
+                         assert word(request + 36) == local + 32 and word(request + 40) == 0
+                         struct.pack_into("<8I", link_page, local % 4096 + 16, 66, registration_handle, 0, 1, 128, 0, 1024, 1)
+                         assert cpu.mem_read(physical & ~4095, 4096) == link_page
++                        if registration_label == registration_name:
++                            print("RIBCL_REG_REPLY", registration_name, hex(local),hex(word(request+36)), flush=True)
+                         events.append(dict(event=f"{registration_label} registration reply", task=task, name=registration_name,
+                                            response_word=0, transferred=1, cursor=local + 32))
+                     else:

@@ -1,0 +1,60 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2754,15 +2754,20 @@
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
+                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
+-                path_length = 20 if is_rdp_request else 23
+-                print("FS_DESCRIPTOR", partition, handle, [(k,s,d) for k,_,s,d in rows], list(struct.unpack("<18I", guest.mem_read(prefix + rows[0][1], 72))), flush=True)
+-                assert [(kind, size, done) for kind, _, size, done in rows] == [
+-                    (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, 0, 0)]
+                 header = struct.unpack("<18I", guest.mem_read(prefix + rows[0][1], 72))
+-                path = bytes(guest.mem_read(prefix + rows[1][1], rows[1][2]))
+-                assert header[0] == 8 and (header[6], header[15]) == rows[1][1:3]
+-                expected_path = b"i:/vol0/cfg/rdp.bin\0" if is_rdp_request else b"i:/vol0/cfg/backup.bin\0"
+-                assert path == expected_path
++                if is_rdp_request and header[0] == 13:
++                    assert [(k, n, d) for k, _, n, d in rows] == [
++                        (1,72,0), (1,0,0), (1,0,0), (65,6,0), (1,16,0), (129,0,0)]
++                    assert (header[6], header[15], header[17]) == (0,0,6)
++                    path = b""
++                    print("RDP_SEND_DATA", rows[3][1], bytes(guest.mem_read(prefix+rows[3][1],6)).hex(), flush=True)
++                else:
++                    path_length = 20 if is_rdp_request else 23
++                    assert [(kind, size, done) for kind, _, size, done in rows] == [
++                        (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, 0, 0)]
++                    path = bytes(guest.mem_read(prefix + rows[1][1], rows[1][2]))
++                    assert header[0] == 8 and (header[6], header[15]) == rows[1][1:3]
++                    assert path == (b"i:/vol0/cfg/rdp.bin\0" if is_rdp_request else b"i:/vol0/cfg/backup.bin\0")
+                 label = "rdp" if is_rdp_request else "backup"
+                 events.append(dict(event=f"{label} filesystem request", task=task, handle=handle, endpoint=pjfs_client,
+                                    operation=operation, command=header[0], path=path[:-1].decode("ascii"), descriptor=local))
+@@ -3513,6 +3518,8 @@
+                     if after_rdp_reply and word(waiting_receive.request + 40) != request:
+                         assert runtime_filesystem_sends and runtime_filesystem_sends[-1].request == request
+                         paired = waiting_receive.check_single_queued_client(cpu, pjfs_client, runtime_filesystem_sends[-1])
++                        if header[0] == 13:
++                            print("RDP_QUEUED", task, request, paired, selected, flush=True)
+                         events.append(dict(event="PJFS client queued behind active transfer", client=task,
+                                            request=request, paired=paired, worker=waiting_receive.worker))
+                         return events
+@@ -3715,6 +3722,8 @@
+                     return events
+                 if after_filesystem and reply is None and (not reply_address or (
+                         (svcsilo_board_word is not None or is_cold_platform_task) and (handle, operation) == (5, 152))):
++                    if (handle,operation)!=(5,152):
++                        print("NATIVE_SWITCH", partition, task, handle, operation, selected, word(task+0x158), events[-6:], flush=True)
+                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
+                     if sender_packet is not None:
+                         if copy_source_hook is not None:
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -39,7 +39,7 @@
+         assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
+         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
+         assert (kind, done) == (129, 0) and count in (0, 28, 40, 64, 128, 512)
+-        runtime_commands = {0: (4, 6, 8), 28: (18,), 128: (20,)}
++        runtime_commands = {0: (4, 6, 8, 13), 28: (18,), 128: (20,)}
+         if count in runtime_commands:
+             command, = struct.unpack_from("<I", page, payload - base)
+             assert command in runtime_commands[count]

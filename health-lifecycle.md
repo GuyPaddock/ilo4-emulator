@@ -1116,6 +1116,22 @@ python -B offline/qualification/check_kernel_network_boot.py /path/to/firmware.b
 gzip -dc evidence/lifecycle/kernel-network-platform-registers.ndjson.gz | cmp - /tmp/holoshed-kernel-network-platform-registers.ndjson
 ```
 
+### Cold startup after BLACKBOX publication
+
+The exploratory continuation keeps the stock scheduler running after `bb_service` publishes BLACKBOX and the UEFI worker waits. It observes RDP queue command 13 behind an existing PJFS transfer. The native kernel then schedules an I²C task that blocks with its original IPC request. Later, partition 47 suspends itself using the same native operation as partitions 5 and 32. The replay records that task handoff through the stock return routine.
+
+The stock ResourceManager accepts `xml_service` and `rckmgmt_api` registrations. Both tasks place the service name on the stack and the request descriptor in a writable application mapping. The verifier checks region and endpoint ownership, the full updated descriptor page, and the 32-byte cursor advance in each case.
+
+The ROM service uses its existing board mapping to read low and high counter words twice at physical `0xc0000098` and `0xc000009c`. The emulator supplies the same modeled counter used by BLACKBOX. In this run, the two pairs both read 8,352,042 and 0. The stock kernel then blocks the ROM service in operation 153 on class-9 handle 54. The verifier checks that the object points to the task's own pending request. Partition 5 subsequently posts receives on handles 116 and 124 and waits. PJFS also pairs the queued RDP command 13 with its posted receive and copies all six request bytes. The verifier checks those bytes against the sender’s mapped buffer and compares the entire receiver page. The stock worker then sends a 16-byte reply to the original request. The next RDP request reaches the emulator’s command-8 descriptor assertion. These observations depend on the earlier exploratory boot inputs. They establish native request and wait behavior within that modeled execution. The continuous path still needs HEALTH's BLACKBOX acquisition, fan-worker creation, and first PWM write.
+
+Run the exploratory verifier against the archived stock `firmware.bin` with a Python interpreter that has Unicorn installed.
+
+```sh
+REPLAY_PYTHON=python3 bash offline/verify-post-publication-clock.sh /path/to/firmware.bin
+```
+
+[Clock and task trace](evidence/lifecycle/post-publication-clock.log) · [Earlier I²C handoff](evidence/lifecycle/post-publication-i2c.log)
+
 The checked run now continues through HEALTH's first libc retry. The emulator delivers six earlier native deadlines before HEALTH's 62.5 ms timer. The stock kernel makes HEALTH runnable at priority 255 and first selects partition 44 at the same priority. The verifier checks the successor against the priorities captured when tasks entered their timer waits. Dispatch and service replies come from the stock kernel. The model supplies counter samples at explicit application checkpoints.
 
 When ResourceManager consumes the preceding partition 5 lookup for `__fds_vrd.elf`, the kernel reads the descriptor through alias `0x1403bdc0`. The application submitted it at `0x0a03bdc0`. Both translate to physical `0x225dcdc0`. The emulator checks the actual page-table entry, paired request ownership and descriptor cursor before exposing that alias. It verifies the entire 4 KiB backing after ResourceManager returns 138. The native queue then reaches HEALTH, which receives reference 67 and posts PJFS command 1 with a 72-byte header. The trace verifies all 39 retry clients queue their first requests on the same native endpoint. [Retry and queue verifier](offline/qualification/health_boot_retry.py)

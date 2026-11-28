@@ -1,0 +1,4 @@
+RDP_SEND_DATA 225172 02023d0d0000
+RDP_QUEUED 607051776 606515968 603697920 581726208
+NATIVE_SWITCH 9 581726208 157 90 581713920 0 [{'event': 'partition resumed with verified initial mapping', 'partition': 9, 'task': 581726208, 'prefix': 335544320, 'entry': 24644136, 'physical': 581083136, 'sha256': '12c42791e6651aef55b10a0be1309392cb655205ec4346101317d84fcaddcdc9'}, {'event': 'native task switch', 'state': 0, 'priority': 127, 'partition': 9, 'task': 581726208, 'handle': 157, 'operation': 90, 'resume': 24644108, 'next_task': 581713920, 'pc': 24644136, 'sp': 617092, 'pages': 19}]
+AssertionError

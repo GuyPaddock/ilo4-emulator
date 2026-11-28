@@ -1,0 +1,17 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -3720,6 +3720,14 @@
+                     assert word(task + 0x158) == 21
+                     events.append(dict(event="UEFI worker waiting after BLACKBOX registration", task=task, selected=selected))
+                     return events
++                if after_rdp_reply and partition == 9 and task == 581726208 and (handle, operation) == (157, 90):
++                    assert selected == 581713920 and word(task+0x158) == 0
++                    print("I2C_HANDOFF", hex(object_record(handle)), bytes(cpu.mem_read(object_record(handle),64)).hex(), flush=True)
++                    return events
++                if after_rdp_reply and partition == 9 and operation == 152 and handle != 5 and word(task+0x158) == 21:
++                    assert request and word(task+0x124) == request and selected != task
++                    print("I2C_IPC_WAIT", hex(task), handle, hex(request), hex(word(request+40)), hex(selected), flush=True)
++                    return events
+                 if after_filesystem and reply is None and (not reply_address or (
+                         (svcsilo_board_word is not None or is_cold_platform_task) and (handle, operation) == (5, 152))):
+                     if (handle,operation)!=(5,152):

@@ -1,0 +1,100 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -48,7 +48,7 @@
+ VRD_DISABLE_ENTRY = 0x10070
+ UEFI_API_ENTRY = 0x10070
+ I2C_FEEDER_ENTRY = 0x1d88c
+-PJFS_RUNTIME_CLIENTS = {6: "svcsILO", 8: "backup", 18: "romchf", 20: "stackvas"}
++PJFS_RUNTIME_CLIENTS = {4:"svcsILO",6: "svcsILO", 8: "backup", 18: "romchf", 20: "stackvas"}
+ BOARD_REVISION_LOADS = {3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
+                         27: 0x808b4, 34: 0x50f00, 40: 0x50930, 41: 0xcfb84, 46: 0x14690}
+ 
+@@ -531,7 +531,7 @@
+                 assert any(e["event"] == "cold BLACKBOX service child activated" for e in events)
+             if event == "UEFI worker waiting after BLACKBOX registration":
+                 assert any(e["event"] == "BLACKBOX service registration reply" and e["response_word"] == 0 for e in events)
+-                return events
++                print("RESUMING_AFTER_PUBLICATION",flush=True)
+             if event == "native BLACKBOX startup notice delivered" and cold_i2c is not None:
+                 samples = [entry for entry in turn if entry["event"] == "BLACKBOX boot clock sample"]
+                 assert active == row["task"] and partition == 34 and len(samples) == 4
+@@ -1655,7 +1655,7 @@
+ 
+     rom_payload=b''
+     rom_rx=rom_phys=0
+-    filesystem_path = b""
++    filesystem_path = None
+     repost_client: ClientSend | None = None
+     repost_path = b""
+     configuration_resume = configuration_startup is not None and task == configuration_startup.parent
+@@ -1830,6 +1830,8 @@
+         nonlocal repost_client, repost_path
+         page = address & ~4095
+         current = word(0x203b5b4c)
++        if after_rdp_reply and partition==25:
++            print("PROVIDER_ACCESS",hex(task),hex(machine.reg_read(UC_ARM_REG_PC)),hex(address),size,access,flush=True)
+         if machine is cpu and after_rdp_reply and partition==5 and address==0x100555b0:
+             tx=machine.reg_read(UC_ARM_REG_R7)
+             rx=machine.reg_read(UC_ARM_REG_R6)
+@@ -2052,7 +2054,7 @@
+             cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+             return True
+-        if machine is cpu and filesystem_path and page & ~0x1ffffff != prefix:
++        if machine is cpu and filesystem_path is not None and page & ~0x1ffffff != prefix:
+             assert access == UC_MEM_READ_UNMAPPED and size == 4 and waiting_receive is not None
+             physical = waiting_receive.resolve_transfer(cpu, address, request, task, local)
+             assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+@@ -2715,12 +2717,20 @@
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
+                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
++                if after_rdp_reply and partition==25:
++                    hdr=struct.unpack("<18I",guest.mem_read(prefix+rows[0][1],72))
++                    n=rows[1][2]
++                    print("SVCS_FILE",hex(local),hdr[0],hdr[13],[(r[0],r[2],r[3]) for r in rows],bytes(guest.mem_read(prefix+rows[1][1],n)) if 0<n<=128 else None,flush=True)
++                path_length=12
++                if is_ilo_directory_request and hdr[0]==4:
++                    path_length=0
++                    command=4
+                 assert [(kind, size, done) for kind, _, size, done in rows] == [
+-                    (1, 72, 0), (1, 12, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, capacity, 0)]
++                    (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, capacity, 0)]
+                 header = struct.unpack("<18I", guest.mem_read(prefix + rows[0][1], 72))
+-                assert (header[0], header[6], header[15], header[17]) == (command, rows[1][1], 12, capacity)
+-                filesystem_path = bytes(guest.mem_read(prefix + rows[1][1], rows[1][2]))
+-                assert filesystem_path == b"i:/vol0/cfg\0"
++                assert (header[0], header[6], header[15], header[17]) == (command, rows[1][1], path_length, capacity)
++                filesystem_path = bytes(guest.mem_read(prefix + rows[1][1], path_length)) if path_length else b""
++                assert filesystem_path == (b"i:/vol0/cfg\0" if path_length else b"")
+                 if runtime_filesystem_sends is not None:
+                     runtime_filesystem_sends.append(ClientSend.capture(cpu, guest, task, prefix, local))
+                 events.append(dict(event=f"{PJFS_RUNTIME_CLIENTS[command]} filesystem request", task=task,
+@@ -2745,6 +2755,7 @@
+                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
+                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
+                 path_length = 20 if is_rdp_request else 23
++                print("FS_DESCRIPTOR", partition, handle, [(k,s,d) for k,_,s,d in rows], list(struct.unpack("<18I", guest.mem_read(prefix + rows[0][1], 72))), flush=True)
+                 assert [(kind, size, done) for kind, _, size, done in rows] == [
+                     (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, 0, 0)]
+                 header = struct.unpack("<18I", guest.mem_read(prefix + rows[0][1], 72))
+@@ -3497,7 +3508,7 @@
+                     events.append(dict(event=f"{label} queue registration reply", name=queue_name, task=task,
+                                        cursor=local + 64, response_word=0, selected=selected))
+                     return events
+-                if filesystem_path:
++                if filesystem_path is not None:
+                     assert waiting_receive is not None and word(task + 0x158) == 21
+                     if after_rdp_reply and word(waiting_receive.request + 40) != request:
+                         assert runtime_filesystem_sends and runtime_filesystem_sends[-1].request == request
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -39,7 +39,7 @@
+         assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
+         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
+         assert (kind, done) == (129, 0) and count in (0, 28, 40, 64, 128, 512)
+-        runtime_commands = {0: (6, 8), 28: (18,), 128: (20,)}
++        runtime_commands = {0: (4, 6, 8), 28: (18,), 128: (20,)}
+         if count in runtime_commands:
+             command, = struct.unpack_from("<I", page, payload - base)
+             assert command in runtime_commands[count]

@@ -1,0 +1,16 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -3594,11 +3594,12 @@
+                                            writes=gpio.writes, physical=0x800000b8, value=0))
+                     events.append(wait)
+                     return events
+-                if after_rdp_reply and partition in (5,32) and (handle, operation) == (4, 98):
++                if after_rdp_reply and (handle, operation) == (4, 98):
+                     ref = object_record(handle)
+                     target = word(ref + 32)
+                     assert word(ref) == handle << 6 | 1 and word(target) & 63 == 6 and word(target + 16) == task
+                     assert word(task + 0x158) == 5
++                    print("SELF_SUSPEND", partition, hex(task), hex(selected), hex(entry), flush=True)
+                     events.append(dict(event="native peer suspended itself", task=task, selected=selected))
+                     return events
+                 if cold_i2c is not None:
