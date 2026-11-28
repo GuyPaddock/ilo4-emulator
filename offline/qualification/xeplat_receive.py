@@ -4,7 +4,7 @@ import struct
 from dataclasses import dataclass, field
 from typing import Literal
 
-from unicorn import Uc
+from unicorn import UC_HOOK_MEM_READ, Uc
 from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
 
 from initial_task_services import page_descriptor
@@ -68,6 +68,37 @@ class PlatformSend:
                     request_hex=self.payload.hex(), reply_hex=reply.hex(), status=0)
 
 
+@dataclass(frozen=True)
+class PlatformReplyReceipt:
+    """The bytes and destination last verified after a native platform reply."""
+
+    client: int
+    local: int
+    physical: int
+    resume: int
+    payload: bytes
+
+    def observe_reads(self, cpu: Uc, guest: Uc, prefix: int, task: int,
+                      events: list[dict[str, int | str]]) -> None:
+        """Trace native reads of the delivered HEALTH result after the scheduler resumes it."""
+        assert task == self.client and guest.reg_read(UC_ARM_REG_PC) == self.resume
+        begin = prefix + self.local
+        assert page_descriptor(cpu, begin & ~4095) == self.physical | 0xffe
+        assert cpu.mem_read(self.physical + self.local % 4096, len(self.payload)) == self.payload
+
+        def observe(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> None:
+            """Check that each read observes the bytes the native worker dispatched."""
+            offset = address - begin
+            assert word(cpu, 0x203b5b4c) == task
+            assert 0 <= offset <= len(self.payload) - size and size == 4
+            loaded = bytes(machine.mem_read(address, size))
+            assert loaded == self.payload[offset:offset + size]
+            events.append(dict(event="native HEALTH platform reply word read", task=task,
+                               pc=machine.reg_read(UC_ARM_REG_PC), offset=offset, value=loaded.hex()))
+
+        guest.hook_add(UC_HOOK_MEM_READ, observe, begin=begin, end=begin + len(self.payload) - 1)
+
+
 @dataclass
 class PlatformReceive:
     """Track a native receive object and the blocked requests observed at its endpoint."""
@@ -82,6 +113,7 @@ class PlatformReceive:
     waiting: set[int] = field(default_factory=set)
     paired: int = 0
     sends: dict[int, PlatformSend] = field(default_factory=dict)
+    last_reply: PlatformReplyReceipt | None = None
 
     @classmethod
     def capture(cls, cpu: Uc, guest: Uc, worker: int, server: int, request: int,
@@ -209,6 +241,7 @@ class PlatformReply:
     receive: PlatformReceive
     send: PlatformSend
     cursor: int
+    destination: int
     source_page: bytes
     expected_client_page: bytearray
     payload: bytes
@@ -235,7 +268,7 @@ class PlatformReply:
         assert destination // 4096 == send.local // 4096 and destination % 4096 <= 4096 - capacity
         expected[destination % 4096:destination % 4096 + length] = payload
         struct.pack_into("<I", expected, offset + 12, length)
-        return cls(receive, send, cursor, page, expected, payload)
+        return cls(receive, send, cursor, destination, page, expected, payload)
 
     def backing(self, cpu: Uc, address: int) -> int:
         """Validate both native reply descriptor aliases before exposing their backing pages."""
@@ -272,5 +305,6 @@ class PlatformReply:
         del receive.sends[send.request]
         receive.paired = 0
         receive.verify_pending_tree(cpu)
+        receive.last_reply = PlatformReplyReceipt(send.client, self.destination, send.physical, send.resume, self.payload)
         return dict(event="xeplat native platform reply copied", task=send.client, worker=receive.worker,
                     request=send.request, receiver=receive.request, reply_hex=self.payload.hex(), resume=send.resume)

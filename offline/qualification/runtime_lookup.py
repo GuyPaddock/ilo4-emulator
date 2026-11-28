@@ -10,7 +10,8 @@ from retry_lookup import local_slot, namespace_slots, word
 
 CLIENT_SERVICE = "__ghs_TCPIPClientConnection"
 NETWORK_CONFIGURATION = "IODNETCFG"
-PHYSICAL_RESOURCES = {"MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 0x800f0000, 0x800f0fff),
+PHYSICAL_RESOURCES = {"MRDOWNLOAD": (11, 0x607bc000, 0x621bc000),
+                      "MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 0x800f0000, 0x800f0fff),
                       "MRD1000": (122, 0xd1000000, 0xd1000fff), "MRC0000": (88, 0xc0000000, 0xc0000fff),
                       "MR80000": (25, 0x80000000, 0x80000fff),
                       "MR80200": (36, 0x80200000, 0x80200fff),
@@ -106,7 +107,9 @@ class RuntimeLookup:
         if tcpip_endpoint:
             allowed.update(PHYSICAL_RESOURCES)
             allowed.update(("xeplat_service", "iLOEvents", "NetworkService", "uefi_api"))
-            if partition == 25:
+            if name == "MRDOWNLOAD":
+                assert partition == 23 and xeplat_endpoint
+            if partition == 25 or xeplat_endpoint and partition in (29, 46):
                 allowed.add("debug_fyi")
             if partition in (2, 26):
                 allowed.add(NETWORK_CONFIGURATION)
@@ -180,6 +183,6 @@ class RuntimeLookup:
         reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
                     name=self.name, descriptor=self.descriptor, response_word=status)
         if self.name in ("CONGKIMG", NETWORK_CONFIGURATION) or self.service_endpoint or self.linked_semaphore or (
-                include_physical_reference and self.name in PHYSICAL_RESOURCES):
+                (include_physical_reference or self.name == "MRDOWNLOAD") and self.name in PHYSICAL_RESOURCES):
             reply.update(handle=handle, reference=slot, target=target)
         return reply
