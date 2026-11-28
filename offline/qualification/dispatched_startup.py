@@ -17,7 +17,7 @@ from pjfs_receive import ClientSend, ServiceReceive, ServiceReply, WaitingReceiv
 from pjfs_fyi import FyiRegion
 from pjfs_sram import SyntheticSram, check_sram_copy
 from retry_lookup import RetryLookups, local_slot
-from root_timer import check_retry_deadline
+from root_timer import check_retry_deadline, resume_from_idle
 from runtime_lookup import ARGUMENT_CLIENTS, CLIENT_SERVICE, RuntimeLookup
 from runtime_retry_bound import RetryWitness
 from startup_region import SenderPacket, StartupRegion
@@ -322,6 +322,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
         return int.from_bytes(cpu.mem_read(address, 4), "little")
 
     timeout_complete = False
+    platform_started = False
     backup_sends: list[ClientSend] = []
     rom_sends: list[ClientSend] = []
     fyi_views: dict[int, FyiRegion] = {}
@@ -340,7 +341,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                        fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
-                                       runtime_counter=counter, armed_handle=armed_handle,
+                                       runtime_counter=counter, armed_handle=armed_handle, health_platform=platform_started and task == health,
                                        retry_witness=witness if task == health and not timeout_complete else None, platform_retry=platform_retry,
                                        interval_q32=interval_q32)
 
@@ -795,7 +796,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                            board_counter=counter, health_lookups=len(witness.attempts),
                                            scheduled_turns=turns + 1, next_resource=result["name"]))
                         timeout_complete = True
-                    if timeout_complete and peer == health:
+                    if timeout_complete and peer == health and not platform_started:
                         launch_requests.append(str(result["name"]))
                     if peer == health and result.get("name") == "MR80000":
                         assert launch_requests == ["__args_health.elf", "__env_health.elf", "__fds_health.elf", "MR80000"]
@@ -803,6 +804,38 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                         assert frame["entry"] == 0x15444 and frame["stack"] == 0x157000
                         events.append(dict(event="HEALTH startup acquired platform reference", task=health,
                                            name=result["name"], handle=68, entry=frame["entry"], board_counter=counter))
+                        platform_started = True
+                    elif platform_started and peer == health:
+                        assert (result["handle"], result["operation"], result["state"]) == (66, 153, 21)
+                        assert [(row["name"], row["response_word"]) for row in scheduled
+                                if row["event"] == "runtime resource lookup reply"] == [
+                            ("MRD1000", 0), ("MR80200", 0), ("MRC0000", 0), ("xeplat_service", 138)]
+                        assert [row["sample"] for row in scheduled if row["event"] == "synthetic i2c register input"] == [i2c_inputs[0]]
+                        assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                        reporter = int(result["next_task"])
+                        slot = local_slot(cpu, word(pjfs_parent + 0x78), 87)
+                        assert word(slot + 16) == reporter and word(reporter + 0x78) == word(pjfs_parent + 0x78)
+                        events.append(dict(event="HEALTH platform wait selected PJFS reporter", task=health,
+                                           timer=66, next_task=reporter, entry=result["pc"], priority=word(reporter + 0x90)))
+                        health_frame = struct.unpack("<II", cpu.mem_read(health + 24, 8))
+                        report_wait = run(reporter, counter=counter)
+                        assert report_wait[-1]["event"] == "PJFS reporter entered Idle"
+                        events.extend(report_wait)
+                        report_timer = local_slot(cpu, word(pjfs_parent + 0x78), 91)
+                        assert time_q32(report_timer + 32) - time_q32(0x200ef3dc) == 20 << 32
+                        assert time_q32(int(wake["record"]) + 32) - time_q32(0x200ef3dc) == 1 << 29
+                        counter += 125000
+                        events.append(resume_from_idle(cpu, health, reporter, counter))
+                        for expected in (CLIENT_SERVICE, CLIENT_SERVICE, CLIENT_SERVICE, "xeplat_service"):
+                            selected = word(0x203b5b4c)
+                            assert (selected == health) == (expected == "xeplat_service")
+                            if selected == health:
+                                assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == health_frame
+                            after_idle = run(selected, counter=counter)
+                            assert (after_idle[-1]["name"], after_idle[-1]["response_word"]) == (expected, 138)
+                            events.extend(after_idle)
+                        events.append(dict(event="HEALTH repeated platform lookup after Idle", task=health,
+                                           name="xeplat_service", board_counter=counter, response_word=138))
                         break
                 else:
                     raise AssertionError("HEALTH did not reach its platform resource lookup within the scheduler budget")
@@ -831,7 +864,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             retry_witness: RetryWitness | None = None, pjfs_parent: int = 0, pjfs_client: int = 0,
                             waiting_receives: list[WaitingReceive] | None = None,
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
-                            paired_client: ClientSend | None = None, armed_handle: int = 0,
+                            paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
                             fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
@@ -957,7 +990,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         assert i2c_inputs is not None
         pc = machine.reg_read(UC_ARM_REG_PC)
         expected_pc, expected_offset, expected_size, physical = (
-            (0x30d54 if partition == 22 else 0x37624, 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
+            ({8: 0x9b808, 9: 0x37624, 22: 0x30d54}[partition], 12, 2, 0xc000000c), (0x16500, 8, 1, 0x800f0008))[register]
         assert (pc, offset, size) == (expected_pc, expected_offset, expected_size)
         events.append(dict(event="synthetic i2c register input", task=task, pc=pc, physical=physical,
                            size=size, sample=i2c_inputs[register]))
@@ -972,15 +1005,15 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         nonlocal first_write, copy_destination, sram_read
         page = address & ~4095
         current = word(0x203b5b4c)
-        if after_filesystem and partition in (9, 22) and page == prefix + 0x1f10000:
+        if after_filesystem and (health_platform or partition in (9, 22)) and page == prefix + 0x1f10000:
             pc = machine.reg_read(UC_ARM_REG_PC)
-            assert machine is guest and current == task and pc == (0x37624 if partition == 9 else 0x30d54)
+            assert machine is guest and current == task and pc == {8: 0x9b808, 9: 0x37624, 22: 0x30d54}[partition]
             assert access == UC_MEM_READ_UNMAPPED and size == 2 and address == page + 12
             assert machine.reg_read(UC_ARM_REG_R5) == address - prefix
             assert guest.mem_read(prefix + pc, 4) == struct.pack("<I", 0xe1d500b0)
             assert page_descriptor(cpu, page) == 0xc0000ff2
             assert word(device_view + 48) == device_region and word(device_view + 60) == 1
-            events.append(dict(event="i2c board register read requested" if partition == 9 else "romchf board register read requested", task=task, pc=pc, local=address - prefix,
+            events.append(dict(event={8: "HEALTH board register read requested", 9: "i2c board register read requested", 22: "romchf board register read requested"}[partition], task=task, pc=pc, local=address - prefix,
                                physical=0xc000000c, size=size))
             if i2c_inputs is None:
                 return False
@@ -1389,12 +1422,17 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert any(row.get("operation") == 19 and row.get("r3") == source and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source), object_record(handle), prefix,
                                                   (source, handle), {6: 0x1000, 10: 0x4000, 22: 0x8000}[partition])
-            if after_filesystem and operation == 21 and (partition == 9 or (partition == 22 and handle == 26)):
+            if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition == 22 and handle == 26)):
                 source_handle, device_local, device_physical, device_name = {
                     10: (52, 0x1f00000, 0x80000000, "MR80000"),
                     12: (53, 0x1f02000, 0x80200000, "MR80200"),
                     11: (49, 0x1f01000, 0x800f0000, "MR800F0"),
                     26: (50 if partition == 9 else 51, 0x1f10000, 0xc0000000, "MRC0000"),
+                }[handle] if not health_platform else {
+                    13: (68, 0x1f00000, 0x80000000, "MR80000"),
+                    33: (69, 0x1f14000, 0xd1000000, "MRD1000"),
+                    15: (70, 0x1f02000, 0x80200000, "MR80200"),
+                    29: (71, 0x1f10000, 0xc0000000, "MRC0000"),
                 }[handle]
                 assert guest.reg_read(UC_ARM_REG_R3) == source_handle
                 device_region = word(object_record(source_handle) + 32)
@@ -1669,10 +1707,19 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 guest.context_restore(cpu.context_save())
                 guest.mem_protect(prefix + synthetic_sram.local, 4096, 3)
                 continue
-            cpu.emu_start(0x20001008, target, count=200000)
+            reporter_wait = (after_filesystem and partition == 12 and (handle, operation) == (91, 153)
+                             and task == word(local_slot(cpu, word(pjfs_parent + 0x78), 87) + 16))
+            cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait else target, count=200000)
             for page in kernel_pages:
                 cpu.mem_unmap(page, 4096)
             kernel_pages.clear()
+            if reporter_wait:
+                assert not switched and word(task + 0x158) == 21 and word(task + 28) == resume
+                assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+                calls = [(r["handle"], r["operation"], r["status"]) for r in events if r["event"] == "initial task supervisor reply"]
+                assert calls == [(6, 72, 0), (6, 67, 0), (91, 70, 0)]
+                events.append(dict(event="PJFS reporter entered Idle", task=task, timer=91, idle=word(0x203b5b4c)))
+                return events
             if switched:
                 stop = cpu.reg_read(UC_ARM_REG_PC)
                 assert stop == 0x200b0b0c
@@ -1763,7 +1810,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                         assert selected in ready_tasks
                     assert word(0xc0000098) == (runtime_counter if after_client_retries else 10005000)
                     entry = word(selected + 28)
-                    assert word(selected + 0x158) == 0 and word(selected + 0x90) == 127
+                    expected_priority = 127
+                    if health_platform and (handle, operation) == (66, 153):
+                        assert entry == 0x1029c and ready_tasks[selected] == 12
+                        assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"report_diags"
+                        expected_priority = 120
+                    assert word(selected + 0x158) == 0 and word(selected + 0x90) == expected_priority
                     if partition == 12 and (handle, operation) == (5, 152):
                         assert word(task + 0x118) == request and word(request + 40) == 0
                         reply_word = word(response + 4)
@@ -1875,6 +1927,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                                        receive_request=waiting_receive.request, client=task, selected=selected,
                                        header_bytes=72, path_bytes=len(filesystem_path)))
                     return events
+                if health_platform and (handle, operation) == (66, 153):
+                    assert word(task + 0x158) == 21
+                    return events
                 if armed_handle and operation == 153:
                     assert handle == armed_handle and word(task + 0x158) == 21
                     return events
@@ -1931,6 +1986,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
+            if health_platform and (handle, operation) == (5, 152):
+                assert result == 0 and word(0x203b5b4c) == task
+                events.append(resource_lookup.complete(cpu, task, request, partition))
             if armed_handle and operation == 153:
                 assert handle == armed_handle and remaining <= 0 and result == 0 and word(task + 0x158) == 0
                 events.append(dict(event="elapsed timer wait returned", task=task, handle=handle,
@@ -1975,10 +2033,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 assert (kind, unused, count) == (130, 0, 1)
                 assert word(request + 36) == nested + 16
                 events.append(dict(event="PJFS FYI reference returned", handle=acquired, name=name))
-            if after_filesystem and operation == 21 and (partition == 9 or (partition == 22 and handle == 26)):
+            if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition == 22 and handle == 26)):
                 assert result == 0 and word(device_view + 48) == device_region and word(device_view + 60) == 1
                 assert page_descriptor(cpu, prefix + device_local) == device_physical | 0xff2
-                owner_name = "i2c" if partition == 9 else "romchf"
+                owner_name = {8: "HEALTH", 9: "i2c", 22: "romchf"}[partition]
                 events.append(dict(event=f"{owner_name} {device_name} mapping", local=device_local, physical=device_physical, pages=1))
             if fyi is not None and (handle, operation) == (256, 21):
                 assert result == 0
@@ -2003,6 +2061,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 child = word(record + 16)
                 assert word(child + 0x78) == word(task + 0x78) and word(child + 0x158) == 0
                 name = bytes(cpu.mem_read(word(child + 0xc4), word(child + 0xc8))).decode("ascii")
+                if name == "report_diags":
+                    assert local_slot(cpu, word(task + 0x78), 87) == record and word(child + 0x90) == 120
+                    ready_tasks[child] = partition
                 events.append(dict(event="PJFS child activated", parent=task, child=child, handle=handle,
                                    name=name, entry=word(child + 28), priority=word(child + 0x90)))
             if timer_slice:

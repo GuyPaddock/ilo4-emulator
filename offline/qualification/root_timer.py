@@ -4,7 +4,7 @@ import struct
 
 from unicorn import UC_HOOK_CODE, Uc
 from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
-                               UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R12, UC_ARM_REG_SP)
+                               UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R12, UC_ARM_REG_SP, UC_ARM_REG_SPSR)
 
 
 def deliver_clock_interrupt(cpu: Uc, counter: int) -> None:
@@ -131,3 +131,44 @@ def check_retry_deadline(cpu: Uc, waiters: dict[int, tuple[int, int]],
     assert tuple(cpu.reg_read(register) for register in registers) == interrupted
     assert cpu.cpr_read(15, 0, 13, 0, 0, 0, False) == prefix
     return events
+
+
+def resume_from_idle(cpu: Uc, health: int, reporter: int, counter: int) -> dict[str, int | str]:
+    """Deliver a modeled clock callback at Idle entry and execute the native interrupt-exit dispatch."""
+    def word(address: int) -> int:
+        return int.from_bytes(cpu.mem_read(address, 4), "little")
+
+    idle = word(0x203b5b4c)
+    frame = struct.unpack("<II", cpu.mem_read(idle + 24, 8))
+    assert bytes(cpu.mem_read(word(idle + 0xc4), word(idle + 0xc8))) == b"Idle"
+    assert word(idle + 0x90) == 0 and frame == (cpu.reg_read(UC_ARM_REG_SP), 0x200b72fc)
+    assert cpu.reg_read(UC_ARM_REG_PC) == frame[1] and cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 31
+    for tick, expected in ((counter - 1, 0), (counter, 0x200ef360)):
+        deliver_clock_interrupt(cpu, tick)
+        assert word(0x203b5b54) == expected and word(0x203b5b4c) == idle
+        assert word(health + 0x158) == word(reporter + 0x158) == 21
+        assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == frame
+    assert word(0x203b5b34)
+    cpu.reg_write(UC_ARM_REG_R0, idle)
+    tail = 0x200b0b0c
+    def stop_at_user_return(machine: Uc, pc: int, size: int, data: object) -> None:
+        """Stop at the exception return even if its translated block spans the target."""
+        if word(0x203b5b4c) != idle and machine.reg_read(UC_ARM_REG_SPSR) & 31 == 16:
+            machine.emu_stop()
+
+    hook = cpu.hook_add(UC_HOOK_CODE, stop_at_user_return, begin=tail, end=tail)
+    try:
+        cpu.emu_start(0x200b0a00, 0, count=300000)
+    finally:
+        cpu.hook_del(hook)
+    assert cpu.reg_read(UC_ARM_REG_PC) == tail and word(0x203b5b54) == 0
+    selected = word(0x203b5b4c)
+    assert selected != idle and word(selected + 0x158) == word(health + 0x158) == 0
+    assert word(reporter + 0x158) == 21 and word(selected + 0x90) == 127
+    saved_sp, entry = struct.unpack("<II", cpu.mem_read(selected + 24, 8))
+    assert cpu.reg_read(UC_ARM_REG_LR) == entry
+    cpu.emu_start(tail, entry, count=1)
+    assert cpu.reg_read(UC_ARM_REG_CPSR) & 31 == 16
+    assert (cpu.reg_read(UC_ARM_REG_SP), cpu.reg_read(UC_ARM_REG_PC)) == (saved_sp, entry)
+    return dict(event="Idle timer dispatch restored user context", idle=idle, reporter=reporter,
+                health=health, selected=selected, pc=entry, stack=saved_sp, board_counter=counter)
