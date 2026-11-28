@@ -40,7 +40,7 @@ class PendingReply:
 
 def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int, dram_base: int,
                              dram: ctypes.Array[ctypes.c_char], hold_retry_clock: bool = False, sram_fill: int | None = None,
-                             i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None) -> list[dict[str, int | str]]:
+                             i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> list[dict[str, int | str]]:
     """Check the initial tasks, queued replies and scheduler-driven HEALTH parent/child exchange."""
     def initial_task(partition: int) -> int:
         """Resolve the task through the partition’s boot record and its object owner."""
@@ -181,7 +181,7 @@ def check_dispatched_startup(cpu: Uc, image: bytes, partitions: int, tasks: int,
             raise AssertionError("Retry waiters did not finish sending")
         assert client_sent and not lookups.requests
         events.extend(check_server_registration(cpu, image, partitions, dram_base, dram, runnable_tasks,
-                                                pending, health_parent, transferred, retained, sram_fill, lookups.client_sends, i2c_inputs, dhcp_counter))
+                                                pending, health_parent, transferred, retained, sram_fill, lookups.client_sends, i2c_inputs, dhcp_counter, xeplat_selector))
     return events
 
 
@@ -190,7 +190,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                               pending: dict[int, PendingReply], health: int,
                               client: int, original_peer: int, sram_fill: int | None = None,
                               client_sends: list[ClientSend] | None = None,
-                              i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None) -> list[dict[str, int | str]]:
+                              i2c_inputs: tuple[int, int] | None = None, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> list[dict[str, int | str]]:
     """Follow the native scheduler while HEALTH waits for the server endpoint."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -290,7 +290,7 @@ def check_server_registration(cpu: Uc, image: bytes, partitions: int, dram_base:
                 waiting_receive, = waiting_receives
                 assert waiting_receive.worker == worker and waiting_receive.request == worker_request
                 events.extend(check_runtime_retries(cpu, image, partitions, dram_base, dram, tasks, pending,
-                                                    client_sends, health, parent, client, waiting_receive, sram, i2c_inputs, dhcp_counter))
+                                                    client_sends, health, parent, client, waiting_receive, sram, i2c_inputs, dhcp_counter, xeplat_selector))
                 return events
             if row["event"] == "PJFS configuration SRAM read requested":
                 assert server and word(server + 12) == queue
@@ -316,7 +316,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                           pending: dict[int, PendingReply], clients: list[ClientSend],
                           health: int, pjfs_parent: int, pjfs_client: int,
                           waiting_receive: WaitingReceive, sram: SyntheticSram,
-                          i2c_inputs: tuple[int, int] | None, dhcp_counter: int | None = None) -> list[dict[str, int | str]]:
+                          i2c_inputs: tuple[int, int] | None, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> list[dict[str, int | str]]:
     """Follow the scheduled clients through their lookups, deadlines and HEALTH's repeated request."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -338,7 +338,7 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
             paired_client = next((send for send in reversed(backup_sends + rom_sends) if send.request == peer), None)
         return check_initial_partition(cpu, image, partitions, tasks[task], dram_base, dram, pending,
                                        resumed=True, ready_tasks=tasks, after_client_retries=True,
-                                       after_filesystem=True, filename=filenames[tasks[task]], waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter,
+                                       after_filesystem=True, filename=filenames[tasks[task]], waiting_receive=waiting_receive, waiting_receives=reposted, i2c_inputs=i2c_inputs, dhcp_counter=dhcp_counter, xeplat_selector=xeplat_selector,
                                        fyi_views=fyi_views, paired_client=paired_client, collect_sends=collect_sends,
                                        backup_sends=backup_sends, synthetic_sram=sram if task == waiting_receive.worker else None,
                                        pjfs_parent=pjfs_parent, pjfs_client=pjfs_client, reply_address=reply_address,
@@ -1029,13 +1029,17 @@ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int
                                 frame, = [row for row in scheduled if row["event"] == "initial task entered submitted frame"]
                                 events.append(dict(event="DVI entered application and acquired FYI", task=owner,
                                                    entry=frame["entry"], provider_remaining=previous_attempt, board_counter=counter))
-                            if result["event"] == "xeplat board input pending":
+                            if result["event"] in ("xeplat board input pending", "xeplat queue registration reply"):
+                                assert (xeplat_selector is None) == (result["event"] == "xeplat board input pending")
                                 assert dhcp_counter is not None and previous_attempt == 1
                                 start, = [row for row in events if row["event"] == "svcsHost child activated"]
                                 assert start["child"] == owner
                                 worker_resources = [row["name"] for row in events if row.get("task") == owner
                                                     and row["event"] == "runtime resource lookup reply"]
-                                assert worker_resources == ["MRD1000", "MR800F0", "MRC0000"]
+                                expected_resources = ["MRD1000", "MR800F0", "MRC0000"]
+                                if xeplat_selector is not None:
+                                    expected_resources.extend(["debug_fyi"] * 5)
+                                assert worker_resources == expected_resources
                                 break
                         else:
                             raise AssertionError("Peer did not reach its named endpoint lookup")
@@ -1069,7 +1073,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                             waiting_receive: WaitingReceive | None = None, platform_retry: bool = False,
                             paired_client: ClientSend | None = None, armed_handle: int = 0, health_platform: bool = False, expect_idle: bool = False, observe_tcpip_retry: bool = False, vsp_timeout: bool = False,
                             i2c_inputs: tuple[int, int] | None = None, backup_sends: list[ClientSend] | None = None,
-                            fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None) -> list[dict[str, int | str]]:
+                            fyi_views: dict[int, FyiRegion] | None = None, interval_q32: int = 1 << 29, dhcp_counter: int | None = None, xeplat_selector: int | None = None) -> list[dict[str, int | str]]:
     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
     def word(address: int) -> int:
         return int.from_bytes(cpu.mem_read(address, 4), "little")
@@ -1234,6 +1238,49 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         """The two modeled registers support only the observed startup reads."""
         raise AssertionError(f"Unexpected i2c register write at offset {offset:#x}")
 
+    attribute_group = 0
+    attribute_reads = 0
+
+    def read_xeplat_board(machine: Uc, offset: int, size: int, data: object) -> int:
+        """Supply the test selector bytes and the selected attribute word."""
+        nonlocal attribute_reads
+        pc = machine.reg_read(UC_ARM_REG_PC)
+        assert xeplat_selector is not None
+        if offset in (1, 2):
+            assert size == 1 and pc == 0x112a8 + 4 * (2 - offset)
+            value = (xeplat_selector >> (8 * (offset - 1))) & 0xff
+        else:
+            assert (pc, offset, size) == (0x10e3c, 0x30, 4) and attribute_group == attribute_reads + 1
+            attribute_reads += 1
+            value = 0
+        events.append(dict(event="synthetic xeplat register read", task=task, pc=pc,
+                           physical=0xd1000000 + offset, size=size, value=value))
+        return value
+
+    def select_xeplat_attributes(machine: Uc, offset: int, size: int, value: int, data: object) -> None:
+        """Accept a selector store and leave the next attribute word for the paired read."""
+        nonlocal attribute_group
+        pc = machine.reg_read(UC_ARM_REG_PC)
+        assert (pc, offset, size) == (0x10e38, 0x34, 1)
+        assert value == attribute_reads + 1 == attribute_group + 1 and value <= 3
+        attribute_group = value
+        events.append(dict(event="synthetic xeplat register write", task=task, pc=pc,
+                           physical=0xd1000000 + offset, size=size, value=value))
+
+    def read_xeplat_peer(machine: Uc, offset: int, size: int, physical: int) -> int:
+        """Reuse the existing board inputs at the two additional proved access sites."""
+        assert i2c_inputs is not None
+        pc = machine.reg_read(UC_ARM_REG_PC)
+        if physical == 0x800f0000:
+            assert (pc, offset, size) == (0x112e4, 8, 1)
+            value = i2c_inputs[1]
+        else:
+            assert physical == 0xc0000000 and (pc, offset, size) == (0x112ec, 0xa0, 4)
+            value = word(physical + offset)
+        events.append(dict(event="synthetic xeplat register read", task=task, pc=pc,
+                           physical=physical + offset, size=size, value=value))
+        return value
+
     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
         """Expose an observed small-page translation using the constructor's physical DRAM."""
         nonlocal first_write, copy_destination, sram_read
@@ -1251,9 +1298,19 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             assert word(view + 24) == 0x1f14000 and word(board_region) & 63 == 4
             assert struct.unpack("<2I", cpu.mem_read(board_region + 24, 8)) == (0xd1000000, 0xd1000fff)
             assert page_descriptor(cpu, page) == 0xd1000ff2
+            if xeplat_selector is not None:
+                guest.mmio_map(page, 4096, read_xeplat_board, None, select_xeplat_attributes, None)
+                return True
             events.append(dict(event="xeplat board input pending", task=task, pc=pc, local=address - prefix,
                                physical=0xd1000002, size=size, board_counter=runtime_counter))
             return False
+        if after_filesystem and partition == 17 and xeplat_selector is not None and machine is guest and (
+                address in (prefix + 0x1f01008, prefix + 0x1f100a0)):
+            physical = 0x800f0000 if address - page == 8 else 0xc0000000
+            assert current == task and word(object_record(56) + 16) == task
+            assert access == UC_MEM_READ_UNMAPPED and page_descriptor(cpu, page) == physical | 0xff2
+            guest.mmio_map(page, 4096, read_xeplat_peer, physical, reject_i2c_write, 0)
+            return True
         if after_filesystem and (health_platform or partition in (3, 9, 22, 23)) and page == prefix + 0x1f10000:
             pc = machine.reg_read(UC_ARM_REG_PC)
             if partition == 3 and pc == 0x30f5c:
@@ -1404,7 +1461,7 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
         if region is not None and page == region.page and machine is guest:
             assert physical == region.physical and descriptor == physical | 0xff2
-            assert access == UC_MEM_WRITE_UNMAPPED and size == 4 and address == page + {6: 28, 10: 0x14, 22: 0x10c}[partition]
+            assert access == UC_MEM_WRITE_UNMAPPED and size == 4 and address == page + {6: 28, 10: 0x14, 17: 0x20c, 22: 0x10c}[partition]
             assert machine.reg_read(UC_ARM_REG_PC) == 0x1782b98 and first_write is None
             region.verify_mapping(cpu)
             first_write = bytearray(cpu.mem_read(physical, 4096))
@@ -1681,6 +1738,25 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 events.append(dict(event="mapped page verified at next request", partition=partition,
                                    handle=handle, operation=operation, sha256=hashlib.sha256(contents).hexdigest()))
                 assert contents != first_write
+                if partition == 17:
+                    assert attribute_reads == 3
+                    local = guest.reg_read(UC_ARM_REG_R3)
+                    assert local == 0x5babc
+                    rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 80)))
+                    assert [(kind, done) for kind, _, _, done in rows] == [(1, 0), (3, 0), (3, 0), (67, 0), (128, 0)]
+                    assert rows[-1] == (128, 0, 0, 0) and rows[1:4] == [
+                        (3, 64, 16, 0), (3, 66, 0x2c3c, 0), (67, 67, 236, 0)]
+                    assert region.source == object_record(64)
+                    for operation_id, sync in ((93, 66), (85, 67)):
+                        assert any(row.get("operation") == operation_id and row.get("r3") == sync
+                                   and row.get("status") == 0 for row in events)
+                    registration_pte = page_descriptor(cpu, prefix + local)
+                    assert pages[prefix + (local & ~4095)] == registration_pte and registration_pte & 4095 == 0xffe
+                    registration_page = bytearray(cpu.mem_read(registration_pte & ~4095, 4096))
+                    assert registration_page == guest.mem_read(prefix + (local & ~4095), 4096)
+                    queue_name = "xeplat_service_queue"
+                    events.append(dict(event="xeplat queue registration submitted", task=task, name=queue_name,
+                                       descriptor=local, source=64, semaphores="66 67"))
                 if partition in (10, 22):
                     label = "backup" if partition == 10 else "romchf"
                     region_handle = 60 if partition == 10 else 83
@@ -1695,7 +1771,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     assert registration_page == guest.mem_read(prefix + (local & ~4095), 4096)
 
                 sender_packet = SenderPacket.capture(guest, prefix, guest.reg_read(UC_ARM_REG_R3),
-                                              (word(task + 0x1ec), word(task + 0x1f0)), 54 if partition in (10, 22) else 50)
+                                              (word(task + 0x1ec), word(task + 0x1f0)), 54 if partition in (10, 17, 22) else 50)
+                if partition == 17:
+                    assert sender_packet.payload == b"reglink name=xeplat_service_queue passwd=MessageQueue\0"
                 if partition in (10, 22):
                     assert sender_packet.payload == f"reglink name={queue_name} passwd=MessageQueue\0".encode("ascii")
                     events.append(dict(event=f"{label} queue registration submitted", descriptor=guest.reg_read(UC_ARM_REG_R3),
@@ -1705,12 +1783,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 local = guest.reg_read(UC_ARM_REG_R3)
                 sender_packet = SenderPacket.capture(guest, prefix, local, (word(task + 0x1ec), word(task + 0x1f0)), 24)
                 copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
-            if ready_tasks is not None and (partition, handle, operation) in ((6, 49, 21), (10, 61, 21), (22, 84, 21)):
+            if ready_tasks is not None and (partition, handle, operation) in ((6, 49, 21), (10, 61, 21), (22, 84, 21), (17, 65, 21)):
                 source = handle - 1
                 assert guest.reg_read(UC_ARM_REG_R3) == source
                 assert any(row.get("operation") == 19 and row.get("r3") == source and row.get("status") == 0 for row in events)
                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source), object_record(handle), prefix,
-                                                  (source, handle), {6: 0x1000, 10: 0x4000, 22: 0x8000}[partition])
+                                                  (source, handle), {6: 0x1000, 10: 0x4000, 17: 0x3000, 22: 0x8000}[partition])
             if after_filesystem and operation == 21 and (health_platform or partition == 9 or (partition in (3, 22, 23) and handle == 26)):
                 source_handle, device_local, device_physical, device_name = {
                     10: (52, 0x1f00000, 0x80000000, "MR80000"),
@@ -2035,11 +2113,12 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                 continue
             reporter_wait = (after_filesystem and partition == 12 and (handle, operation) == (91, 153)
                              and task == word(local_slot(cpu, word(pjfs_parent + 0x78), 87) + 16))
-            cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or (expect_idle and operation == 153) else target, count=200000)
+            idle_timer_wait = expect_idle and operation == 153 and word(object_record(handle)) & 63 == 7
+            cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait else target, count=200000)
             for page in kernel_pages:
                 cpu.mem_unmap(page, 4096)
             kernel_pages.clear()
-            if expect_idle and operation == 153:
+            if idle_timer_wait:
                 assert not switched and word(task + 0x90) == 127
                 assert word(object_record(handle)) == (handle << 6) | 7
                 assert word(task + 0x158) == 21 and word(task + 28) == resume
@@ -2343,6 +2422,14 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             else:
                 assert cpu.reg_read(UC_ARM_REG_CPSR) == status
             result = cpu.reg_read(UC_ARM_REG_R0)
+            if partition == 17 and registration_page is not None and (handle, operation) == (5, 152):
+                assert result == 0 and copied and word(task + 0x158) == 0
+                assert word(task + 0x118) == request and word(request + 40) == 0 and word(request + 36) == local + 64
+                struct.pack_into("<4I", registration_page, local % 4096 + 64, 128, 0, 1024, 1)
+                assert cpu.mem_read(registration_pte & ~4095, 4096) == registration_page
+                events.append(dict(event="xeplat queue registration reply", name=queue_name, task=task,
+                                   cursor=local + 64, response_word=0, board_counter=runtime_counter))
+                return events
             if (health_platform or (after_filesystem and partition in (1, 3, 16, 17, 23, 44))) and (handle, operation) == (5, 152):
                 assert result == 0 and word(0x203b5b4c) == task
                 events.append(resource_lookup.complete(cpu, task, request, partition))
