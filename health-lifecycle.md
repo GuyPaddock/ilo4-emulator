@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then waits for `iLOService`. The scheduler selects `gpio_mon`. The model supplies board inputs, configuration SRAM and clock samples. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. The stock kernel wakes HEALTH and its provider while peer tasks stay runnable. The model supplies board inputs, configuration SRAM and clock samples. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -27,10 +27,12 @@ flowchart TD
     readingsMutex --> readingsLookup[Device-readings mutex lookup]
     readingsLookup --> bmcSemaphore[BMC semaphore registration and lookup]
     bmcSemaphore --> iloService[iLOService lookup]
-    iloService --> retry[HEALTH timer 66 and gpio_mon dispatch]
+    iloService --> retry[HEALTH timer 66 and peer dispatch]
+    retry --> wake[Native timer expiry and HEALTH resumption]
+    wake --> iloService
     clientInit --> vfs[svcsILO waits for VFSClientConnection on timer 49]
     vfs -.-> publication[Pending svcsILO service publication]
-    retry -.-> acquired[Pending successful iLOService lookup]
+    wake -.-> acquired[Pending successful iLOService lookup]
     publication -.-> acquired
     acquired -.-> init[Continuous fan configuration and semaphore initialization]
     init --> fan[Fan child creation and scheduling]
@@ -44,7 +46,13 @@ The two continuous replays have separate fixtures. The missing internal TCP/IP e
 
 The [filtered trace](evidence/lifecycle/health-cold-timer.log) records two status-138 replies to partition 25 for `__ghs_VFSClientConnection` followed by waits on handle 49. Partition 8 receives status zero for BLACKBOX and both semaphore lookups, then 138 for `iLOService`. HEALTH arms timer 66 with operation 70 and blocks in operation 153. Both timers report 536,870,912 Q32 units (125 ms). The native successor is partition 5’s priority-127 `gpio_mon`, different from the staged replay’s PJFS reporter.
 
-The [exploratory instrumentation](evidence/lifecycle/health-cold-timer.diff) follows `health-cold-semaphores.diff`. It queues a modeled clock sample at the earlier counter deadline 8,484,542 while a peer is runnable. The harness then stops at its resource-lookup switch assertion. Neither the HEALTH wake nor the provider’s eventual publication is established. The next check is whether preemption after semaphore release preserves the saved resume context. No result from the interrupted follow-up is included. The published archive predates this clock probe.
+The [initial timer probe](evidence/lifecycle/health-cold-timer.diff) stopped on a semaphore release because the harness expected a resource lookup. The [extended replay](evidence/lifecycle/health-retry-clock.diff) checks the native status, saved return address and ownership change when the kernel schedules another task during a release. The class-9 object in slot 110 can become unowned or pass to the selected waiter. A deferred BLACKBOX copy can also begin in the receiver’s context. For partition 5 the replay checks the paired requests, sender’s descriptor and physical reply page across the switch. The same client’s address prefix changes between exchanges.
+
+**Modeled time.** While HEALTH waits, the first application task to appear twice in a scheduling round triggers a clock sample at the earliest pending kernel deadline. The emulator clears the round’s task set and restores the active application frame after invoking the stock callback. Task order, semaphore operations, timeout processing and lookup replies come from the emulated firmware. Sampling only at these boundaries is an exploratory assumption. Injecting a deadline at every application dispatch instead produced a different interleaving and stopped at a BLACKBOX wait. Neither schedule measures hardware latency.
+
+**First retry.** HEALTH enters state 21 at counter 8,477,042. It remains waiting through 13 earlier deadlines. At 8,602,042 the kernel makes HEALTH and `svcsILO` runnable. Partition 29 runs before HEALTH resumes with its saved PC and SP. HEALTH resubmits the lookup using descriptor 1,403,688 and receives 138. The provider then retries `__ghs_VFSClientConnection`. This sequence distinguishes timer expiry from service availability.
+
+**Current boundary.** The [replay trace](evidence/lifecycle/health-retry-clock.log) covers 85 modeled clock deliveries, six completed 125 ms waits, seven HEALTH lookups and eight provider filesystem lookups. All 15 return 138. The seventh HEALTH wait remains pending at counter 9,234,542. PJFS finishes a command 20 reply to STACKVAS, posts class-9 handle 78 with no owner (count 0 to 1), and is preempted before its next receive. The scheduler selects STACKVAS. The next step is to follow that task and resume the same PJFS worker through its receive, retaining the request record across the intervening turns. The provider's eventual publication and the duration of its retry policy remain unknown. No successful service response was supplied by the harness.
 
 ## Startup boundary
 
@@ -295,6 +303,12 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 ```
 
 ## Reproduction
+
+For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock trace.
+
+```sh
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin
+```
 
 Extract the lifecycle bundle and run the following with Unicorn 2.1.4 installed in the selected interpreter. Supply the pinned stock ELF separately.
 
