@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. The replay now spans the provider’s first four-second VFS timeout and reaches its next directory call. HEALTH has completed 32 retries while the provider and other tasks run. The model supplies board inputs, configuration SRAM and clock samples. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 33 retries. During the provider’s second VFS cycle the kernel delivers a deferred VRD message to BLACKBOX and returns to the sender. The model supplies board inputs, configuration SRAM and clock samples. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -38,6 +38,9 @@ flowchart TD
     vfs --> expiry[33 attempts and 32 waits for cfg]
     expiry --> nextPath[Native return 209 and PJFS exchanges for certs]
     nextPath --> nextWait[Second VFS cycle on timer 49]
+    nextWait --> offset[HEALTH wakes while timer 49 still has 12.5 ms left]
+    offset --> peerLog[VRD pairs with BLACKBOX and ROM daemon runs]
+    peerLog --> returned[Kernel delivers message and BLACKBOX replies to VRD]
     nextWait -.-> rest[Four additional directory calls identified separately]
     rest -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
@@ -79,15 +82,19 @@ STACKVAS requests `i:/vol0/cfg/ipv6_et0.bin`. The first command 8 reply has word
 | Return | Directory under `i:/vol0/` | Continuous replay |
 |---|---|---|
 | `0x100e4` | `cfg` | First VFS timeout observed |
-| `0x100ec` | `certs` | First wait of second cycle observed |
+| `0x100ec` | `certs` | Second lookup observed |
 | `0x100f4` | `kerberos` | Pending |
 | `0x100fc` | `kerberos/ticket` | Pending |
 | `0x10104` | `kerberos/rcache` | Pending |
 | `0x1010c` | `kerberos/certs` | Pending |
 
-**Scheduler checks.** The full run contains 3,994 native task-switch records and 160 completed PJFS reply records. Twenty interrupted supervisor calls restart, including 17 PJFS operation 185 restarts that advance R3 by 128 bytes each. The kernel can save the supervisor instruction itself as the return PC and advance R3. The replay checks the instruction, register changes and resumed frame. Four timer arms and their waits occur in different dispatches. Both operations must reference the same deadline. The second VFS cycle arms timer 49 for 125 ms, with approximately 120 ms remaining at the wait. A semaphore can transfer to its queued waiter while another task is scheduled first. The replay checks the waiter’s eventual return and ownership. It also checks delivery of a 40-byte platform reply in the higher-priority client’s context. The platform selector reads reuse modeled boot bytes. For 22 further PMCI suspensions, the trace records the saved register values, including nonzero results. Their individual service effects remain unqualified.
+**Scheduler checks.** The first wait of the second cycle marks 3,994 native task-switch records and 160 completed PJFS reply records. Twenty interrupted supervisor calls restart, including 17 PJFS operation 185 restarts that advance R3 by 128 bytes each. The kernel can save the supervisor instruction itself as the return PC and advance R3. The replay checks the instruction, register changes and resumed frame. Four timer arms and their waits occur in different dispatches. Both operations must reference the same deadline. The second VFS cycle arms timer 49 for 125 ms, with approximately 120 ms remaining at the wait. A semaphore can transfer to its queued waiter while another task is scheduled first. The replay checks the waiter’s eventual return and ownership. It also checks delivery of a 40-byte platform reply in the higher-priority client’s context. The platform selector reads reuse modeled boot bytes. For 22 further PMCI suspensions, the trace records the saved register values, including nonzero results. Their individual service effects remain unqualified.
 
-**Current boundary.** The provider has seen 34 unsuccessful VFS lookups. All 33 HEALTH lookups of `iLOService` returned 138. PJFS has finished both replies and released handle 78. Its receive is still unpaired, with the worker saved at `0x1780a0c`. In a separate exploratory continuation, a VRD request paired with BLACKBOX before the kernel copied its descriptors. The next step is to track that deferred transfer across a ROM daemon dispatch, then follow the remaining directory calls toward the service constructor. No IP address, network dependency, successful service publication or continuous fan-worker creation has been established. Clock samples are supplied by the emulator.
+**Offset deadlines.** At counter 12,602,042 the kernel makes HEALTH runnable while the provider stays in state 21. The provider reuses request `0x23fbb300` from its [earlier PJFS wait](evidence/lifecycle/health-provider-vfs.log). Identifying the active wait from that address alone misclassified the later timer wait in a test run. The [continuation](evidence/lifecycle/health-deferred-log.diff) checks both links between the provider’s request and the timer 49 queue, the original timer record and the absolute deadline. There are 53,687,092 Q32 units left, about 12.5 ms of simulated time. HEALTH retries first, followed by the provider with 31 VFS waits left.
+
+**Deferred log delivery.** The [trace](evidence/lifecycle/health-deferred-log.log) follows VRD handle 133 through a switch to the ROM daemon. The request is paired but VRD is still in state 0 and its cursor is at `0x3d08`. When the daemon waits on timer 78, the kernel selects BLACKBOX and copies the message. VRD then has state 21 and cursor `0x3d28`. The emulator maps five pages using the kernel translations and compares all 4,164 destination bytes against the original sender snapshot. BLACKBOX replies with four bytes, reposts its receive and returns control to the now unpaired sender. The emulator supplies memory views. Guest instructions perform the copy and select the next task. This is one observed interleaving.
+
+**Current boundary.** The replay stops at 4,078 native task switches. All 34 HEALTH `iLOService` and 35 provider VFS lookups returned 138. The next step is to continue the second directory cycle toward the service constructor. No external IP lease, successful service publication or continuous fan-worker creation has been established.
 
 **Verifier checks.** Five temporary copies of the full trace were altered individually. The verifier rejected a missing VFS sleep, an incorrect helper result, a wrong timer duration, a missing supervisor restart and an incorrect directory path. The archived evidence contains the original observations.
 
@@ -341,10 +348,10 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 
 ## Reproduction
 
-For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS and provider traces. Use `--through-stackvas` to stop at the first split header or omit the option to stop at the earlier PJFS preemption.
+For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. Use `--through-provider-vfs` to stop at the second directory’s first wait, `--through-stackvas` to stop at the first split header or omit the option to stop at the earlier PJFS preemption.
 
 ```sh
-REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-vfs
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-deferred-log
 ```
 
 Extract the lifecycle bundle and run the following with Unicorn 2.1.4 installed in the selected interpreter. Supply the pinned stock ELF separately.

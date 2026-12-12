@@ -1,0 +1,332 @@
+--- a/offline/qualification/cold_startup_peers.py
++++ b/offline/qualification/cold_startup_peers.py
+@@ -1,9 +1,10 @@
+ """Verify stock peer startup on the cold HEALTH path."""
+ 
++import hashlib
+ import struct
+ from dataclasses import dataclass, field
+ 
+-from unicorn import Uc
++from unicorn import UC_MEM_READ_UNMAPPED, UC_MEM_WRITE_UNMAPPED, Uc
+ from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
+ 
+ from initial_task_services import page_descriptor
+@@ -168,3 +169,113 @@
+         assert all(row[2:] == (0x45455246, 1) for row in delivered[1:])
+         return dict(event="native BLACKBOX startup notice delivered", task=self.parent, handler=self.receiver,
+                     request=self.request, receiver=self.receiver_request, words=24)
++
++
++@dataclass(frozen=True)
++class DeferredLog:
++    """Preserve the sender's physical identity across a switch to a third task."""
++
++    sender: int
++    request: int
++    worker: int
++    peer: int
++    local: int
++    prefix: int
++    table: bytes
++    payload: bytes
++    source_pages: dict[int, int]
++
++    @classmethod
++    def capture(cls, cpu: Uc, guest: Uc, task: int, request: int, prefix: int,
++                pages: dict[int, int], low: int, high: int) -> "DeferredLog":
++        peer = word(cpu, request + 40)
++        worker = (word(cpu, peer + 32) << 9) & 0xffffffff
++        assert word(cpu, peer + 40) == request and (word(cpu, request + 32) << 9) & 0xffffffff == task
++        assert cpu.mem_read(word(cpu, worker + 0xc4), word(cpu, worker + 0xc8)) == b"bb_service"
++        assert word(cpu, task + 0x124) == request and word(cpu, task + 0x158) == 0
++        local = word(cpu, request + 36)
++        assert word(cpu, task + 0x1ec) <= local <= word(cpu, task + 0x1f0) - 48
++        assert local % 4096 <= 4096 - 48
++        table = bytes(guest.mem_read(prefix + local, 48))
++        first, body, reply = struct.iter_unpack("<4I", table)
++        kind, source, length, progress = body
++        assert first == (0, 256, 0, 0) and (kind, length, progress) == (65, 4164, 0)
++        assert reply[0] == 145 and reply[2:] == (2120, 0)
++        assert source + length <= 1 << 25
++        descriptor = pages[prefix + (local & ~4095)]
++        assert descriptor == page_descriptor(cpu, prefix + (local & ~4095)) and descriptor & 4095 == 0xffe
++        source_pages = {local & ~4095: descriptor}
++        # A resumed guest has a fresh sparse map. Its untouched data pages still exist in DRAM.
++        body_bytes = bytearray()
++        while len(body_bytes) < length:
++            offset = source + len(body_bytes)
++            base = offset & ~4095
++            entry = page_descriptor(cpu, prefix + base)
++            assert entry & 4095 == 0xffe and low <= (entry & ~4095) <= high - 4096
++            source_pages[base] = entry
++            count = min(length - len(body_bytes), 4096 - offset % 4096)
++            body_bytes.extend(cpu.mem_read((entry & ~4095) + offset % 4096, count))
++        return cls(task, request, worker, peer, local, prefix, table, bytes(body_bytes), source_pages)
++
++    def check_pair(self, cpu: Uc) -> None:
++        assert word(cpu, self.sender + 0x124) == self.request
++        assert word(cpu, self.request + 40) == self.peer and word(cpu, self.peer + 40) == self.request
++        assert (word(cpu, self.peer + 32) << 9) & 0xffffffff == self.worker
++        assert (word(cpu, self.request + 32) << 9) & 0xffffffff == self.sender
++
++    def bind(self, cpu: Uc, address: int, access: int, size: int, entry: int,
++             mapped: dict[int, int]) -> None:
++        """Only expose the paired VRD and BLACKBOX descriptors and their body pages."""
++        self.check_pair(cpu)
++        pc = cpu.reg_read(UC_ARM_REG_PC)
++        base, offset = address & ~0x1ffffff, address & 0x1ffffff
++        assert base and entry & 4095 == 0xffe
++        if pc in (0x200a38a0, 0x200a38a8):
++            assert access == UC_MEM_READ_UNMAPPED and size == 4
++            assert cpu.reg_read(UC_ARM_REG_R7) == self.request and cpu.reg_read(UC_ARM_REG_R6) == self.peer
++            sender = pc == 0x200a38a0
++            assert address == cpu.reg_read(UC_ARM_REG_R9 if sender else UC_ARM_REG_R10)
++            assert offset == word(cpu, (self.request if sender else self.peer) + 36)
++            physical = (entry & ~4095) + offset % 4096
++            if sender:
++                assert not mapped and offset == self.local
++                assert entry == self.source_pages[offset & ~4095] and cpu.mem_read(physical, 48) == self.table
++            else:
++                assert len(mapped) == 1 and offset == 0x160040
++                assert struct.unpack("<4I", cpu.mem_read(physical, 16)) == (4, 1442024, 4164, 0)
++        else:
++            assert len(mapped) >= 2
++            source, destination = list(mapped)[:2]
++            if access == UC_MEM_READ_UNMAPPED:
++                assert pc == 0x200b2fe8
++                assert base == source & ~0x1ffffff and entry == self.source_pages[offset & ~4095]
++                start = struct.unpack_from("<I", self.table, 20)[0]
++            else:
++                assert pc == 0x200b2fec and access == UC_MEM_WRITE_UNMAPPED and base == destination & ~0x1ffffff
++                start = 1442024
++            assert start <= offset and offset + size <= start + len(self.payload)
++        assert entry not in mapped.values()
++        mapped[address & ~4095] = entry
++        print("DEFER_MAP", hex(pc), hex(address), hex(entry), access, size, flush=True)
++
++    def complete(self, cpu: Uc, mapped: dict[int, int]) -> dict[str, int | str]:
++        """Compare the native copy with the bytes held at the original sender switch."""
++        self.check_pair(cpu)
++        assert len(mapped) == 5 and word(cpu, self.sender + 0x158) == 21
++        destination = list(mapped)[1]
++        record = (mapped[destination] & ~4095) + 0x40
++        kind, start, length, received = struct.unpack("<4I", cpu.mem_read(record + 16, 16))
++        assert (kind, start, length, received) == (17, 1442024, len(self.payload), len(self.payload))
++        result = bytearray()
++        while len(result) < length:
++            cursor = (destination & ~0x1ffffff) + start + len(result)
++            entry = mapped[cursor & ~4095]
++            count = min(length - len(result), 4096 - cursor % 4096)
++            result.extend(cpu.mem_read((entry & ~4095) + cursor % 4096, count))
++        assert self.payload == result
++        assert word(cpu, self.request + 36) == self.local + 32 and word(cpu, self.peer + 36) == 0x160060
++        digest = hashlib.sha256(result).hexdigest()
++        print("DEFER_END", hex(self.sender), hex(self.worker), received, digest, flush=True)
++        return dict(event="deferred BLACKBOX delivery", task=self.sender, worker=self.worker,
++                    request=self.request, peer=self.peer, cursor=self.local + 32, pages=len(mapped),
++                    received=received, sha256=digest)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -13,7 +13,7 @@
+ 
+ from cold_i2c_startup import BOARD_LOCAL, I2C_DEVICE_NAMES, I2C_WORKER_ENTRY, ColdI2cStartup
+ from cold_startup_peers import (
+-    SVCSILO_BOARD_COUNTER_READS, SVCSILO_PLATFORM_VIEWS, BlackboxNotification, GpioStartupProbe,
++    SVCSILO_BOARD_COUNTER_READS, SVCSILO_PLATFORM_VIEWS, BlackboxNotification, DeferredLog, GpioStartupProbe,
+     SvcsIloStartupRegisters, peer_wait,
+ )
+ from health_device_readings import (
+@@ -462,6 +462,7 @@
+     filenames = launch_filenames(image)
+     provider, = (task for task, partition in tasks.items() if filenames[partition] == "svcsILO.elf")
+     targets = {health, provider}
++    deferred_logs: dict[int, DeferredLog] = {}
+     pending_blackbox: set[tuple[int, int]] = set()
+     reply_pages: dict[int, tuple[int, int, int, int]] = {}
+     cold_mutex_lookup: tuple[str, int, int] | None = None
+@@ -566,6 +567,7 @@
+             platform_selector = int.from_bytes(cpu.mem_read(0xd1000001, 2), "little")
+         is_exploratory_provider = health_wait_reported and active == provider
+         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox, reply_pages=reply_pages,
++                                       deferred_logs=deferred_logs,
+                                        ready_tasks=tasks, readings_lookup=cold_mutex_lookup if active == health else None, after_client_retries=True, after_filesystem=True,
+                                        filename=filenames[partition], has_shared_boot_fyi=True, pjfs_parent=pjfs_parent,
+                                        pjfs_client=pjfs_client, waiting_receive=waiting_receive, i2c_inputs=i2c_inputs,
+@@ -610,6 +612,9 @@
+                 print("SPLIT_WAIT", partition, item["handle"], arm["duration"], item["remaining_q32"], flush=True)
+                 resumed_wait = True
+         events.extend(turn)
++        if any(r["event"] == "deferred BLACKBOX reply" for r in turn):
++            assert not deferred_logs and not reply_pages
++            return events
+         if reposted == []:
+             # A clock-driven switch can split the PJFS release and the next receive.
+             switch = turn[-1]
+@@ -642,15 +647,29 @@
+                 if provider_state:
+                     assert provider_state == 21
+                     blocked = int.from_bytes(cpu.mem_read(provider + 0x124, 4), "little")
+-                    assert blocked == runtime_filesystem_sends[-1].request and runtime_filesystem_sends[-1].task == provider
+-                    assert int.from_bytes(cpu.mem_read(blocked + 40, 4), "little") == waiting_receive.request
+-                    print("PROVIDER_PJFS_WAIT", hex(provider), hex(blocked), retry_count, flush=True)
++                    # The same request object can serve PJFS and a later timer wait.
++                    namespace = int.from_bytes(cpu.mem_read(provider + 0x78, 4), "little")
++                    timer = local_slot(cpu, namespace, 49)
++                    head = int.from_bytes(cpu.mem_read(timer + 12, 4), "little")
++                    if head == blocked:
++                        wait = peer_wait(cpu, provider, 49, timer)
++                        link = int.from_bytes(cpu.mem_read(blocked + 60, 4), "little")
++                        print("PROVIDER_TIMER_WAIT", hex(timer), hex(head), hex(blocked), hex(link), wait["remaining_q32"], flush=True)
++                        assert blocked and link & ~3 == timer + 12
++                        assert wait["event"] == "native peer timer wait" and wait["remaining_q32"] < 1 << 29
++                        events.append(dict(event="provider still asleep at HEALTH deadline", task=provider,
++                                           request=blocked, timer=timer, head=head, link=link,
++                                           remaining_q32=wait["remaining_q32"], deadline=q32(cpu, timer + 32)))
++                    else:
++                        assert blocked == runtime_filesystem_sends[-1].request and runtime_filesystem_sends[-1].task == provider
++                        assert int.from_bytes(cpu.mem_read(blocked + 40, 4), "little") == waiting_receive.request
++                        print("PROVIDER_PJFS_WAIT", hex(provider), hex(blocked), retry_count, flush=True)
+                 print("HEALTH_RETRY_READY", hex(health), counter, deadline, flush=True)
+                 retry_ready = True
+                 retry_deadline = 0
+             else:
+                 assert state == 21 and q32(cpu, 0x200ef3dc) < retry_deadline
+-        if vfs_round == 2 and active == provider and resumed_wait:
++        if vfs_round == 2 and active == provider and resumed_wait and retry_count == 32:
+             assert not (interrupted_timers or restarts or ownership or pending_pjfs)
+             # The latest reply completed. Its worker was preempted before posting its next receive.
+             assert deferred_repost == (waiting_receive, 0x1780a0c)
+@@ -660,7 +679,6 @@
+             assert int.from_bytes(cpu.mem_read(health + 0x158, 4), "little") == 21
+             print("VFS_SECOND_WAIT", retry_count, vfs_round, hex(provider), flush=True)
+             inspect_directory_calls(image)
+-            return events
+         if any(row["event"] == "STACKVAS command 4 delivered" for row in turn):
+             assert retry_count >= 9 and not pending_pjfs and deferred_repost is None
+             assert int.from_bytes(cpu.mem_read(health + 0x158, 4), "little") == 21
+@@ -1760,6 +1778,7 @@
+                             configuration_startup: PjfsConfigurationStartup | None = None,
+                             pending_pjfs: list[ServiceReply] | None = None,
+                             pending_blackbox: set[tuple[int, int]] | None = None,
++                            deferred_logs: dict[int, DeferredLog] | None = None,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+                             explore_health_to: HealthStartupBoundary | None = None,
+                             readings_lookup: tuple[str, int, int] | None = None,
+@@ -1925,6 +1944,7 @@
+             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
+ 
+     bb_buffers = []
++    deferred_pages: dict[int, int] = {}
+     health_reply_size = 0
+     repeat_reply: tuple[int, int] | None = None
+     second_copy: tuple[int, bytes] | None = None
+@@ -2125,6 +2145,14 @@
+         nonlocal peer_payload, reply_span, health_payload, reply_bytes, uefi_transfer, second_copy, repeat_reply, health_reply_size
+         page = address & ~4095
+         current = word(0x203b5b4c)
++        if machine is cpu and deferred_logs and current in deferred_logs and task != current:
++            log_entry = page_descriptor(cpu, page)
++            physical = log_entry & ~4095
++            assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++            deferred_logs[current].bind(cpu, address, access, size, log_entry, deferred_pages)
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
+         if after_rdp_reply and partition == 49 and machine is guest and page - prefix in (4096, 8192):
+             local_base = page - prefix
+             source_handle, view_handle = {4096: (66, 69), 8192: (70, 73)}[local_base]
+@@ -4075,6 +4103,15 @@
+                 waiting_on_release = {t for t in ready_tasks if word(t+0x158) == 21
+                                       and word(t+0x124) == word(released+12)} if ready_tasks else set()
+             cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait or xeplat_listen else target, count=200000)
++            if deferred_pages:
++                assert deferred_logs and reply_pages is not None and partition == 22
++                transfer_log = deferred_logs[word(0x203b5b4c)]
++                events.append(transfer_log.complete(cpu, deferred_pages))
++                assert transfer_log.request not in reply_pages
++                reply_pages[transfer_log.request] = (transfer_log.sender, transfer_log.prefix,
++                                                      transfer_log.local + 32,
++                                                      transfer_log.source_pages[transfer_log.local & ~4095])
++                deferred_pages.clear()
+             for page in kernel_pages:
+                 cpu.mem_unmap(page, 4096)
+             kernel_pages.clear()
+@@ -4646,6 +4683,15 @@
+                     for row in posted:
+                         record = object_record(int(row["handle"]))
+                         assert (word(record + 32) << 9) & 0xffffffff == task
++                    if deferred_logs and task in deferred_logs:
++                        pair = deferred_logs.pop(task)
++                        assert reply_pages is not None and pair.request not in reply_pages
++                        assert word(pair.sender + 0x158) == 0 and word(pair.request + 40) == 0
++                        assert selected == pair.sender and reply_bytes == 4
++                        assert any(object_record(int(r["handle"])) == pair.peer for r in posted)
++                        print("DEFER_REPLY", hex(task), hex(pair.sender), reply_bytes, hex(selected), flush=True)
++                        events.append(dict(event="deferred BLACKBOX reply", task=pair.sender, worker=task,
++                                           request=pair.request, peer=pair.peer, count=reply_bytes, selected=selected))
+                     print("BLACKBOX_SERVICE_REPOST", [r["handle"] for r in posted],
+                           hex(selected), ready_tasks[selected], flush=True)
+                     return events
+@@ -4894,6 +4940,17 @@
+                     print("HEALTH_BLACKBOX_QUEUE",hex(request),hex(target),hex(server),hex(word(server+12)),hex(word(request+60)),hex(selected),flush=True)
+                     assert word(server+12) & ~63 == request and word(request+60) & ~3 == server+12
+                     return events
++                if after_rdp_reply and partition == 5 and (handle, operation) == (133, 152) and not bb_buffers:
++                    assert deferred_logs is not None and not deferred_logs
++                    pair = DeferredLog.capture(cpu, guest, task, request, prefix, pages,
++                                               dram_base, dram_base + ctypes.sizeof(dram))
++                    assert ready_tasks[pair.worker] == 34 and ready_tasks[selected] == 22
++                    deferred_logs[pair.worker] = pair
++                    print("DEFER_PAIR", hex(task), hex(request), hex(pair.peer), hex(pair.worker), hex(selected), flush=True)
++                    events.append(dict(event="deferred BLACKBOX pair", task=task, worker=pair.worker, request=request,
++                                       peer=pair.peer, selected=selected, local=pair.local, size=len(pair.payload),
++                                       sha256=hashlib.sha256(pair.payload).hexdigest()))
++                    return events
+                 if bb_buffers and operation == 152:
+                     assert word(task+0x158) == 21 and word(task+0x124) == request
+                     peer = word(request+40)
+--- /dev/null
++++ b/offline/qualification/check_deferred_log.py
+@@ -0,0 +1,41 @@
++"""Check rejection of inconsistent delivery evidence in synthetic Unicorn memory."""
++
++from struct import pack
++import unittest
++
++from unicorn import UC_ARCH_ARM, UC_MODE_ARM, Uc
++
++from cold_startup_peers import DeferredLog
++
++
++class DeferredLogTest(unittest.TestCase):
++    def test_split_destination_and_pair_ownership(self):
++        cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
++        cpu.mem_map(0x10000, 0x10000)
++        sender, worker, tx, rx = 0x10000, 0x11000, 0x12000, 0x13000
++        cpu.mem_write(sender + 0x124, pack("<I", tx))
++        cpu.mem_write(sender + 0x158, pack("<I", 21))
++        cpu.mem_write(tx + 32, pack("<III", sender >> 9, 0x3d28, rx))
++        cpu.mem_write(rx + 32, pack("<III", worker >> 9, 0x160060, tx))
++        cpu.mem_write(0x15050, pack("<IIII", 17, 0x1600e8, 4164, 4164))
++        data = bytes(i % 251 for i in range(4164))
++        cpu.mem_write(0x150e8, data[:3864])
++        cpu.mem_write(0x17000, data[3864:])
++        pages = {0x12003000: 0x14ffe, 0xa160000: 0x15ffe, 0x12032000: 0x18ffe,
++                 0x12033000: 0x19ffe, 0xa161000: 0x17ffe}
++        log = DeferredLog(sender, tx, worker, rx, 0x3d08, 0x12000000, bytes(48), data, {})
++        self.assertEqual(log.complete(cpu, pages)["received"], 4164)
++        for address in (0x17000, 0x17000 + 299, tx + 40, rx + 40, sender + 0x124, rx + 36,
++                        tx + 36, 0x1505c, sender + 0x158, tx + 32, rx + 32):
++            with self.subTest(address=hex(address)):
++                old = cpu.mem_read(address, 1)[0]
++                try:
++                    cpu.mem_write(address, bytes((old ^ 1,)))
++                    with self.assertRaises(AssertionError):
++                        log.complete(cpu, pages)
++                finally:
++                    cpu.mem_write(address, bytes((old,)))
++
++
++if __name__ == "__main__":
++    unittest.main()

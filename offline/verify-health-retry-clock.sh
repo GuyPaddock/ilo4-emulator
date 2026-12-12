@@ -28,11 +28,15 @@ case ${2:-} in
     '') ;;
     --through-stackvas) probes+=(health-stackvas) ;;
     --through-provider-vfs) probes+=(health-stackvas health-provider-vfs) ;;
-    *) echo 'Expected --through-stackvas, --through-provider-vfs or no second argument' >&2; exit 2 ;;
+    --through-deferred-log) probes+=(health-stackvas health-provider-vfs health-deferred-log) ;;
+    *) echo 'Expected --through-stackvas, --through-provider-vfs, --through-deferred-log or no second argument' >&2; exit 2 ;;
 esac
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ ${2:-} == --through-deferred-log ]]; then
+    "${REPLAY_PYTHON:-python3}" -B "$scratch/offline/qualification/check_deferred_log.py"
+fi
 log=$scratch/run.log
 timeout 320 "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
@@ -55,9 +59,14 @@ clock_pattern='^(COLD_RESOURCE|HEALTH_WAIT_TARGET|HEALTH_COLD_TIMER|BUSY_BOARD_C
 if [[ -n ${2:-} ]]; then
     compare_trace "$clock_pattern" health-retry-clock prefix
     mode=exact
-    if [[ $2 == --through-provider-vfs ]]; then
+    if [[ $2 == --through-provider-vfs || $2 == --through-deferred-log ]]; then
         mode=prefix
-        compare_trace '^(VFS_BUDGET|VFS_CALL|VFS_RETURN|VFS_SECOND_WAIT|PROVIDER_PJFS_WAIT|HEALTH_RETRY_READY|SPLIT_WAIT|SEPARATE_HANDOFF|WAITER_RESUME|SVC_RESUME|FIXUP_READ|PLATFORM_PREEMPTED|REPLY_REBIND|QUEUE_REPLY|QUEUE_ALIAS|PMCI_SUSPEND|GUEST_PATH|STACKVAS_SPLIT_CONFIRMED|ISOLATED_DIRECTORY_CALL) ' health-provider-vfs
+        provider_mode=exact
+        if [[ $2 == --through-deferred-log ]]; then
+            provider_mode=prefix
+            compare_trace '^(VFS_SECOND_WAIT|PROVIDER_TIMER_WAIT|DEFER_PAIR|DEFER_MAP|DEFER_END|DEFER_REPLY) ' health-deferred-log
+        fi
+        compare_trace '^(VFS_BUDGET|VFS_CALL|VFS_RETURN|VFS_SECOND_WAIT|PROVIDER_PJFS_WAIT|HEALTH_RETRY_READY|SPLIT_WAIT|SEPARATE_HANDOFF|WAITER_RESUME|SVC_RESUME|FIXUP_READ|PLATFORM_PREEMPTED|REPLY_REBIND|QUEUE_REPLY|QUEUE_ALIAS|PMCI_SUSPEND|GUEST_PATH|STACKVAS_SPLIT_CONFIRMED|ISOLATED_DIRECTORY_CALL) ' health-provider-vfs "$provider_mode"
     fi
     compare_trace '^(STACKVAS_SEND|STACKVAS_HEADER|STACKVAS_HEADER_TAIL|STACKVAS_DELIVERY|PJFS_RECEIVE_RESUMED|PJFS_ACQUIRE|PJFS_NOTICE|QUEUE_REPLY|QUEUE_ALIAS|I2C_CHECK|HEALTH_RETRY_READY|HEALTH_RETRY_REPLY|COLD_RESOURCE|PENDING_DONE|REPLY_SWITCH) ' health-stackvas "$mode"
 else
@@ -71,7 +80,16 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-follow_provider = sys.argv[2] == "--through-provider-vfs"
+deferred = sys.argv[2] == "--through-deferred-log"
+follow_provider = deferred or sys.argv[2] == "--through-provider-vfs"
+if deferred:
+    complete = rows
+    second = [i for i, r in enumerate(rows) if r["event"] == "svcsILO VFS timer budget"][1]
+    provider_task = rows[second]["task"]
+    boundary = next(i for i, r in enumerate(rows) if i > second and r["event"] == "native peer timer wait"
+                    and r["task"] == provider_task and r["handle"] == 49)
+    rows = rows[:boundary + 1]
+    continuation = complete[boundary + 1:]
 if follow_provider:
     full = rows
     first_split = next(i for i, r in enumerate(full) if r["event"] == "STACKVAS command 4 delivered")
@@ -159,4 +177,34 @@ if follow_provider:
     assert len(select("semaphore ownership before dispatch")) == 1
     print("Observed 32 native VFS waits, status 209, two PJFS replies and a second lookup cycle.")
 print(f"Reproduced {len(health) - 1} HEALTH retries, {len(provider)} svcsILO filesystem lookups and PJFS preemption.")
+if deferred:
+    def later(name):
+        return [r for r in continuation if r["event"] == name]
+
+    sleep, = later("provider still asleep at HEALTH deadline")
+    assert sleep["task"] == provider_task and sleep["timer"] == arm["record"]
+    assert sleep["request"] == sleep["head"] and sleep["link"] & ~3 == sleep["timer"] + 12
+    assert sleep["deadline"] == arm["deadline"] and sleep["remaining_q32"] == 53687092
+    missed = [r for r in later("runtime resource lookup reply") if r["task"] in (task, owner)]
+    assert [(r["task"], r["name"], r["response_word"]) for r in missed] == [
+        (task, "iLOService", 138), (owner, "__ghs_VFSClientConnection", 138)]
+    assert continuation.index(sleep) < continuation.index(missed[0]) < continuation.index(missed[1])
+    assert [r["remaining"] for r in later("svcsILO VFS call")] == [31]
+    pair, = later("deferred BLACKBOX pair")
+    delivery, = later("deferred BLACKBOX delivery")
+    reply, = later("deferred BLACKBOX reply")
+    assert continuation.index(pair) < continuation.index(delivery) < continuation.index(reply)
+    for field in ("task", "worker", "request", "peer"):
+        assert pair[field] == delivery[field] == reply[field]
+    assert delivery["cursor"] == pair["local"] + 32 and pair["size"] == delivery["received"] == 4164
+    assert pair["sha256"] == delivery["sha256"] and reply["count"] == 4 and delivery["pages"] == 5
+    assert reply["selected"] == pair["task"] and continuation[-1] == reply
+    switches = later("native task switch")[-3:]
+    assert [(r["partition"], r["task"], r["next_task"]) for r in switches] == [
+        (5, pair["task"], pair["selected"]), (22, pair["selected"], pair["worker"]),
+        (34, pair["worker"], reply["selected"])]
+    assert (switches[0]["handle"], switches[0]["operation"], switches[0]["state"]) == (133, 152, 0)
+    assert (switches[1]["handle"], switches[1]["operation"], switches[1]["state"]) == (78, 153, 21)
+    assert (switches[2]["handle"], switches[2]["operation"], switches[2]["state"]) == (1, 56, 21)
+    print("Verified the offset timer deadlines, deferred 4164-byte delivery and four-byte reply.")
 PY
