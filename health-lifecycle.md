@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 33 retries. During the provider’s second VFS cycle the kernel delivers a deferred VRD message to BLACKBOX and returns to the sender. The model supplies board inputs, configuration SRAM and clock samples. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 62 retries. Its provider is in the second directory’s VFS cycle with two waits left at the last lookup. The scheduler has selected partition 6 after a peer request. The model supplies board inputs, configuration SRAM and clock samples. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -41,8 +41,14 @@ flowchart TD
     nextWait --> offset[HEALTH wakes while timer 49 still has 12.5 ms left]
     offset --> peerLog[VRD pairs with BLACKBOX and ROM daemon runs]
     peerLog --> returned[Kernel delivers message and BLACKBOX replies to VRD]
+    returned --> gpio[VRD reaches GpioService with modeled zero register]
+    gpio --> idle[HEALTH and provider waits span Idle dispatch]
+    idle --> peerTraffic[Two ROM service replies and next peripheral request]
+    peerTraffic --> device[Partition 6 selected before device access]
     nextWait -.-> rest[Four additional directory calls identified separately]
-    rest -.-> publication[Pending svcsILO service publication]
+    rest -.-> constructors[Four intervening calls and task constructor identified in isolation]
+    constructors -.-> child[Pending VascomMsgSvcIlo launch]
+    child -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
     publication -.-> acquired
     acquired -.-> init[Continuous fan configuration and semaphore initialization]
@@ -82,7 +88,7 @@ STACKVAS requests `i:/vol0/cfg/ipv6_et0.bin`. The first command 8 reply has word
 | Return | Directory under `i:/vol0/` | Continuous replay |
 |---|---|---|
 | `0x100e4` | `cfg` | First VFS timeout observed |
-| `0x100ec` | `certs` | Second lookup observed |
+| `0x100ec` | `certs` | 31 attempts observed, last with two intervals left |
 | `0x100f4` | `kerberos` | Pending |
 | `0x100fc` | `kerberos/ticket` | Pending |
 | `0x10104` | `kerberos/rcache` | Pending |
@@ -94,7 +100,21 @@ STACKVAS requests `i:/vol0/cfg/ipv6_et0.bin`. The first command 8 reply has word
 
 **Deferred log delivery.** The [trace](evidence/lifecycle/health-deferred-log.log) follows VRD handle 133 through a switch to the ROM daemon. The request is paired but VRD is still in state 0 and its cursor is at `0x3d08`. When the daemon waits on timer 78, the kernel selects BLACKBOX and copies the message. VRD then has state 21 and cursor `0x3d28`. The emulator maps five pages using the kernel translations and compares all 4,164 destination bytes against the original sender snapshot. BLACKBOX replies with four bytes, reposts its receive and returns control to the now unpaired sender. The emulator supplies memory views. Guest instructions perform the copy and select the next task. This is one observed interleaving.
 
-**Current boundary.** The replay stops at 4,078 native task switches. All 34 HEALTH `iLOService` and 35 provider VFS lookups returned 138. The next step is to continue the second directory cycle toward the service constructor. No external IP lease, successful service publication or continuous fan-worker creation has been established.
+**Deferred reply checkpoint.** At 4,078 native task switches, all 34 HEALTH `iLOService` and 35 provider VFS lookups returned 138. The following run checks that checkpoint as a prefix.
+
+### Idle and the second directory cycle
+
+**Native execution under modeled timing.** The [extended replay](evidence/lifecycle/health-idle-clock.diff) includes nine further deferred BLACKBOX transfers. One reply leaves the sender runnable while partition 29 runs first. The sender resumes at its saved return PC with R0 zero. The priority-190 `vrd_disable` child also wakes from its five-second timer and waits again. That timer belongs to VRD and has no established relationship to fan timing.
+
+The [filtered trace](evidence/lifecycle/health-idle-clock.log) spans 238 additional counter deliveries while the kernel runs Idle. The harness supplies counter values at the earliest pending deadline. Native code chooses the next task. HEALTH itself blocks directly into Idle on timer 66 for 125 ms. Its deadline expires at counter 14,852,042, and another task runs before HEALTH. The verifier checks the saved frame, timer queue, deadline and later lookup. Sixteen provider lookups return within the caller’s dispatch. Their transport status and lookup result are separate. The synchronous path checks the descriptor page and request cursor before the provider uses the result.
+
+**Peripheral assumptions.** VRD looks up `GpioService` and sends 12 bytes. The firmware requests 128 indexed samples. The emulator keeps the existing zero response at the halfword register. Index zero matches, index one fails, and the guest sleeps for about 50 ms before clearing the register again. This path accounts for 47 observed attempts. Both the stalled request and the exact peer schedule depend on that input. No HoloShed GPIO samples were acquired.
+
+**Service traffic.** The kernel returns 280 bytes to VRD, transfers a queued 20-byte request to the same service worker and returns 280 bytes to that caller. The caller then resolves `SpiService` and sends 276 bytes. The verifier checks the paired objects, DRAM translations, byte counts, payload equality and cursors. It distinguishes completed replies from a receive posted with a new client already paired. These checks establish transport behavior only.
+
+**Current boundary.** The replay stops at 5,583 native task-switch records, with partition 6 selected and the 276-byte request still paired. All 63 HEALTH lookups of `iLOService` and 64 provider VFS lookups returned 138. A separate exploratory continuation encountered an unmapped byte store at partition-local PC `0x10664`. The next step is to establish the minimum offline peripheral contract required for this dispatch, keeping any device assumptions separate from the observed scheduler behavior. No hardware operation, IP lease, successful service publication or continuous fan-worker creation has been demonstrated.
+
+**Separate constructor probes.** In a fresh mapping, single-instruction probes check the calls at `0x110a0` through `0x110b4`. After the directory routine, four call sites target `0x1f10c`, `0x1d230`, `0x16f54` and `0x19af8` before the call to `0x13768`. With synthetic selector values zero and one, this last routine reaches different constructor entry points with identical task arguments. The name is `VascomMsgSvcIlo`, entry `0x136b0`, priority 127 and stack size 4,352 bytes. A separate probe within that child checks the later `iLOService` call with handler `0x13178`, 16 KiB stack and 268-byte request and response sizes. None of the intervening calls is assumed to succeed. The cold execution has yet to reach them.
 
 **Verifier checks.** Five temporary copies of the full trace were altered individually. The verifier rejected a missing VFS sleep, an incorrect helper result, a wrong timer duration, a missing supervisor restart and an incorrect directory path. The archived evidence contains the original observations.
 
@@ -348,10 +368,10 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 
 ## Reproduction
 
-For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. Use `--through-provider-vfs` to stop at the second directory’s first wait, `--through-stackvas` to stop at the first split header or omit the option to stop at the earlier PJFS preemption.
+For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists the four earlier stopping points.
 
 ```sh
-REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-deferred-log
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-idle-clock
 ```
 
 Extract the lifecycle bundle and run the following with Unicorn 2.1.4 installed in the selected interpreter. Supply the pinned stock ELF separately.

@@ -29,12 +29,13 @@ case ${2:-} in
     --through-stackvas) probes+=(health-stackvas) ;;
     --through-provider-vfs) probes+=(health-stackvas health-provider-vfs) ;;
     --through-deferred-log) probes+=(health-stackvas health-provider-vfs health-deferred-log) ;;
-    *) echo 'Expected --through-stackvas, --through-provider-vfs, --through-deferred-log or no second argument' >&2; exit 2 ;;
+    --through-idle-clock) probes+=(health-stackvas health-provider-vfs health-deferred-log health-idle-clock) ;;
+    *) echo 'Expected --through-stackvas, --through-provider-vfs, --through-deferred-log, --through-idle-clock or no second argument' >&2; exit 2 ;;
 esac
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
-if [[ ${2:-} == --through-deferred-log ]]; then
+if [[ ${2:-} == --through-deferred-log || ${2:-} == --through-idle-clock ]]; then
     "${REPLAY_PYTHON:-python3}" -B "$scratch/offline/qualification/check_deferred_log.py"
 fi
 log=$scratch/run.log
@@ -59,12 +60,17 @@ clock_pattern='^(COLD_RESOURCE|HEALTH_WAIT_TARGET|HEALTH_COLD_TIMER|BUSY_BOARD_C
 if [[ -n ${2:-} ]]; then
     compare_trace "$clock_pattern" health-retry-clock prefix
     mode=exact
-    if [[ $2 == --through-provider-vfs || $2 == --through-deferred-log ]]; then
+    if [[ $2 != --through-stackvas ]]; then
         mode=prefix
         provider_mode=exact
-        if [[ $2 == --through-deferred-log ]]; then
+        if [[ $2 == --through-deferred-log || $2 == --through-idle-clock ]]; then
             provider_mode=prefix
-            compare_trace '^(VFS_SECOND_WAIT|PROVIDER_TIMER_WAIT|DEFER_PAIR|DEFER_MAP|DEFER_END|DEFER_REPLY) ' health-deferred-log
+            deferred_mode=exact
+            if [[ $2 == --through-idle-clock ]]; then
+                deferred_mode=prefix
+                compare_trace '^(ISOLATED_PROVIDER_CALL|ISOLATED_PROVIDER_TASK|ISOLATED_PROVIDER_SERVICE|SENDER_RESUMED|SEPARATE_REPLY|GPIO_POLL_WAIT|VFS_CALL|PEER_TRANSFER|PEER_BOUNDARY|IDLE_CLOCK) ' health-idle-clock
+            fi
+            compare_trace '^(VFS_SECOND_WAIT|PROVIDER_TIMER_WAIT|DEFER_PAIR|DEFER_MAP|DEFER_END|DEFER_REPLY) ' health-deferred-log "$deferred_mode"
         fi
         compare_trace '^(VFS_BUDGET|VFS_CALL|VFS_RETURN|VFS_SECOND_WAIT|PROVIDER_PJFS_WAIT|HEALTH_RETRY_READY|SPLIT_WAIT|SEPARATE_HANDOFF|WAITER_RESUME|SVC_RESUME|FIXUP_READ|PLATFORM_PREEMPTED|REPLY_REBIND|QUEUE_REPLY|QUEUE_ALIAS|PMCI_SUSPEND|GUEST_PATH|STACKVAS_SPLIT_CONFIRMED|ISOLATED_DIRECTORY_CALL) ' health-provider-vfs "$provider_mode"
     fi
@@ -80,7 +86,8 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-deferred = sys.argv[2] == "--through-deferred-log"
+idle_clock = sys.argv[2] == "--through-idle-clock"
+deferred = idle_clock or sys.argv[2] == "--through-deferred-log"
 follow_provider = deferred or sys.argv[2] == "--through-provider-vfs"
 if deferred:
     complete = rows
@@ -90,6 +97,10 @@ if deferred:
                     and r["task"] == provider_task and r["handle"] == 49)
     rows = rows[:boundary + 1]
     continuation = complete[boundary + 1:]
+    if idle_clock:
+        end = next(i for i, r in enumerate(continuation) if r["event"] == "deferred BLACKBOX reply") + 1
+        peers = continuation[end:]
+        continuation = continuation[:end]
 if follow_provider:
     full = rows
     first_split = next(i for i, r in enumerate(full) if r["event"] == "STACKVAS command 4 delivered")
@@ -207,4 +218,60 @@ if deferred:
     assert (switches[1]["handle"], switches[1]["operation"], switches[1]["state"]) == (78, 153, 21)
     assert (switches[2]["handle"], switches[2]["operation"], switches[2]["state"]) == (1, 56, 21)
     print("Verified the offset timer deadlines, deferred 4164-byte delivery and four-byte reply.")
+if idle_clock:
+    def peer_events(name, actor=None):
+        return [r for r in peers if r["event"] == name and (actor is None or r.get("task") == actor)]
+
+    health_more = peer_events("runtime resource lookup reply", task)
+    vfs_more = peer_events("runtime resource lookup reply", owner)
+    assert len(health_more) == len(vfs_more) == 29
+    assert all(r["name"] == "iLOService" and r["descriptor"] == health[0]["descriptor"] for r in health_more)
+    assert all(r["name"] == "__ghs_VFSClientConnection" for r in vfs_more)
+    assert all(r["response_word"] == 138 for r in health_more + vfs_more)
+    assert sum(r.get("synchronous", 0) for r in vfs_more) == 16
+    calls = ("svcsILO VFS call", "runtime resource lookup reply", "svcsILO VFS sleep")
+    assert [r["event"] for r in peers if r.get("task") == owner and r["event"] in calls] == list(calls) * 29
+    assert [r["remaining"] for r in peer_events("svcsILO VFS call")] == list(range(30, 1, -1))
+    assert not peer_events("svcsILO VFS helper return")
+    waits = peer_events("native peer timer wait", task) + peer_events("timer blocked into idle", task)
+    assert len(waits) == 29 and all(r["handle"] == 66 and r["remaining_q32"] == 1 << 29 for r in waits)
+    idle_wait, = peer_events("timer blocked into idle", task)
+    clocks = peer_events("idle clock delivery")
+    assert len(clocks) == 238 and all(r["deadline"] <= r["now"] for r in clocks)
+    assert all(a["counter"] < b["counter"] and a["now"] < b["now"] for a, b in zip(clocks, clocks[1:]))
+    expires, = [r for r in clocks if r["deadline"] == idle_wait["deadline"]]
+    assert expires["counter"] == 14852042 and peers.index(idle_wait) < peers.index(expires)
+    after = next(i for i, r in enumerate(peers) if i > peers.index(idle_wait) and r.get("task") == task
+                 and r["event"] == "runtime resource lookup reply")
+    assert peers.index(expires) < after
+    deferred_rows = [r for r in peers if r["event"].startswith("deferred BLACKBOX ")]
+    assert len(deferred_rows) == 27
+    for i in range(0, len(deferred_rows), 3):
+        start, finish, result = deferred_rows[i:i+3]
+        assert [r["event"] for r in (start, finish, result)] == [
+            "deferred BLACKBOX pair", "deferred BLACKBOX delivery", "deferred BLACKBOX reply"]
+        for key in ("request", "peer", "worker", "task"):
+            assert start[key] == finish[key] == result[key]
+        assert start["sha256"] == finish["sha256"] and start["size"] == finish["received"] == 4164
+        assert finish["cursor"] == start["local"] + 32 and result["count"] == 4
+    delayed, = [r for r in deferred_rows[2::3] if r["selected"] != r["task"]]
+    frames = [r for r in peers[peers.index(delayed)+1:] if r["event"] == "partition resumed with verified initial mapping"]
+    assert frames[0]["task"] == delayed["selected"] and frames[0]["partition"] == 29
+    assert next(r for r in frames if r["task"] == delayed["task"])["entry"] == 0x1780a28
+    gpio, rom, queued, returned, service = peer_events("native single-page service copy")
+    assert [(r["length"], r["advance"], r["reply"]) for r in (gpio, rom, queued, returned, service)] == [
+        (12, 32, 0), (280, 16, 1), (20, 32, 0), (280, 16, 1), (276, 32, 0)]
+    assert rom["tx"] == queued["rx"] == returned["tx"] and queued["tx"] == returned["rx"] == service["tx"]
+    assert queued["worker"] == rom["task"] == returned["task"]
+    assert queued["task"] == returned["worker"] == service["task"]
+    for transfer, name, handle in ((gpio, "GpioService", 135), (service, "SpiService", 102)):
+        lookup, = [r for r in peer_events("runtime resource lookup reply", transfer["task"]) if r["name"] == name]
+        assert lookup["response_word"] == 0 and lookup["handle"] == handle and lookup["target"]
+        assert peers.index(lookup) < peers.index(transfer)
+    polls = peer_events("modeled GPIO indexed read", gpio["worker"])
+    assert [r["pc"] for r in polls] == [0x10a68] + [0x10a9c] * 46
+    assert all((r["writes"], r["reads"], r["value"], r["requested"]) == (1, 2, 0, 128) for r in polls)
+    repost, = peer_events("ROM service repost paired before copying")
+    assert repost["receive"] == rom["tx"] and peer_events("native task switch")[-1]["next_task"] == service["worker"]
+    print("Verified 62 HEALTH retries, 64 VFS attempts, 238 idle clock deliveries and five peer transfers.")
 PY
