@@ -1,0 +1,34 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2381,6 +2381,7 @@
+             assert ready_tasks[owner] == 46 and name == b"uefi_api"
+             kind, pointer, capacity, used = struct.unpack("<4I", cpu.mem_read(physical + address % 4096, 16))
+             assert (kind, capacity, used) == (4, 292, 0)
++            assert struct.unpack("<8I", cpu.mem_read(physical + address % 4096 + 16, 32)) == (20, 0, 0, 0, 148, 0, 0, 0)
+             destination = (address & ~0x1ffffff) + pointer
+             assert destination & ~4095 == page and destination + capacity <= page + 4096
+ 
+@@ -2392,20 +2393,15 @@
+                 """Forward writes within the verified receive descriptor or its buffer."""
+                 target = page + offset
+                 assert current == word(0x203b5b4c) and word(rx + 40) == tx and word(tx + 40) == rx
+-                if target == address + 32 and width == 4 and uc.reg_read(UC_ARM_REG_PC) == 0x200a31e4:
+-                    assert value == word(physical + offset) == 0x94
+-                    uc.mem_write(physical + offset, value.to_bytes(width, "little"))
+-                    print("UEFI_ROW_STORE", hex(target), hex(value), flush=True)
+-                    return
+-                if not (address <= target and target + width <= address + 32 or
++                if not (address <= target and target + width <= address + 48 or
+                         destination <= target and target + width <= destination + capacity):
+                     print("UEFI_PENDING_STORE", hex(uc.reg_read(UC_ARM_REG_PC)), hex(target), width,
+                           hex(value), hex(address), hex(destination), capacity, flush=True)
+                     print("UEFI_TABLE_WORDS", struct.unpack("<16I", uc.mem_read(physical + address % 4096, 64)), flush=True)
+-                assert (address <= target and target + width <= address + 32 or
++                assert (address <= target and target + width <= address + 48 or
+                         destination <= target and target + width <= destination + capacity)
+                 uc.mem_write(physical + offset, value.to_bytes(width, "little"))
+-                if address <= target < address + 32:
++                if address <= target < address + 48:
+                     print("UEFI_DESCRIPTOR_STORE", hex(target), width, hex(value), flush=True)
+ 
+             cpu.mmio_map(page, 4096, read_uefi_page, None, write_uefi_page, None)

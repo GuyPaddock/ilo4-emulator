@@ -1,0 +1,25 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2251,7 +2251,21 @@
+             kind, pointer, capacity, used = rows[0]
+             assert (kind, capacity, used) == (145, 2120, 0)
+             reply_span = (address & ~0x1ffffff | pointer, capacity)
+-            cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
++            def read_descriptor(uc: Uc, offset: int, width: int, data: object) -> int:
++                """Read the paired descriptor from its translated RAM page."""
++                return int.from_bytes(uc.mem_read(physical + offset, width), "little")
++
++            def write_count(uc: Uc, offset: int, width: int, count: int, data: object) -> None:
++                """Accept the kernel's progress store for this paired descriptor."""
++                assert uc.reg_read(UC_ARM_REG_PC) == 0x200a34c0 and word(0x203b5b4c) == task
++                assert width == 4 and page + offset == address + 12
++                assert word(rx + 40) == tx and word(tx + 40) == rx
++                assert count == reply_bytes and 0 < count <= capacity
++                uc.mem_write(physical + offset, count.to_bytes(width, "little"))
++                print("BLACKBOX_RECORDED_COUNT", hex(rx), hex(tx), hex(page + offset),
++                      word(physical + offset), flush=True)
++
++            cpu.mmio_map(page, 4096, read_descriptor, None, write_count, None)
+             kernel_pages.append(page)
+             return True
+         if reply_span and machine is cpu and access == UC_MEM_WRITE_UNMAPPED:

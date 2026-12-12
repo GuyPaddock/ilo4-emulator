@@ -1,0 +1,2 @@
+GPIO_QUEUE_STORE 0x23238000 0x20c 4 0
+NEXT_DESCRIPTOR 14 0x23240000 0x1c9b0 0x1bd44 51 3 b'reglink name=GpioService_queue passwd=MessageQueue\x00'

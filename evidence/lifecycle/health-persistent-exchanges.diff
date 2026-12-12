@@ -1,0 +1,100 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -400,6 +400,7 @@
+     filenames = launch_filenames(image)
+     provider, = (task for task, partition in tasks.items() if filenames[partition] == "svcsILO.elf")
+     targets = {health, provider}
++    pending_blackbox: set[tuple[int, int]] = set()
+     assert filenames[tasks[health]] == "health.elf" and inet_server and tcpip_endpoint
+     events: list[dict[str, int | str]] = []
+     pending_retries: dict[int, dict[str, int | str]] = {}
+@@ -464,7 +465,7 @@
+         if health_wait_reported and active == platform_child:
+             platform_selector = int.from_bytes(cpu.mem_read(0xd1000001, 2), "little")
+         is_exploratory_provider = health_wait_reported and active == provider
+-        turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True,
++        turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox,
+                                        ready_tasks=tasks, after_client_retries=True, after_filesystem=True,
+                                        filename=filenames[partition], has_shared_boot_fyi=True, pjfs_parent=pjfs_parent,
+                                        pjfs_client=pjfs_client, waiting_receive=waiting_receive, i2c_inputs=i2c_inputs,
+@@ -1542,6 +1543,7 @@
+                             tcpip_endpoint: int = 0,
+                             has_shared_boot_fyi: bool = False,
+                             configuration_startup: PjfsConfigurationStartup | None = None,
++                            pending_blackbox: set[tuple[int, int]] | None = None,
+                             explore_health_to: HealthStartupBoundary | None = None,
+                             readings_lookup: tuple[str, int, int] | None = None,
+                             register_readings_bmc: bool = False,
+@@ -1669,6 +1671,8 @@
+             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
+ 
+     bb_buffers = []
++    health_reply_size = 0
++    repeat_reply: tuple[int, int] | None = None
+     second_copy: tuple[int, bytes] | None = None
+     uefi_transfer: tuple[int, int, int, int, bytes] | None = None
+     reply_span: tuple[int, int] | None = None
+@@ -1862,7 +1866,7 @@
+         """Expose an observed small-page translation using the constructor's physical DRAM."""
+         nonlocal first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+         nonlocal repost_client, repost_path
+-        nonlocal reply_span, health_payload, reply_bytes, uefi_transfer, second_copy
++        nonlocal reply_span, health_payload, reply_bytes, uefi_transfer, second_copy, repeat_reply, health_reply_size
+         page = address & ~4095
+         current = word(0x203b5b4c)
+         if after_rdp_reply and partition == 28 and task == 0x242e5000 and machine is cpu:
+@@ -2272,7 +2276,12 @@
+                 print("UEFI_REPLY_TARGET", hex(address), rows[0], handle, operation, flush=True)
+                 assert kind == 145 and used == 0 and capacity > 0
+             elif ready_tasks[remote] == 8:
+-                assert health_payload is not None and health_payload[2:] == (tx, rx)
++                if health_payload is None:
++                    assert pending_blackbox is not None and (tx, rx) in pending_blackbox
++                    repeat_reply = (tx, rx)
++                    print("HEALTH_REPEAT_REPLY", hex(rx), hex(tx), hex(address), rows[0], flush=True)
++                else:
++                    assert health_payload[2:] == (tx, rx)
+                 print("HEALTH_RETURN_TARGET", hex(address), rows[0], flush=True)
+                 assert used == 0 and capacity >= 8
+                 reply_bytes = 0
+@@ -2362,7 +2371,10 @@
+                 descriptor = page_descriptor(cpu, page)
+                 physical = descriptor & ~4095
+                 assert descriptor & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+-                print("BLACKBOX_RETURN_DESCRIPTOR", hex(address), struct.unpack("<8I", cpu.mem_read(physical + address % 4096, 32)), flush=True)
++                reply_fields = struct.unpack("<8I", cpu.mem_read(physical + address % 4096, 32))
++                assert reply_fields[0] == 145 and reply_fields[3] == 0
++                health_reply_size = reply_fields[2]
++                print("BLACKBOX_RETURN_DESCRIPTOR", hex(address), reply_fields, flush=True)
+                 cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+                 kernel_pages.append(page)
+                 return True
+@@ -4037,10 +4049,18 @@
+                     assert word(selected + 0x90) == 190
+                     events.append(blackbox_notice.complete(cpu, selected))
+                     return events
++                if repeat_reply and partition == 34 and (handle, operation) == (1, 56):
++                    receiver, sender = repeat_reply
++                    owner = (word(sender + 32) << 9) & 0xffffffff
++                    assert ready_tasks[owner] == 8 and word(sender + 40) == 0 and word(owner + 0x158) == 0
++                    assert pending_blackbox is not None and reply_bytes > 0
++                    pending_blackbox.remove(repeat_reply)
++                    print("HEALTH_REPEAT_WAKE", hex(owner), reply_bytes, hex(selected), ready_tasks.get(selected), flush=True)
++                    return events
+                 if health_payload and partition == 34 and (handle, operation) == (1, 56):
+                     _, _, receiver, sender = health_payload
+                     owner = (word(sender + 32) << 9) & 0xffffffff
+-                    assert ready_tasks[owner] == 8 and reply_bytes == 8
++                    assert ready_tasks[owner] == 8 and 0 < reply_bytes == health_reply_size
+                     print("HEALTH_REPLY_WAKE", hex(owner), word(owner + 0x158), hex(selected),
+                           ready_tasks.get(selected), hex(word(sender + 40)), hex(word(receiver + 40)), flush=True)
+                     assert word(sender + 40) == 0
+@@ -4274,6 +4294,8 @@
+                             assert dram_base <= backing <= dram_base + ctypes.sizeof(dram) - 4096
+                             result.extend(cpu.mem_read(backing + cursor % 4096, min(length - len(result), 4096 - cursor % 4096)))
+                         assert expected == result and word(table + 28) == length
++                        assert pending_blackbox is not None and not pending_blackbox
++                        pending_blackbox.add((peer, request))
+                         print("HEALTH_REPEAT_DELIVERY", length, hashlib.sha256(result).hexdigest(), hex(selected), ready_tasks[selected], flush=True)
+                     label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
+                     print("BLACKBOX_SEND_WAIT",hex(task),hex(request),hex(peer),hex(word(peer+36)),hex(selected),label,flush=True)

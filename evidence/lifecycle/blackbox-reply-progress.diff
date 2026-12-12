@@ -1,0 +1,85 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -6,7 +6,7 @@
+ import struct
+ from dataclasses import dataclass, replace
+ 
+-from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_READ_UNMAPPED, UC_MEM_WRITE_UNMAPPED, UC_ERR_READ_UNMAPPED, UC_MODE_ARM, Uc, UcError
++from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_HOOK_MEM_UNMAPPED, UC_HOOK_MEM_WRITE_PROT, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_READ_UNMAPPED, UC_MEM_WRITE_UNMAPPED, UC_ERR_READ_UNMAPPED, UC_MODE_ARM, Uc, UcError
+ from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
+                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
+                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
+@@ -1669,6 +1669,8 @@
+             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
+ 
+     bb_buffers = []
++    reply_span: tuple[int, int] | None = None
++    reply_bytes = 0
+     rom_payload=b''
+     rom_rx=rom_phys=0
+     filesystem_path = None
+@@ -1857,6 +1859,7 @@
+         """Expose an observed small-page translation using the constructor's physical DRAM."""
+         nonlocal first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+         nonlocal repost_client, repost_path
++        nonlocal reply_span
+         page = address & ~4095
+         current = word(0x203b5b4c)
+         if after_rdp_reply and partition == 28 and task == 0x242e5000 and machine is cpu:
+@@ -2245,9 +2248,33 @@
+             assert descriptor & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+             rows = list(struct.iter_unpack("<4I", cpu.mem_read(physical + address % 4096, 64)))
+             print("BLACKBOX_REPLY_ROWS", rows, flush=True)
++            kind, pointer, capacity, used = rows[0]
++            assert (kind, capacity, used) == (145, 2120, 0)
++            reply_span = (address & ~0x1ffffff | pointer, capacity)
+             cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+             return True
++        if reply_span and machine is cpu and access == UC_MEM_WRITE_UNMAPPED:
++            start, capacity = reply_span
++            if start <= address and address + size <= start + capacity:
++                descriptor = page_descriptor(cpu, page)
++                physical = descriptor & ~4095
++                assert descriptor & 4095 == 0xffe
++                assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++
++                def store_reply(uc: Uc, offset: int, width: int, payload: int, data: object) -> None:
++                    """Forward contiguous reply writes to the modeled partition RAM."""
++                    nonlocal reply_bytes
++                    assert word(0x203b5b4c) == task and start + reply_bytes == page + offset
++                    assert reply_bytes + width <= capacity
++                    uc.mem_write(physical + offset, payload.to_bytes(width, "little"))
++                    reply_bytes += width
++                    if reply_bytes == width or reply_bytes == capacity:
++                        print("BLACKBOX_REPLY_BYTES", hex(start), reply_bytes, capacity, flush=True)
++
++                cpu.mmio_map(page, 4096, None, None, store_reply, None)
++                kernel_pages.append(page)
++                return True
+         assert page & ~0x1ffffff == prefix
+         if current != task and ready_tasks is not None:
+             assert machine is cpu
+@@ -2459,6 +2486,13 @@
+ 
+     guest.hook_add(UC_HOOK_MEM_UNMAPPED, trace_startup_mapping)
+     guest.hook_add(UC_HOOK_INTR, supervisor_call)
++    def observe_protection(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
++        """Record the protected write and retain the original stop."""
++        print("BLACKBOX_PROTECTED_WRITE", hex(machine.reg_read(UC_ARM_REG_PC)),
++              hex(address), size, hex(value), reply_bytes, flush=True)
++        return False
++
++    protection_hook = cpu.hook_add(UC_HOOK_MEM_WRITE_PROT, observe_protection)
+     hook = cpu.hook_add(UC_HOOK_MEM_UNMAPPED, trace_startup_mapping)
+     switched = False
+ 
+@@ -4315,5 +4349,8 @@
+             cpu.hook_del(reply_hook)
+         if dispatch_hook is not None:
+             cpu.hook_del(dispatch_hook)
++        if reply_bytes:
++            print("BLACKBOX_REPLY_TOTAL", reply_bytes, reply_span, flush=True)
++        cpu.hook_del(protection_hook)
+         cpu.hook_del(hook)
+     raise AssertionError(f"Partition {partition} exceeded the initial-task service budget")

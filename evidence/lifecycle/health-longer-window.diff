@@ -1,0 +1,11 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -442,7 +442,7 @@
+     backup_sends: list[ClientSend] = []
+     runtime_filesystem_sends: list[ClientSend] = []
+     fyi_views: dict[int, FyiRegion] = {}
+-    for _ in range(16 * len(tasks)):
++    for _ in range((32 if svcsilo_board_word is not None else 16) * len(tasks)):
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+         partition = tasks[active]
+         worker_selected = active == waiting_receive.worker

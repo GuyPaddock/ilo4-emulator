@@ -1,0 +1,34 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2298,6 +2298,31 @@
+                 print("BLACKBOX_NEXT_PAIR", label, hex(record), hex(owner), hex(word(record + 36)),
+                       hex(word(record + 40)), hex(word(owner + 0x124)), ready_tasks.get(owner), flush=True)
+             print("BLACKBOX_PRIOR_PEERS", hex(word(0x2261a240 + 40)), hex(word(0x24c0f240 + 40)), flush=True)
++            if health_payload and page & ~0x1ffffff == prefix:
++                source, length, prior_rx, prior_tx = health_payload
++                assert (rx, tx) == (prior_tx, prior_rx)
++                assert word(rx + 40) == tx and word(tx + 40) == rx
++                receive_table = prefix + 0x160040
++                record = (page_descriptor(cpu, receive_table) & ~4095) + receive_table % 4096
++                receive_rows = struct.unpack("<8I", cpu.mem_read(record, 32))
++                print("HEALTH_RECEIVE_RESULT", receive_rows, flush=True)
++                kind, pointer, capacity, received = receive_rows[4:]
++                assert kind == 17 and capacity == length
++                def payload_bytes(start: int) -> bytes:
++                    """Collect translated DRAM bytes across the native small-page boundaries."""
++                    result = bytearray()
++                    while len(result) < length:
++                        cursor = start + len(result)
++                        count = min(length - len(result), 4096 - cursor % 4096)
++                        backing = page_descriptor(cpu, cursor & ~4095) & ~4095
++                        assert dram_base <= backing <= dram_base + ctypes.sizeof(dram) - 4096
++                        result.extend(cpu.mem_read(backing + cursor % 4096, count))
++                    return bytes(result)
++                sent = payload_bytes(source)
++                delivered = payload_bytes(prefix + pointer)
++                print("HEALTH_COPY_MATCH", len(sent), sent == delivered, hashlib.sha256(sent).hexdigest(), flush=True)
++                assert sent == delivered and received == length
++                raise AssertionError("HEALTH payload delivery verified")
+             sender = (word(tx + 32) << 9) & 0xffffffff
+             assert ready_tasks[sender] == 8 and ready_tasks[task] == 34
+             assert (word(rx + 32) << 9) & 0xffffffff == current == task

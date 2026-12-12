@@ -1,0 +1,4 @@
+HEALTH_BLACKBOX_QUEUE 0x227d7300 0x2637cfc0 0x24c0f2c0 0x227d7300 0x24c0f2cd 0x23670000
+MAPPING_CONTEXT 34 0x24c05000 0x200a38a8 0xe003d68 19 4 0x22614ffe 0x24c05000
+RDP_MAP_WITNESS assert page & ~0x1ffffff == prefix
+unicorn.unicorn_py3.unicorn.UcError: Invalid memory read (UC_ERR_READ_UNMAPPED)

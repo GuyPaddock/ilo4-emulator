@@ -1,0 +1,3 @@
+BB_RECEIVE_ROWS [(4, 1442024, 4164, 0), (20, 0, 0, 0), (148, 0, 0, 0), (116, 0, 25005148, 0)]
+BB_RECEIVE_STORE 0x4161000 4 0x0
+NATIVE_SWITCH 5 576794624 133 152 581074944 21 [{'event': 'partition resumed with verified initial mapping', 'partition': 5, 'task': 576794624, 'prefix': 234881024, 'entry': 24644136, 'physical': 576389120, 'sha256': '94388ebbc60d2a1cfae126218ca07441283adc945c0f7a50743168c21a6b6362'}, {'event': 'shared boot FYI page mapped', 'task': 576794624, 'partition': 5, 'local': 262144, 'physical': 1744764928, 'first_read': 176}, {'event': 'native task switch', 'state': 21, 'priority': 127, 'partition': 5, 'task': 576794624, 'handle': 133, 'operation': 152, 'resume': 24644136, 'next_task': 581074944, 'pc': 24644136, 'sp': 1403956, 'pages': 12}]

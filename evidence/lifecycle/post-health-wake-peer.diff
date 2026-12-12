@@ -1,0 +1,26 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2364,6 +2364,23 @@
+                 kernel_pages.append(page)
+                 print("HEALTH_PAYLOAD_PAGE", hex(address), hex(physical), size, flush=True)
+                 return True
++        if after_rdp_reply and partition == 18 and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix:
++            rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
++            owner = (word(rx + 32) << 9) & 0xffffffff
++            name = bytes(cpu.mem_read(word(owner + 0xc4), word(owner + 0xc8)))
++            print("P18_IPC_PEER", hex(rx), hex(tx), hex(owner), ready_tasks.get(owner), name,
++                  hex(word(rx + 36)), hex(word(rx + 40)), hex(word(tx + 40)), flush=True)
++            assert current == task == (word(tx + 32) << 9) & 0xffffffff
++            assert word(rx + 40) == tx and word(tx + 40) == rx
++            assert access == UC_MEM_READ_UNMAPPED and size == 4
++            assert address == machine.reg_read(UC_ARM_REG_R10) and address & 0x1ffffff == word(rx + 36)
++            descriptor = page_descriptor(cpu, page)
++            physical = descriptor & ~4095
++            assert descriptor & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++            print("P18_RECEIVE_DESCRIPTOR", hex(address), struct.unpack("<8I", cpu.mem_read(physical + address % 4096, 32)), flush=True)
++            cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
+         assert page & ~0x1ffffff == prefix
+         if current != task and ready_tasks is not None:
+             assert machine is cpu

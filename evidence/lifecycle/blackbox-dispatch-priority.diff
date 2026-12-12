@@ -1,0 +1,15 @@
+diff --git a/offline/qualification/dispatched_startup.py b/offline/qualification/dispatched_startup.py
+index f541ad1..010e9bc 100644
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -3256,6 +3256,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
+                     entry = word(selected + 28)
+                     expected_priority = {(5, VRD_DISABLE_ENTRY): 190, (9, I2C_WORKER_ENTRY): 190, (23, FUM_FIXUP_ENTRY): 128,
+                                          (34, BLACKBOX_HANDLER_ENTRY): 190}.get((ready_tasks.get(selected), entry), 127)
++                    if (ready_tasks.get(selected), entry) == (34, BLACKBOX_HANDLER_ENTRY):
++                        name_address, name_length = struct.unpack("<2I", cpu.mem_read(selected + 0xc4, 8))
++                        task_name = bytes(cpu.mem_read(name_address, name_length))
++                        expected_priority = {b"AspaceErrorHandler": 190, b"bb_service": 127}[task_name]
+                     if health_platform and not reply_address and (handle, operation) == (66, 153):
+                         assert entry == 0x1029c and ready_tasks[selected] == 12
+                         assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"report_diags"

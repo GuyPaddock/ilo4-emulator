@@ -1,0 +1,74 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -401,6 +401,7 @@
+     provider, = (task for task, partition in tasks.items() if filenames[partition] == "svcsILO.elf")
+     targets = {health, provider}
+     pending_blackbox: set[tuple[int, int]] = set()
++    cold_mutex_lookup: tuple[str, int, int] | None = None
+     assert filenames[tasks[health]] == "health.elf" and inet_server and tcpip_endpoint
+     events: list[dict[str, int | str]] = []
+     pending_retries: dict[int, dict[str, int | str]] = {}
+@@ -466,7 +467,7 @@
+             platform_selector = int.from_bytes(cpu.mem_read(0xd1000001, 2), "little")
+         is_exploratory_provider = health_wait_reported and active == provider
+         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox,
+-                                       ready_tasks=tasks, after_client_retries=True, after_filesystem=True,
++                                       ready_tasks=tasks, readings_lookup=cold_mutex_lookup if active == health else None, after_client_retries=True, after_filesystem=True,
+                                        filename=filenames[partition], has_shared_boot_fyi=True, pjfs_parent=pjfs_parent,
+                                        pjfs_client=pjfs_client, waiting_receive=waiting_receive, i2c_inputs=i2c_inputs,
+                                        inet_server=inet_server, tcpip_endpoint=tcpip_endpoint,
+@@ -494,6 +495,16 @@
+             waiting_receive = replacement
+         for row in turn:
+             event = row["event"]
++            if event == "native HEALTH device-readings mutex registration reply":
++                assert active == health and cold_mutex_lookup is None
++                cold_mutex_lookup = (READINGS_MUTEX, int(row["broker_record"]), 69)
++            if event == "native HEALTH device-readings BMC semaphore registration reply":
++                assert active == health and cold_mutex_lookup is None
++                cold_mutex_lookup = (READINGS_BMC_SEMAPHORE, int(row["broker_record"]), 71)
++            if cold_mutex_lookup and row.get("name") == cold_mutex_lookup[0] and "target" in row:
++                assert active == health and row["target"] == cold_mutex_lookup[1]
++                print("HEALTH_MUTEX_ACQUIRED", row, flush=True)
++                cold_mutex_lookup = None
+             if event == "svcsHost child activated" and row["name"] == "xeplat_service":
+                 assert not platform_child
+                 platform_child = int(row["child"])
+@@ -3225,11 +3236,17 @@
+                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
+             if after_filesystem and (handle, operation) == (5, 152) and registration_page is None:
+                 local = guest.reg_read(UC_ARM_REG_R3)
+-                if (after_rdp_reply and partition == 8 and readings_probe is not None or
++                cold_bmc_registration = False
++                if after_rdp_reply and partition == 8 and local >= word(task + 0x1f0):
++                    kind, pointer, length, done = struct.unpack("<4I", guest.mem_read(prefix + local, 16))
++                    if (kind, length, done) == (1, 71, 0) and word(task + 0x1ec) <= pointer <= word(task + 0x1f0) - length:
++                        packet = bytes(guest.mem_read(prefix + pointer, length))
++                        cold_bmc_registration = packet.startswith(b"reglink name=" + READINGS_BMC_SEMAPHORE.encode() + b" ")
++                if (cold_bmc_registration or after_rdp_reply and partition == 8 and readings_probe is not None or
+                         explore_health_to in ("device-mutex", "device-mutex-lookup", "ilo-service") and local == 0x157d44):
+                     assert readings_registration is None and partition == 8
+                     name, allocation = READINGS_BMC_SEMAPHORE, 85
+-                    if not register_readings_bmc:
++                    if not (register_readings_bmc or cold_bmc_registration):
+                         assert readings_probe is not None and len(readings_probe.mapped_pages) == 2
+                         name, allocation = READINGS_MUTEX, 93
+                     readings_registration = ReadingsSemaphoreRegistration.capture(cpu, guest, task, prefix, local, pages, name)
+@@ -4084,6 +4101,17 @@
+                           ready_tasks.get(selected), hex(word(sender + 40)), hex(word(receiver + 40)), flush=True)
+                     assert word(sender + 40) == 0
+                     return events
++                if after_rdp_reply and partition == 34 and (handle, operation) == (1, 56) and reply_bytes:
++                    assert bytes(cpu.mem_read(word(task + 0xc4), word(task + 0xc8))) == b"bb_service"
++                    assert word(task + 0x158) == 21 and selected != task and word(selected + 0x158) == 0
++                    posted = [row for row in events if row.get("operation") == 59 and row.get("status") == 0]
++                    assert posted
++                    for row in posted:
++                        record = object_record(int(row["handle"]))
++                        assert (word(record + 32) << 9) & 0xffffffff == task
++                    print("BLACKBOX_SERVICE_REPOST", [r["handle"] for r in posted],
++                          hex(selected), ready_tasks[selected], flush=True)
++                    return events
+                 if (tcpip_endpoint and xeplat_endpoint and partition == 34 and (handle, operation) == (1, 56)
+                         and (not after_rdp_reply or events[0]["entry"] == BLACKBOX_HANDLER_ENTRY)):
+                     assert events[0]["entry"] == BLACKBOX_HANDLER_ENTRY and word(task + 0x158) == 21

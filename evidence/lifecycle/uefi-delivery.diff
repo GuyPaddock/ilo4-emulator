@@ -1,0 +1,54 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1669,6 +1669,7 @@
+             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
+ 
+     bb_buffers = []
++    uefi_transfer: tuple[int, int, int, int, bytes] | None = None
+     reply_span: tuple[int, int] | None = None
+     reply_bytes = 0
+     health_payload: tuple[int, int, int, int] | None = None
+@@ -1860,7 +1861,7 @@
+         """Expose an observed small-page translation using the constructor's physical DRAM."""
+         nonlocal first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+         nonlocal repost_client, repost_path
+-        nonlocal reply_span, health_payload, reply_bytes
++        nonlocal reply_span, health_payload, reply_bytes, uefi_transfer
+         page = address & ~4095
+         current = word(0x203b5b4c)
+         if after_rdp_reply and partition == 28 and task == 0x242e5000 and machine is cpu:
+@@ -2385,6 +2386,20 @@
+             destination = (address & ~0x1ffffff) + pointer
+             assert destination & ~4095 == page and destination + capacity <= page + 4096
+ 
++            source_table = prefix + word(tx + 36)
++            source_page = page_descriptor(cpu, source_table & ~4095) & ~4095
++            source_rows = struct.unpack("<8I", cpu.mem_read(source_page + source_table % 4096, 32))
++            print("UEFI_SOURCE_ROWS", source_rows, flush=True)
++            assert source_rows[6] == capacity
++            source = prefix + source_rows[5]
++            data = bytearray()
++            while len(data) < capacity:
++                cursor = source + len(data)
++                backing = page_descriptor(cpu, cursor & ~4095) & ~4095
++                assert dram_base <= backing <= dram_base + ctypes.sizeof(dram) - 4096
++                data.extend(cpu.mem_read(backing + cursor % 4096, min(capacity - len(data), 4096 - cursor % 4096)))
++            uefi_transfer = (rx, tx, physical + address % 4096, physical + destination % 4096, bytes(data))
++
+             def read_uefi_page(uc: Uc, offset: int, width: int, data: object) -> int:
+                 """Read the native UEFI receive stack from its translated page."""
+                 return int.from_bytes(uc.mem_read(physical + offset, width), "little")
+@@ -4211,6 +4226,13 @@
+                     return events
+                 if after_filesystem and reply is None and (not reply_address or (
+                         (svcsilo_board_word is not None or is_cold_platform_task) and (handle, operation) == (5, 152))):
++                    if uefi_transfer and partition == 18 and (handle, operation) == (48, 152):
++                        rx, tx, table, buffer, expected = uefi_transfer
++                        assert word(task + 0x158) == 21 and word(task + 0x124) == tx
++                        assert word(rx + 40) == tx and word(tx + 40) == rx
++                        assert word(table + 28) == len(expected) and cpu.mem_read(buffer, len(expected)) == expected
++                        print("UEFI_DELIVERED", len(expected), hashlib.sha256(expected).hexdigest(), hex(selected), ready_tasks[selected], flush=True)
++                        return events
+                     if (handle,operation)!=(5,152):
+                         print("NATIVE_SWITCH", partition, task, handle, operation, selected, word(task+0x158), events[-6:], flush=True)
+                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0

@@ -1,0 +1,18 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2366,6 +2366,7 @@
+                     return bytes(result)
+                 sent = payload_bytes(source)
+                 delivered = payload_bytes(prefix + pointer)
++                print("HEALTH_MESSAGE", sent[:64].hex(), [part[:100] for part in sent.split(b"\0") if len(part) >= 4 and part.isascii()][:5], flush=True)
+                 print("HEALTH_COPY_MATCH", len(sent), sent == delivered, hashlib.sha256(sent).hexdigest(), flush=True)
+                 assert sent == delivered and received == length
+                 descriptor = page_descriptor(cpu, page)
+@@ -4296,6 +4297,7 @@
+                         assert expected == result and word(table + 28) == length
+                         assert pending_blackbox is not None and not pending_blackbox
+                         pending_blackbox.add((peer, request))
++                        print("HEALTH_MESSAGE", expected[:64].hex(), [part[:100] for part in expected.split(b"\0") if len(part) >= 4 and part.isascii()][:5], flush=True)
+                         print("HEALTH_REPEAT_DELIVERY", length, hashlib.sha256(result).hexdigest(), hex(selected), ready_tasks[selected], flush=True)
+                     label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
+                     print("BLACKBOX_SEND_WAIT",hex(task),hex(request),hex(peer),hex(word(peer+36)),hex(selected),label,flush=True)

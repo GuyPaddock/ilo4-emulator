@@ -1,0 +1,17 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -3986,6 +3986,14 @@
+                     print("RECEIVE_WAIT", partition, hex(task), hex(selected),
+                           [(e["handle"], e["r3"]) for e in posted], flush=True)
+                     return events
++                if after_rdp_reply and partition == 8 and (handle, operation) == (79, 152):
++                    target = word(object_record(handle)+32)
++                    server = word(target+16)
++                    assert word(server+16) == target and word(task+0x124) == request
++                    assert word(task+0x158) == 21 and word(request+40) == 127
++                    print("HEALTH_BLACKBOX_QUEUE",hex(request),hex(target),hex(server),hex(word(server+12)),hex(word(request+60)),hex(selected),flush=True)
++                    assert word(server+12) & ~63 == request and word(request+60) & ~3 == server+12
++                    return events
+                 if bb_buffers and operation == 152:
+                     assert word(task+0x158) == 21 and word(task+0x124) == request
+                     peer = word(request+40)

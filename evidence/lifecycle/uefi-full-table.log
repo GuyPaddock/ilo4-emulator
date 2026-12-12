@@ -1,0 +1,19 @@
+P18_IPC_PEER 0x261da440 0x2361f300 0x261d4000 46 b'uefi_api' 0x39710 0x2361f300 0x261da440
+P18_RECEIVE_DESCRIPTOR 0x1a039710 (4, 235448, 292, 0, 20, 0, 0, 0)
+UEFI_DESCRIPTOR_STORE 0x1a039710 4 0x0
+UEFI_DESCRIPTOR_STORE 0x1a039714 4 0x0
+UEFI_DESCRIPTOR_STORE 0x1a039718 4 0x0
+UEFI_DESCRIPTOR_STORE 0x1a039720 4 0x14
+UEFI_DESCRIPTOR_STORE 0x1a039724 4 0x397b8
+UEFI_DESCRIPTOR_STORE 0x1a039728 4 0x124
+UEFI_DESCRIPTOR_STORE 0x1a039714 4 0x100
+UEFI_DESCRIPTOR_STORE 0x1a039718 4 0x0
+UEFI_DESCRIPTOR_STORE 0x1a03971c 4 0x1
+UEFI_DESCRIPTOR_STORE 0x1a039720 4 0x11
+UEFI_DESCRIPTOR_STORE 0x1a039728 4 0x124
+UEFI_DESCRIPTOR_STORE 0x1a039730 4 0x94
+UEFI_DESCRIPTOR_STORE 0x1a039734 4 0x398dc
+UEFI_DESCRIPTOR_STORE 0x1a039738 4 0x0
+UEFI_DESCRIPTOR_STORE 0x1a03972c 4 0x124
+NATIVE_SWITCH 18 593952768 48 152 576794624 21 [{'event': 'partition resumed with verified initial mapping', 'partition': 18, 'task': 593952768, 'prefix': 167772160, 'entry': 24644136, 'physical': 593625088, 'sha256': '3b5f923e397ec77d26c9ea9228c2793904c2137ed49665115ed412ffedd6c36c'}, {'event': 'initial task supervisor reply', 'partition': 18, 'handle': 256, 'operation': 21, 'resume': 24644136, 'status': 0, 'r3': 49}, {'event': 'initial task supervisor reply', 'partition': 18, 'handle': 1, 'operation': 0, 'resume': 24644208, 'status': 0, 'r3': 2}, {'event': 'initial task supervisor reply', 'partition': 18, 'handle': 256, 'operation': 7, 'resume': 24644208, 'status': 0, 'r3': 294912}, {'event': 'shared boot FYI page mapped', 'task': 593952768, 'partition': 18, 'local': 294912, 'physical': 1744764928, 'first_read': 4}, {'event': 'native task switch', 'state': 21, 'priority': 127, 'partition': 18, 'task': 593952768, 'handle': 48, 'operation': 152, 'resume': 24644136, 'next_task': 576794624, 'pc': 24644136, 'sp': 15628, 'pages': 13}]
+AssertionError

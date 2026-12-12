@@ -1,0 +1,33 @@
+diff --git a/offline/qualification/dispatched_startup.py b/offline/qualification/dispatched_startup.py
+index f541ad1..5d15f47 100644
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -42,6 +42,7 @@ COLD_DEVICE_VIEWS = {
+ BMC_BOARD_READS = {0x6fd68: (12, 2), 0x6fdc4: (0x98, 4), 0x6fdc8: (0x9c, 4),
+                    0x6fdd8: (0x98, 4), 0x6fddc: (0x9c, 4)}
+ BLACKBOX_CLOCK_READS = {0x50f5c: (0x98, 4), 0x50f60: (0x9c, 4), 0x50f70: (0x98, 4), 0x50f74: (0x9c, 4)}
++BLACKBOX_SERVICE_CLOCK_READS = {0x50f40: (0x98, 4), 0x50f44: (0x9c, 4)}
+ NETWORK_CHILD_ENTRIES = {b"netibios": 0x13238, b"ddns4": 0x17df4, b"ddns6": 0x185a8}
+ FUM_FIXUP_ENTRY = 0x1225c
+ BLACKBOX_HANDLER_ENTRY = 0x1780a70
+@@ -1734,6 +1735,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
+         pc = machine.reg_read(UC_ARM_REG_PC)
+         accesses, label = ((BMC_BOARD_READS, "BMC boot board input") if partition == 24 else
+                            (BLACKBOX_CLOCK_READS, "BLACKBOX boot clock sample"))
++        if partition == 34 and pc in BLACKBOX_SERVICE_CLOCK_READS:
++            accesses, label = BLACKBOX_SERVICE_CLOCK_READS, "BLACKBOX service clock sample"
+         assert (offset, size) == accesses[pc]
+         address = 0xc0000000 + offset
+         value = int.from_bytes(cpu.mem_read(address, size), "little")
+@@ -1909,8 +1912,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
+             pc = machine.reg_read(UC_ARM_REG_PC)
+             assert current == task and access == UC_MEM_READ_UNMAPPED
+             assert page_descriptor(cpu, page) == 0xc0000ff2
+-            if partition == 34 and after_health_platform_reply and pc in BLACKBOX_CLOCK_READS:
+-                assert (address - page, size) == BLACKBOX_CLOCK_READS[pc]
++            if partition == 34 and after_health_platform_reply and (
++                    pc in BLACKBOX_CLOCK_READS or pc in BLACKBOX_SERVICE_CLOCK_READS):
++                assert (address - page, size) == (BLACKBOX_CLOCK_READS | BLACKBOX_SERVICE_CLOCK_READS)[pc]
+                 reader = read_boot_board
+             else:
+                 first_read = 0x6fd68 if partition == 24 else BOARD_REVISION_LOADS[partition]

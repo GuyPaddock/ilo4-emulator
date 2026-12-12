@@ -1,0 +1,76 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1669,6 +1669,7 @@
+             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
+ 
+     bb_buffers = []
++    second_copy: tuple[int, bytes] | None = None
+     uefi_transfer: tuple[int, int, int, int, bytes] | None = None
+     reply_span: tuple[int, int] | None = None
+     reply_bytes = 0
+@@ -1861,7 +1862,7 @@
+         """Expose an observed small-page translation using the constructor's physical DRAM."""
+         nonlocal first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+         nonlocal repost_client, repost_path
+-        nonlocal reply_span, health_payload, reply_bytes, uefi_transfer
++        nonlocal reply_span, health_payload, reply_bytes, uefi_transfer, second_copy
+         page = address & ~4095
+         current = word(0x203b5b4c)
+         if after_rdp_reply and partition == 28 and task == 0x242e5000 and machine is cpu:
+@@ -2203,7 +2204,7 @@
+             cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+             return True
+-        if after_rdp_reply and partition == 5 and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix:
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (partition == 5 or partition == 8 and (handle, operation) == (79, 152)):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+             owner = (word(rx+32)<<9) & 0xffffffff
+             print("IPC_PEER", hex(rx), hex(tx), hex(owner), bytes(cpu.mem_read(word(owner+0xc4),word(owner+0xc8))), hex(word(rx+36)), hex(word(rx+40)), hex(word(tx+40)), flush=True)
+@@ -2219,6 +2220,20 @@
+                 for kind, ptr, length, done in rows:
+                     if (kind, ptr, length, done) == (4, 1442024, 4164, 0):
+                         bb_buffers.append((address & ~0x1ffffff | ptr, length))
++            if partition == 8:
++                assert ready_tasks[owner] == 34 and len(bb_buffers) == 1
++                table = prefix + word(tx + 36)
++                source_page = page_descriptor(cpu, table & ~4095) & ~4095
++                fields = struct.unpack("<8I", cpu.mem_read(source_page + table % 4096, 32))
++                assert fields[4] == 65 and fields[6] == bb_buffers[0][1]
++                source = prefix + fields[5]
++                expected = bytearray()
++                while len(expected) < fields[6]:
++                    cursor = source + len(expected)
++                    backing = page_descriptor(cpu, cursor & ~4095) & ~4095
++                    assert dram_base <= backing <= dram_base + ctypes.sizeof(dram) - 4096
++                    expected.extend(cpu.mem_read(backing + cursor % 4096, min(fields[6] - len(expected), 4096 - cursor % 4096)))
++                second_copy = (physical + address % 4096, bytes(expected))
+             cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram)+physical-dram_base)
+             kernel_pages.append(page)
+             return True
+@@ -4216,7 +4231,7 @@
+                     print("RECEIVE_WAIT", partition, hex(task), hex(selected),
+                           [(e["handle"], e["r3"]) for e in posted], flush=True)
+                     return events
+-                if after_rdp_reply and partition == 8 and (handle, operation) == (79, 152):
++                if after_rdp_reply and partition == 8 and (handle, operation) == (79, 152) and not bb_buffers:
+                     target = word(object_record(handle)+32)
+                     server = word(target+16)
+                     assert word(server+16) == target and word(task+0x124) == request
+@@ -4230,6 +4245,17 @@
+                     assert word(peer+40) == request
+                     owner = (word(peer+32)<<9) & 0xffffffff
+                     assert bytes(cpu.mem_read(word(owner+0xc4),word(owner+0xc8))) == b"bb_service"
++                    if second_copy is not None:
++                        table, expected = second_copy
++                        start, length = bb_buffers[0]
++                        result = bytearray()
++                        while len(result) < length:
++                            cursor = start + len(result)
++                            backing = page_descriptor(cpu, cursor & ~4095) & ~4095
++                            assert dram_base <= backing <= dram_base + ctypes.sizeof(dram) - 4096
++                            result.extend(cpu.mem_read(backing + cursor % 4096, min(length - len(result), 4096 - cursor % 4096)))
++                        assert expected == result and word(table + 28) == length
++                        print("HEALTH_REPEAT_DELIVERY", length, hashlib.sha256(result).hexdigest(), hex(selected), ready_tasks[selected], flush=True)
+                     label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
+                     print("BLACKBOX_SEND_WAIT",hex(task),hex(request),hex(peer),hex(word(peer+36)),hex(selected),label,flush=True)
+                     return events

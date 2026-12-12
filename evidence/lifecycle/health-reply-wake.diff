@@ -1,0 +1,17 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -3941,6 +3941,14 @@
+                     assert word(selected + 0x90) == 190
+                     events.append(blackbox_notice.complete(cpu, selected))
+                     return events
++                if health_payload and partition == 34 and (handle, operation) == (1, 56):
++                    _, _, receiver, sender = health_payload
++                    owner = (word(sender + 32) << 9) & 0xffffffff
++                    assert ready_tasks[owner] == 8 and reply_bytes == 8
++                    print("HEALTH_REPLY_WAKE", hex(owner), word(owner + 0x158), hex(selected),
++                          ready_tasks.get(selected), hex(word(sender + 40)), hex(word(receiver + 40)), flush=True)
++                    assert word(sender + 40) == 0
++                    return events
+                 if (tcpip_endpoint and xeplat_endpoint and partition == 34 and (handle, operation) == (1, 56)
+                         and (not after_rdp_reply or events[0]["entry"] == BLACKBOX_HANDLER_ENTRY)):
+                     assert events[0]["entry"] == BLACKBOX_HANDLER_ENTRY and word(task + 0x158) == 21

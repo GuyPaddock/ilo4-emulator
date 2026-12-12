@@ -42,6 +42,7 @@ COLD_DEVICE_VIEWS = {
 BMC_BOARD_READS = {0x6fd68: (12, 2), 0x6fdc4: (0x98, 4), 0x6fdc8: (0x9c, 4),
                    0x6fdd8: (0x98, 4), 0x6fddc: (0x9c, 4)}
 BLACKBOX_CLOCK_READS = {0x50f5c: (0x98, 4), 0x50f60: (0x9c, 4), 0x50f70: (0x98, 4), 0x50f74: (0x9c, 4)}
+BLACKBOX_SERVICE_CLOCK_READS = {0x50f40: (0x98, 4), 0x50f44: (0x9c, 4)}
 NETWORK_CHILD_ENTRIES = {b"netibios": 0x13238, b"ddns4": 0x17df4, b"ddns6": 0x185a8}
 FUM_FIXUP_ENTRY = 0x1225c
 BLACKBOX_HANDLER_ENTRY = 0x1780a70
@@ -1734,6 +1735,8 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
         pc = machine.reg_read(UC_ARM_REG_PC)
         accesses, label = ((BMC_BOARD_READS, "BMC boot board input") if partition == 24 else
                            (BLACKBOX_CLOCK_READS, "BLACKBOX boot clock sample"))
+        if partition == 34 and pc in BLACKBOX_SERVICE_CLOCK_READS:
+            accesses, label = BLACKBOX_SERVICE_CLOCK_READS, "BLACKBOX service clock sample"
         assert (offset, size) == accesses[pc]
         address = 0xc0000000 + offset
         value = int.from_bytes(cpu.mem_read(address, size), "little")
@@ -1909,8 +1912,9 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
             pc = machine.reg_read(UC_ARM_REG_PC)
             assert current == task and access == UC_MEM_READ_UNMAPPED
             assert page_descriptor(cpu, page) == 0xc0000ff2
-            if partition == 34 and after_health_platform_reply and pc in BLACKBOX_CLOCK_READS:
-                assert (address - page, size) == BLACKBOX_CLOCK_READS[pc]
+            if partition == 34 and after_health_platform_reply and (
+                    pc in BLACKBOX_CLOCK_READS or pc in BLACKBOX_SERVICE_CLOCK_READS):
+                assert (address - page, size) == (BLACKBOX_CLOCK_READS | BLACKBOX_SERVICE_CLOCK_READS)[pc]
                 reader = read_boot_board
             else:
                 first_read = 0x6fd68 if partition == 24 else BOARD_REVISION_LOADS[partition]
@@ -3256,6 +3260,10 @@ def check_initial_partition(cpu: Uc, image: bytes, partitions: int, partition: i
                     entry = word(selected + 28)
                     expected_priority = {(5, VRD_DISABLE_ENTRY): 190, (9, I2C_WORKER_ENTRY): 190, (23, FUM_FIXUP_ENTRY): 128,
                                          (34, BLACKBOX_HANDLER_ENTRY): 190}.get((ready_tasks.get(selected), entry), 127)
+                    if (ready_tasks.get(selected), entry) == (34, BLACKBOX_HANDLER_ENTRY):
+                        name_address, name_length = struct.unpack("<2I", cpu.mem_read(selected + 0xc4, 8))
+                        task_name = bytes(cpu.mem_read(name_address, name_length))
+                        expected_priority = {b"AspaceErrorHandler": 190, b"bb_service": 127}[task_name]
                     if health_platform and not reply_address and (handle, operation) == (66, 153):
                         assert entry == 0x1029c and ready_tasks[selected] == 12
                         assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"report_diags"

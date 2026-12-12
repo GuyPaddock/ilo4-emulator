@@ -1,0 +1,4 @@
+HEALTH_READINGS_INITIALIZED [579387392, 579391488] 12 [(453856, 774144, 4)] [(454028, 778865, 1)]
+HEALTH_MUTEX_REGISTERED {'event': 'native HEALTH device-readings mutex registration reply', 'task': 581074944, 'descriptor': 1407808, 'offer': 80, 'record': 581072512, 'status': 0, 'broker_record': 641192640, 'bucket': 29, 'directory_slot': 162, 'request': 578646784, 'cursor': 1407840}
+    assert ready_tasks is not None and ready_tasks[selected] == 46
+AssertionError

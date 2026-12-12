@@ -1,0 +1,66 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2246,7 +2246,7 @@
+             cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram)+physical-dram_base)
+             kernel_pages.append(page)
+             return True
+-        if (after_rdp_reply and partition == 34 and machine is cpu and page & ~0x1ffffff != prefix
++        if (after_rdp_reply and partition in (34, 46) and machine is cpu and page & ~0x1ffffff != prefix
+                 and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+             for label, record in (("R6", rx), ("R7", tx)):
+@@ -2256,8 +2256,8 @@
+             print("BLACKBOX_COPY_READ", hex(task), hex(address), size,
+                   hex(machine.reg_read(UC_ARM_REG_R10)), hex(page_descriptor(cpu, page)), flush=True)
+             remote = (word(rx + 32) << 9) & 0xffffffff
+-            assert ready_tasks is not None and ready_tasks[remote] in (5, 8)
+-            remote_prefix = {5: 0xe000000, 8: 0x18000000}[ready_tasks[remote]]
++            assert ready_tasks is not None and ready_tasks[remote] in ((5, 8) if partition == 34 else (18,))
++            remote_prefix = {5: 0xe000000, 8: 0x18000000, 18: 0xa000000}[ready_tasks[remote]]
+             assert current == task == (word(tx + 32) << 9) & 0xffffffff
+             assert word(remote + 0x124) == rx and word(rx + 40) == tx and word(tx + 40) == rx
+             assert access == UC_MEM_READ_UNMAPPED and size == 4
+@@ -2268,7 +2268,10 @@
+             rows = list(struct.iter_unpack("<4I", cpu.mem_read(physical + address % 4096, 64)))
+             print("BLACKBOX_REPLY_ROWS", rows, flush=True)
+             kind, pointer, capacity, used = rows[0]
+-            if ready_tasks[remote] == 8:
++            if partition == 46:
++                print("UEFI_REPLY_TARGET", hex(address), rows[0], handle, operation, flush=True)
++                assert kind == 145 and used == 0 and capacity > 0
++            elif ready_tasks[remote] == 8:
+                 assert health_payload is not None and health_payload[2:] == (tx, rx)
+                 print("HEALTH_RETURN_TARGET", hex(address), rows[0], flush=True)
+                 assert used == 0 and capacity >= 8
+@@ -2282,6 +2285,17 @@
+ 
+             def write_count(uc: Uc, offset: int, width: int, count: int, data: object) -> None:
+                 """Accept the kernel's progress store for this paired descriptor."""
++                nonlocal reply_bytes
++                if partition == 46:
++                    start, maximum = reply_span
++                    target = page + offset
++                    if start <= target and target + width <= start + maximum:
++                        assert current == word(0x203b5b4c) and target == start + reply_bytes
++                        assert word(rx + 40) == tx and word(tx + 40) == rx
++                        uc.mem_write(physical + offset, count.to_bytes(width, "little"))
++                        reply_bytes += width
++                        return
++                    print("UEFI_REPLY_STORE", hex(uc.reg_read(UC_ARM_REG_PC)), hex(target), width, count, reply_bytes, flush=True)
+                 assert uc.reg_read(UC_ARM_REG_PC) == 0x200a34c0 and word(0x203b5b4c) == task
+                 assert width == 4 and page + offset == address + 12
+                 assert word(rx + 40) == tx and word(tx + 40) == rx
+@@ -4190,7 +4204,12 @@
+                     return events
+                 if after_rdp_reply and partition == 46 and (handle, operation) == (1, 56):
+                     posted = [e for e in events if e.get("operation") == 59 and e["status"] == 0]
+-                    assert [(e["handle"], e["r3"]) for e in posted] == [(71, 80), (79, 75)]
++                    pairs = [(e["handle"], e["r3"]) for e in posted]
++                    if reply_span and reply_bytes == reply_span[1]:
++                        print("UEFI_REPOST", pairs, hex(selected), ready_tasks.get(selected), flush=True)
++                        assert pairs and all(pair in ((71, 80), (79, 75)) for pair in pairs)
++                    else:
++                        assert pairs == [(71, 80), (79, 75)]
+                     for e in posted:
+                         record = object_record(int(e["handle"]))
+                         assert word(record) == int(e["handle"]) << 6 | 5

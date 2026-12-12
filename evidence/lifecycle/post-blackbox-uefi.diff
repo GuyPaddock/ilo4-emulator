@@ -1,0 +1,34 @@
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -145,11 +145,11 @@
+         assert page[offset + 16:offset + 32] == bytes(16)
+         free_handles = ()
+         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+-        if observe_cold_absence and name in ("romchf_service", "BLACKBOX"):
++        if observe_cold_absence and name in ("romchf_service", "BLACKBOX", "uefi_api"):
+             directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))
+             key = name.encode("ascii") + bytes(1)
+             matches = [offset for offset in range(0, len(directory), 100) if directory.startswith(key, offset)]
+-            assert len(matches) <= 1 and (name == "BLACKBOX" or matches)
++            assert len(matches) <= 1 and (name in ("BLACKBOX", "uefi_api") or matches)
+             if matches:
+                 registration, = struct.unpack_from("<I", directory, matches[0] + 88)
+                 assert word(cpu, registration) & 63 == 3
+@@ -186,6 +186,8 @@
+             if self.linked_semaphore:
+                 assert target == self.linked_semaphore and word(cpu, target) & 63 == 9
+             elif self.service_endpoint:
++                if self.name == "uefi_api":
++                    print("UEFI_ENDPOINT",partition,hex(task),handle,hex(self.service_endpoint),flush=True)
+                 assert target == self.service_endpoint and word(cpu, target) & 63 == 2
+             elif self.name == "CONGKIMG":
+                 assert word(cpu, target) & 63 == 2
+@@ -207,6 +209,8 @@
+             struct.pack_into("<4I", self.expected, nested % 4096, 130, handle, 0, 1)
+             cursor = nested + 16
+         struct.pack_into("<4I", self.expected, offset + 16, 0, status, 1024, 1)
++        if word(cpu,request+36)!=cursor or cpu.mem_read(self.physical,4096)!=self.expected:
++            print("LOOKUP_MISMATCH",partition,hex(task),self.name,hex(cursor),hex(word(cpu,request+36)),[(i,x,y) for i,(x,y) in enumerate(zip(self.expected,cpu.mem_read(self.physical,4096))) if x!=y][:24],flush=True)
+         assert word(cpu, request + 36) == cursor and cpu.mem_read(self.physical, 4096) == self.expected
+         reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
+                     name=self.name, descriptor=self.descriptor, response_word=status)

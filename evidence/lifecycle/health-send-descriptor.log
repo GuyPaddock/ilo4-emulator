@@ -1,0 +1,3 @@
+HEALTH_SEND_DESCRIPTOR 0x227d7300 0x18156e88 [(0, 256, 0, 0), (65, 1111187, 4164, 0)]
+BLACKBOX_COPY_READ 0x24c05000 0x4160040 4 0x4160040 0x24b52ffe
+RDP_MAP_WITNESS assert ready_tasks is not None and ready_tasks[remote] == 5

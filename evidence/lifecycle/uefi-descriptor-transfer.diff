@@ -1,0 +1,31 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2378,7 +2378,27 @@
+             physical = descriptor & ~4095
+             assert descriptor & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+             print("P18_RECEIVE_DESCRIPTOR", hex(address), struct.unpack("<8I", cpu.mem_read(physical + address % 4096, 32)), flush=True)
+-            cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
++            assert ready_tasks[owner] == 46 and name == b"uefi_api"
++            kind, pointer, capacity, used = struct.unpack("<4I", cpu.mem_read(physical + address % 4096, 16))
++            assert (kind, capacity, used) == (4, 292, 0)
++            destination = (address & ~0x1ffffff) + pointer
++            assert destination & ~4095 == page and destination + capacity <= page + 4096
++
++            def read_uefi_page(uc: Uc, offset: int, width: int, data: object) -> int:
++                """Read the native UEFI receive stack from its translated page."""
++                return int.from_bytes(uc.mem_read(physical + offset, width), "little")
++
++            def write_uefi_page(uc: Uc, offset: int, width: int, value: int, data: object) -> None:
++                """Forward writes within the verified receive descriptor or its buffer."""
++                target = page + offset
++                assert current == word(0x203b5b4c) and word(rx + 40) == tx and word(tx + 40) == rx
++                assert (address <= target and target + width <= address + 32 or
++                        destination <= target and target + width <= destination + capacity)
++                uc.mem_write(physical + offset, value.to_bytes(width, "little"))
++                if address <= target < address + 32:
++                    print("UEFI_DESCRIPTOR_STORE", hex(target), width, hex(value), flush=True)
++
++            cpu.mmio_map(page, 4096, read_uefi_page, None, write_uefi_page, None)
+             kernel_pages.append(page)
+             return True
+         assert page & ~0x1ffffff == prefix

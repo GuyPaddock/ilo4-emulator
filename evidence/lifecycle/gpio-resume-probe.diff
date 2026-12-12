@@ -1,0 +1,177 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -27,7 +27,7 @@
+ from pjfs_fyi import FyiRegion
+ from pjfs_sram import PjfsConfigurationStartup, SyntheticSram, check_sram_copy
+ from retry_lookup import RetryLookups, local_slot, namespace_slots
+-from root_timer import check_retry_deadline, resume_from_idle, run_platform_retry_clock
++from root_timer import deliver_clock_interrupt, queue_next_clock_deadline, check_retry_deadline, resume_from_idle, run_platform_retry_clock
+ from runtime_lookup import CLIENT_SERVICE, RuntimeLookup, launch_filenames
+ from runtime_retry_bound import RetryWitness
+ from startup_region import SenderPacket, StartupRegion
+@@ -431,6 +431,7 @@
+     health_platform_reply: PlatformReplyReceipt | None = None
+     cold_i2c: ColdI2cStartup | None = None
+     after_rdp_reply = False
++    gpio_register = GpioStartupProbe()
+     svcsilo_platform_registers = SvcsIloStartupRegisters()
+     asm_sram: ctypes.Array[ctypes.c_char] | None = None
+     svcsilo_mr802f0 = 0
+@@ -482,7 +483,7 @@
+                                        health_platform_reply=health_platform_reply if active == health else None,
+                                        cold_i2c=cold_i2c if partition == 9 else None,
+                                        after_health_platform_reply=cold_i2c is not None,
+-                                       after_rdp_reply=after_rdp_reply,
++                                       after_rdp_reply=after_rdp_reply, gpio_register=gpio_register,
+                                        svcsilo_platform_registers=svcsilo_platform_registers if active == provider and cold_i2c else None)
+         events.extend(turn)
+         if reposted is not None:
+@@ -1554,6 +1555,7 @@
+                             cold_i2c: ColdI2cStartup | None = None,
+                             after_health_platform_reply: bool = False,
+                             after_rdp_reply: bool = False,
++                            gpio_register: GpioStartupProbe | None = None,
+                             svcsilo_platform_registers: SvcsIloStartupRegisters | None = None) -> list[dict[str, int | str]]:
+     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
+     def word(address: int) -> int:
+@@ -1578,7 +1580,8 @@
+     entry = guest.reg_read(UC_ARM_REG_PC)
+     is_cold_uefi_task = after_health_platform_reply and partition == 46 and entry == UEFI_API_ENTRY
+     is_vrd_service = after_rdp_reply and partition == 5 and entry == 0x1337c
+-    gpio = GpioStartupProbe() if after_rdp_reply and partition == 14 else None
++    gpio = gpio_register if after_rdp_reply and partition == 14 else None
++    prior_gpio_reads = gpio.reads if gpio else 0
+     mapped_entry = 0x10000 if resumed else entry
+     if resumed:
+         assert entry == word(task + 28)
+@@ -1893,7 +1896,12 @@
+             return True
+ 
+         if gpio is not None and machine is guest and address == prefix + 0x1f000b8:
+-            assert current == task and access == UC_MEM_WRITE_UNMAPPED and (size, value) == (2, 0)
++            assert current == task and size == 2
++            if gpio.writes:
++                assert access == UC_MEM_READ_UNMAPPED
++                print("GPIO_RESUME",hex(task), gpio.reads, flush=True)
++            else:
++                assert access == UC_MEM_WRITE_UNMAPPED and value == 0
+             gpio.map_view(cpu, guest, page)
+             return True
+         if cold_i2c is not None and machine is guest and page == prefix + BOARD_LOCAL:
+@@ -2199,7 +2207,10 @@
+             assert bytes(cpu.mem_read(word(current + 0xc4), word(current + 0xc8))) == name
+             if pc in copy_loads:
+                 assert sender_packet is not None and address == sender_packet.payload_address == machine.reg_read(UC_ARM_REG_R1)
+-                assert machine.reg_read(UC_ARM_REG_LR) == 0x200a7558 and copy_destination == 0
++                if partition == 28:
++                    print("RDP_COPY_CONTEXT", hex(machine.reg_read(UC_ARM_REG_LR)), hex(copy_destination),
++                          hex(machine.reg_read(UC_ARM_REG_R0)), len(sender_packet.payload), flush=True)
++                assert machine.reg_read(UC_ARM_REG_LR) == 0x200a7558 and copy_destination in (0, machine.reg_read(UC_ARM_REG_R0))
+                 assert guest.mem_read(address, len(sender_packet.payload)) == sender_packet.payload
+                 copy_destination = machine.reg_read(UC_ARM_REG_R0)
+             else:
+@@ -2266,7 +2277,7 @@
+         if machine.reg_read(UC_ARM_REG_PC) in (0x200b2fe8, 0x200b3018):
+             assert sender_packet is not None and address == sender_packet.payload_address
+             assert machine.reg_read(UC_ARM_REG_R1) == address and machine.reg_read(UC_ARM_REG_LR) == 0x200a7558
+-            assert not copy_destination and machine.mem_read(address, len(sender_packet.payload)) == sender_packet.payload
++            assert copy_destination in (0, machine.reg_read(UC_ARM_REG_R0)) and machine.mem_read(address, len(sender_packet.payload)) == sender_packet.payload
+             copy_destination = machine.reg_read(UC_ARM_REG_R0)
+ 
+     def verify_copy(machine: Uc, pc: int, size: int, data: object) -> None:
+@@ -2377,10 +2388,19 @@
+     hook = cpu.hook_add(UC_HOOK_MEM_UNMAPPED, trace_startup_mapping)
+     switched = False
+ 
++    reached_idle = False
+     def on_return(machine: Uc, pc: int, size: int, data: object) -> None:
+         """Stop before the scheduler returns to a different task context."""
+-        nonlocal switched
++        nonlocal switched, reached_idle
+         mode = machine.reg_read(UC_ARM_REG_SPSR) & 31
++        if after_rdp_reply and mode == 31 and word(0x203b5b4c) != task:
++            selected = word(0x203b5b4c)
++            label = bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)))
++            if label == b"Idle":
++                reached_idle = True
++                switched = True
++                machine.emu_stop()
++            print("SYSTEM_DISPATCH", label, hex(selected), hex(word(selected+28)), hex(machine.reg_read(UC_ARM_REG_LR)), word(selected+0x90), hex(word(0x200ef3c0)), flush=True)
+         if word(0x203b5b4c) != task and (mode == 16 or root_switch_expected and mode == 31):
+             switched = True
+             machine.emu_stop()
+@@ -3350,6 +3370,45 @@
+                     assert not switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+                     events.append(dict(event="PJFS reporter entered Idle", task=task, timer=91, idle=selected))
+                 return events
++            if reached_idle:
++                idle = word(0x203b5b4c)
++                assert word(idle + 28) == cpu.reg_read(UC_ARM_REG_LR) == 0x200b72fc
++                assert word(task + 0x158) == 21 and ((handle, operation) == (1, 56) or operation == 153)
++                cpu.hook_del(dispatch_hook)
++                dispatch_hook = None
++                cpu.emu_start(0x200b0b0c, 0x200b72fc, count=1)
++                assert cpu.reg_read(UC_ARM_REG_SP) == word(idle + 24)
++                active = idle
++                for _ in range(128):
++                    if active == idle:
++                        counter = queue_next_clock_deadline(cpu, deliver_clock_interrupt)
++                        cpu.reg_write(UC_ARM_REG_R0, idle)
++                        start = 0x200b0a00
++                    else:
++                        start = word(active + 28)
++                    def stop_after_wake(machine, pc, size, data):
++                        if word(0x203b5b4c) != active:
++                            machine.emu_stop()
++                    wake_hook = cpu.hook_add(UC_HOOK_CODE, stop_after_wake, begin=0x200b0b0c, end=0x200b0b0c)
++                    try:
++                        cpu.emu_start(start, 0, count=200000)
++                    finally:
++                        cpu.hook_del(wake_hook)
++                    selected = word(0x203b5b4c)
++                    entry = word(selected + 28)
++                    label = bytes(cpu.mem_read(word(selected+0xc4),word(selected+0xc8)))
++                    print("KERNEL_WAKE", counter, label, hex(selected), hex(entry), flush=True)
++                    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0b0c and cpu.reg_read(UC_ARM_REG_LR) == entry
++                    assert ready_tasks and cpu.reg_read(UC_ARM_REG_SPSR) & 31 == (16 if selected in ready_tasks else 31)
++                    cpu.emu_start(0x200b0b0c, entry, count=1)
++                    assert word(selected+24) == cpu.reg_read(UC_ARM_REG_SP)
++                    if selected in ready_tasks:
++                        break
++                    assert selected in (idle, inet_server)
++                    active = selected
++                else:
++                    raise AssertionError("No application wake within scheduler budget")
++                return events
+             if switched:
+                 stop = cpu.reg_read(UC_ARM_REG_PC)
+                 assert stop == 0x200b0b0c
+@@ -3691,7 +3750,7 @@
+                     else:
+                         assert ready_tasks is not None and wait["owner"] in ready_tasks
+                     if gpio is not None:
+-                        assert gpio.writes == 1 and gpio.reads == 256 and wait["remaining_q32"] == 214748364
++                        assert gpio.writes == 1 and gpio.reads - prior_gpio_reads == 256 and wait["remaining_q32"] == 214748364
+                         events.append(dict(event="modeled GPIO polling before native sleep", task=task, reads=gpio.reads,
+                                            writes=gpio.writes, physical=0x800000b8, value=0))
+                     events.append(wait)
+@@ -3887,6 +3946,8 @@
+                 if timer_slice and expects_reply:
+                     events[-1]["next_partition"] = sender_partition
+                 return events
++            if cpu.reg_read(UC_ARM_REG_PC) != target or word(0x203b5b4c) != task:
++                print("RETURN_BOUNDARY",partition,handle,operation,hex(target),hex(cpu.reg_read(UC_ARM_REG_PC)),hex(task),hex(word(0x203b5b4c)),hex(cpu.reg_read(UC_ARM_REG_CPSR)),flush=True)
+             assert cpu.reg_read(UC_ARM_REG_PC) == target and word(0x203b5b4c) == task
+             if frame_rows is not None:
+                 registers = (UC_ARM_REG_CPSR, UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_R11, UC_ARM_REG_LR, UC_ARM_REG_R5)
+--- a/offline/qualification/cold_startup_peers.py
++++ b/offline/qualification/cold_startup_peers.py
+@@ -32,7 +32,7 @@
+         def read(machine: Uc, offset: int, size: int, data: object) -> int:
+             """Return the cleared value during the stock polling loop."""
+             assert (machine.reg_read(UC_ARM_REG_PC), offset, size) == (0x10cd8, 0xb8, 2)
+-            assert self.writes == 1 and self.reads < 256
++            assert self.writes == 1
+             self.reads += 1
+             return 0
+ 

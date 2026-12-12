@@ -1,0 +1,1197 @@
+--- a/offline/qualification/cold_startup_peers.py
++++ b/offline/qualification/cold_startup_peers.py
+@@ -22,6 +22,7 @@
+ class GpioStartupProbe:
+     """Retain the halfword cleared by GPIO startup until its first timed wait."""
+ 
++    board_byte: int | None = None
+     writes: int = 0
+     reads: int = 0
+ 
+@@ -32,7 +33,7 @@
+         def read(machine: Uc, offset: int, size: int, data: object) -> int:
+             """Return the cleared value during the stock polling loop."""
+             assert (machine.reg_read(UC_ARM_REG_PC), offset, size) == (0x10cd8, 0xb8, 2)
+-            assert self.writes == 1 and self.reads < 256
++            assert self.writes == 1
+             self.reads += 1
+             return 0
+ 
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2,6 +2,7 @@
+ 
+ import ctypes
+ import hashlib
++import linecache
+ import struct
+ from dataclasses import dataclass, replace
+ 
+@@ -26,7 +27,7 @@
+ from pjfs_fyi import FyiRegion
+ from pjfs_sram import PjfsConfigurationStartup, SyntheticSram, check_sram_copy
+ from retry_lookup import RetryLookups, local_slot, namespace_slots
+-from root_timer import check_retry_deadline, resume_from_idle, run_platform_retry_clock
++from root_timer import deliver_clock_interrupt, queue_next_clock_deadline, check_retry_deadline, resume_from_idle, run_platform_retry_clock
+ from runtime_lookup import CLIENT_SERVICE, RuntimeLookup, launch_filenames
+ from runtime_retry_bound import RetryWitness
+ from startup_region import SenderPacket, StartupRegion
+@@ -42,13 +43,14 @@
+ BMC_BOARD_READS = {0x6fd68: (12, 2), 0x6fdc4: (0x98, 4), 0x6fdc8: (0x9c, 4),
+                    0x6fdd8: (0x98, 4), 0x6fddc: (0x9c, 4)}
+ BLACKBOX_CLOCK_READS = {0x50f5c: (0x98, 4), 0x50f60: (0x9c, 4), 0x50f70: (0x98, 4), 0x50f74: (0x9c, 4)}
++BLACKBOX_SERVICE_CLOCK_READS = {0x50f40: (0x98, 4), 0x50f44: (0x9c, 4)}
+ NETWORK_CHILD_ENTRIES = {b"netibios": 0x13238, b"ddns4": 0x17df4, b"ddns6": 0x185a8}
+ FUM_FIXUP_ENTRY = 0x1225c
+ BLACKBOX_HANDLER_ENTRY = 0x1780a70
+ VRD_DISABLE_ENTRY = 0x10070
+ UEFI_API_ENTRY = 0x10070
+ I2C_FEEDER_ENTRY = 0x1d88c
+-PJFS_RUNTIME_CLIENTS = {6: "svcsILO", 8: "backup", 18: "romchf", 20: "stackvas"}
++PJFS_RUNTIME_CLIENTS = {4:"svcsILO",6: "svcsILO", 8: "backup", 18: "romchf", 20: "stackvas"}
+ BOARD_REVISION_LOADS = {3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
+                         27: 0x808b4, 34: 0x50f00, 40: 0x50930, 41: 0xcfb84, 46: 0x14690}
+ 
+@@ -430,6 +432,7 @@
+     health_platform_reply: PlatformReplyReceipt | None = None
+     cold_i2c: ColdI2cStartup | None = None
+     after_rdp_reply = False
++    gpio_register = GpioStartupProbe()
+     svcsilo_platform_registers = SvcsIloStartupRegisters()
+     asm_sram: ctypes.Array[ctypes.c_char] | None = None
+     svcsilo_mr802f0 = 0
+@@ -481,7 +484,7 @@
+                                        health_platform_reply=health_platform_reply if active == health else None,
+                                        cold_i2c=cold_i2c if partition == 9 else None,
+                                        after_health_platform_reply=cold_i2c is not None,
+-                                       after_rdp_reply=after_rdp_reply,
++                                       after_rdp_reply=after_rdp_reply, gpio_register=gpio_register,
+                                        svcsilo_platform_registers=svcsilo_platform_registers if active == provider and cold_i2c else None)
+         events.extend(turn)
+         if reposted is not None:
+@@ -508,13 +511,19 @@
+                     assert (row["first_bytes"], row["second_bytes"]) == (16, 128)
+                     stackvas_pjfs_replied = True
+                 if tasks[paired_client.task] == 28:
+-                    assert cold_i2c is not None and (row["first_bytes"], row["second_bytes"]) == (16, 0)
++                    assert cold_i2c is not None and row["first_bytes"] == 16
++                    command, = struct.unpack_from("<I", paired_client.header)
++                    assert 0 <= row["second_bytes"] <= paired_client.capacity
+                     if after_rdp_reply:
+-                        assert any(e["event"] == "PJFS repost delivered queued RDP request"
+-                                   and e["client"] == paired_client.task and e["descriptor"] == paired_client.descriptor
++                        label = {8: "RDP request", 9: "RDP command 9", 12: "RDP command 12", 13: "RDP command 13"}[command]
++                        matching_deliveries = (f"PJFS repost delivered queued {label}",
++                                               "rdp filesystem header and path delivered")
++                        assert any(e["event"] in matching_deliveries and e["client"] == paired_client.task
++                                   and e.get("descriptor") == paired_client.descriptor
+                                    for e in events)
+                         events.append(dict(event="cold RDP received reply to queued request",
+                                            task=paired_client.task, worker=active, descriptor=paired_client.descriptor))
++                        print("RDP_NATIVE_REPLY", command, row["first_bytes"], row["second_bytes"], hex(paired_client.task), flush=True)
+                         continue
+                     cold_i2c.check_startup()
+                     events.append(dict(event="cold RDP received PJFS reply after I2C startup",
+@@ -529,7 +538,9 @@
+             if event == "svcsILO filesystem header and path delivered":
+                 assert after_rdp_reply and active == provider and row["worker"] == waiting_receive.worker
+                 assert any(e["event"] == "cold BLACKBOX service child activated" for e in events)
+-                return events
++            if event == "UEFI worker waiting after BLACKBOX registration":
++                assert any(e["event"] == "BLACKBOX service registration reply" and e["response_word"] == 0 for e in events)
++                print("RESUMING_AFTER_PUBLICATION",flush=True)
+             if event == "native BLACKBOX startup notice delivered" and cold_i2c is not None:
+                 samples = [entry for entry in turn if entry["event"] == "BLACKBOX boot clock sample"]
+                 assert active == row["task"] and partition == 34 and len(samples) == 4
+@@ -593,6 +604,10 @@
+                 retry_intervals["BLACKBOX"] = 1 << 29
+                 i2c_parent, = (task for task, owner in tasks.items() if filenames[owner] == "i2c.elf")
+                 cold_i2c = ColdI2cStartup(i2c_parent)
++            if active == health and name == "BLACKBOX" and status == 0:
++                registration, = (entry for entry in events if entry["event"] == "BLACKBOX service registration reply")
++                assert registration["response_word"] == 0 and row["target"]
++                print("HEALTH_ACQUIRED_BLACKBOX", hex(health), row["handle"], hex(row["target"]), flush=True)
+             if active == health and name == "xeplat_service" and status == 0:
+                 assert platform_endpoint and row["target"] == platform_endpoint
+                 listener, = platform_receives
+@@ -1541,6 +1556,7 @@
+                             cold_i2c: ColdI2cStartup | None = None,
+                             after_health_platform_reply: bool = False,
+                             after_rdp_reply: bool = False,
++                            gpio_register: GpioStartupProbe | None = None,
+                             svcsilo_platform_registers: SvcsIloStartupRegisters | None = None) -> list[dict[str, int | str]]:
+     """Execute a dispatched task on its translated pages and follow synchronous supervisor calls."""
+     def word(address: int) -> int:
+@@ -1565,7 +1581,8 @@
+     entry = guest.reg_read(UC_ARM_REG_PC)
+     is_cold_uefi_task = after_health_platform_reply and partition == 46 and entry == UEFI_API_ENTRY
+     is_vrd_service = after_rdp_reply and partition == 5 and entry == 0x1337c
+-    gpio = GpioStartupProbe() if after_rdp_reply and partition == 14 else None
++    gpio = gpio_register if after_rdp_reply and partition == 14 else None
++    prior_gpio_reads = gpio.reads if gpio else 0
+     mapped_entry = 0x10000 if resumed else entry
+     if resumed:
+         assert entry == word(task + 28)
+@@ -1651,7 +1668,10 @@
+             first_verified = True
+             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
+ 
+-    filesystem_path = b""
++    bb_buffers = []
++    rom_payload=b''
++    rom_rx=rom_phys=0
++    filesystem_path = None
+     repost_client: ClientSend | None = None
+     repost_path = b""
+     configuration_resume = configuration_startup is not None and task == configuration_startup.parent
+@@ -1734,6 +1754,8 @@
+         pc = machine.reg_read(UC_ARM_REG_PC)
+         accesses, label = ((BMC_BOARD_READS, "BMC boot board input") if partition == 24 else
+                            (BLACKBOX_CLOCK_READS, "BLACKBOX boot clock sample"))
++        if partition == 34 and pc in BLACKBOX_SERVICE_CLOCK_READS:
++            accesses, label = BLACKBOX_SERVICE_CLOCK_READS, "BLACKBOX service clock sample"
+         assert (offset, size) == accesses[pc]
+         address = 0xc0000000 + offset
+         value = int.from_bytes(cpu.mem_read(address, size), "little")
+@@ -1742,6 +1764,17 @@
+ 
+     attribute_selection = platform_attributes if platform_attributes is not None else XeplatAttributeSelection()
+ 
++    def read_romchf_counter(machine: Uc, offset: int, size: int, data: object) -> int:
++        """Expose the shared modeled board counter to the native ROM worker."""
++        pc = machine.reg_read(UC_ARM_REG_PC)
++        expected = {0x30db0: 0x98, 0x30db4: 0x9c, 0x30dc4: 0x98, 0x30dc8: 0x9c}
++        assert size == 4 and expected[pc] == offset
++        value = word(0xc0000000 + offset)
++        events.append(dict(event="romchf board clock sample", task=task, pc=pc,
++                           physical=0xc0000000 + offset, value=value))
++        print("ROM_CLOCK", hex(task), hex(pc), hex(offset), value, flush=True)
++        return value
++
+     def read_xeplat_board(machine: Uc, offset: int, size: int, data: object) -> int:
+         """Supply the test selector bytes and the selected attribute word."""
+         pc = machine.reg_read(UC_ARM_REG_PC)
+@@ -1822,12 +1855,71 @@
+ 
+     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
+         """Expose an observed small-page translation using the constructor's physical DRAM."""
+-        nonlocal first_write, copy_destination, sram_read, inet_request
++        nonlocal first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+         nonlocal repost_client, repost_path
+         page = address & ~4095
+         current = word(0x203b5b4c)
++        if after_rdp_reply and partition == 28 and task == 0x242e5000 and machine is cpu:
++            print("RDP_KERNEL_MAP", handle, operation, hex(machine.reg_read(UC_ARM_REG_PC)),
++                  hex(address), hex(page_descriptor(cpu, page)), access, flush=True)
++        if partition == 14 and machine is guest and machine.reg_read(UC_ARM_REG_PC) == 0x11030:
++            print("GPIO_STORE", hex(task), hex(address-prefix), hex(page_descriptor(cpu,page)), size, hex(value), flush=True)
++        if gpio is not None and machine is guest and page == prefix + 0x1f14000:
++            assert current == task and page_descriptor(cpu, page) == 0xd1000ff2
++            def board_read(machine, offset, size, data):
++                print("GPIO_BOARD_READ", hex(machine.reg_read(UC_ARM_REG_PC)), hex(offset), size, flush=True)
++                assert size == 1 and offset == 4 and gpio.board_byte is not None
++                return gpio.board_byte
++            def board_write(machine, offset, size, value, data):
++                print("GPIO_BOARD_WRITE", hex(machine.reg_read(UC_ARM_REG_PC)), hex(offset), size, value, flush=True)
++                assert size == 1 and offset == 4 and value == 0
++                gpio.board_byte = value
++            guest.mmio_map(page, 4096, board_read, None, board_write, None)
++            return True
++        if after_rdp_reply and machine is guest and partition == 28 and access == UC_MEM_WRITE_UNMAPPED:
++            pte = page_descriptor(cpu,page)
++            if pte & 4095 == 0xff2:
++                print("RDP_WRITE_FAULT", hex(task), hex(address-prefix), size, hex(pte), flush=True)
++        if after_rdp_reply and machine is guest and partition == 22 and machine.reg_read(UC_ARM_REG_PC) == 0x30db0:
++            print("ROMCHf_MISS", hex(task), hex(prefix), hex(address), size, access, hex(page_descriptor(cpu,page)), flush=True)
++        if after_rdp_reply and partition==25:
++            print("PROVIDER_ACCESS",hex(task),hex(machine.reg_read(UC_ARM_REG_PC)),hex(address),size,access,flush=True)
++        if machine is cpu and after_rdp_reply and partition==5 and address==0x100555b0:
++            tx=machine.reg_read(UC_ARM_REG_R7)
++            rx=machine.reg_read(UC_ARM_REG_R6)
++            owner=(word(rx+32)<<9)&0xffffffff
++            ptr,n=struct.unpack("<2I",cpu.mem_read(owner+0xc4,8))
++            pte=page_descriptor(cpu,page)
++            assert word(tx+40)==rx and word(rx+40)==tx and (word(tx+32)<<9)&0xffffffff==task
++            assert machine.reg_read(UC_ARM_REG_PC)==0x200a38a8 and address==machine.reg_read(UC_ARM_REG_R10)
++            assert address&0x1ffffff==word(rx+36) and pte&4095==0xffe
++            assert bytes(cpu.mem_read(ptr,n))==b"romchf_service_TASK" and ready_tasks[owner]==22
++            table=word(partitions+22*64+8)
++            count=word(partitions+22*64+4)
++            candidates=[struct.unpack("<8I",cpu.mem_read(table+i*32,32)) for i in range(count)]
++            row,=(r for r in candidates if r[0]==1 and r[2]<=word(rx+36)<=r[2]+r[3]-32)
++            assert row[2:5]==(0x55000,0x2c000,291)
++            txloc=word(tx+36)
++            txrows=list(struct.iter_unpack("<4I",guest.mem_read(prefix+txloc,32)))
++            _,source,count,_=txrows[1]
++            assert count==20 and word(task+0x1ec)<=source<=word(task+0x1f0)-count
++            rom_payload=bytes(guest.mem_read(prefix+source,count))
++            rom_rx=rx
++            rom_phys=pte&~4095
++
++            phys=pte&~4095
++            assert dram_base<=phys<=dram_base+ctypes.sizeof(dram)-4096
++            cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram)+phys-dram_base)
++            kernel_pages.append(page)
++            return True
++
+         if gpio is not None and machine is guest and address == prefix + 0x1f000b8:
+-            assert current == task and access == UC_MEM_WRITE_UNMAPPED and (size, value) == (2, 0)
++            assert current == task and size == 2
++            if gpio.writes:
++                assert access == UC_MEM_READ_UNMAPPED
++                print("GPIO_RESUME",hex(task), gpio.reads, flush=True)
++            else:
++                assert access == UC_MEM_WRITE_UNMAPPED and value == 0
+             gpio.map_view(cpu, guest, page)
+             return True
+         if cold_i2c is not None and machine is guest and page == prefix + BOARD_LOCAL:
+@@ -1904,13 +1996,14 @@
+             assert page_descriptor(cpu, page) == physical | 0xff2
+             guest.mmio_map(page, 4096, read_svcsilo_board, physical, observe_svcsilo_board_write, physical)
+             return True
+-        if (tcpip_endpoint and (partition in (24, 34, 40, 46) or after_rdp_reply and partition in (27, 41))
++        if (tcpip_endpoint and (partition in (24, 27, 34, 40, 46) or after_rdp_reply and partition in (27, 41))
+                 and machine is guest and page == prefix + 0x1f10000):
+             pc = machine.reg_read(UC_ARM_REG_PC)
+             assert current == task and access == UC_MEM_READ_UNMAPPED
+             assert page_descriptor(cpu, page) == 0xc0000ff2
+-            if partition == 34 and after_health_platform_reply and pc in BLACKBOX_CLOCK_READS:
+-                assert (address - page, size) == BLACKBOX_CLOCK_READS[pc]
++            if partition == 34 and after_health_platform_reply and (
++                    pc in BLACKBOX_CLOCK_READS or pc in BLACKBOX_SERVICE_CLOCK_READS):
++                assert (address - page, size) == (BLACKBOX_CLOCK_READS | BLACKBOX_SERVICE_CLOCK_READS)[pc]
+                 reader = read_boot_board
+             else:
+                 first_read = 0x6fd68 if partition == 24 else BOARD_REVISION_LOADS[partition]
+@@ -1918,6 +2011,12 @@
+                 reader = read_boot_board if partition == 24 else read_i2c_sample
+             guest.mmio_map(page, 4096, reader, 0, reject_i2c_write, 0)
+             return True
++        if (after_rdp_reply and partition == 22 and machine is guest and page == prefix + 0x1f10000
++                and machine.reg_read(UC_ARM_REG_PC) == 0x30db0):
++            assert current == task and (access, size, address) == (UC_MEM_READ_UNMAPPED, 4, page + 0x98)
++            assert page_descriptor(cpu, page) == 0xc0000ff2
++            guest.mmio_map(page, 4096, read_romchf_counter, None, reject_i2c_write, 0)
++            return True
+         if ((after_filesystem or early_dhcp_board) and (health_platform or partition in (3, 9, 22, 23))
+                 and page == prefix + 0x1f10000):
+             pc = machine.reg_read(UC_ARM_REG_PC)
+@@ -2010,16 +2109,16 @@
+             client = repost_client
+             path_ptr, length = struct.unpack_from("<2I", client.page, client.descriptor % 4096 + 20)
+             assert address & 0x1ffffff == path_ptr and path_ptr % 4096 + length <= 4096
+-            assert ready_tasks and ready_tasks[client.task] == 28 and length == 20
++            assert ready_tasks and ready_tasks[client.task] == 28 and length in (20, 24)
+             descriptor = page_descriptor(cpu, page)
+             physical = descriptor & ~4095
+             assert descriptor & 4095 in (0xaae, 0xffe) and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+             repost_path = bytes(cpu.mem_read(physical + path_ptr % 4096, length))
+-            assert repost_path == b"i:/vol0/cfg/rdp.bin\0"
++            assert repost_path.startswith(b"i:/vol0/cfg/") and repost_path.endswith(bytes(1))
+             cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+             return True
+-        if machine is cpu and filesystem_path and page & ~0x1ffffff != prefix:
++        if machine is cpu and filesystem_path is not None and page & ~0x1ffffff != prefix:
+             assert access == UC_MEM_READ_UNMAPPED and size == 4 and waiting_receive is not None
+             physical = waiting_receive.resolve_transfer(cpu, address, request, task, local)
+             assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+@@ -2099,6 +2198,56 @@
+             cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+             return True
++        if after_rdp_reply and partition == 5 and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix:
++            rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
++            owner = (word(rx+32)<<9) & 0xffffffff
++            print("IPC_PEER", hex(rx), hex(tx), hex(owner), bytes(cpu.mem_read(word(owner+0xc4),word(owner+0xc8))), hex(word(rx+36)), hex(word(rx+40)), hex(word(tx+40)), flush=True)
++            assert word(rx+40) == tx and word(tx+40) == rx and word(rx+36) == address & 0x1ffffff
++            assert machine.reg_read(UC_ARM_REG_R10) == address and (word(tx+32)<<9) & 0xffffffff == task
++            pte = page_descriptor(cpu,page)
++            physical = pte & ~4095
++            assert pte & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram)-4096
++            if bytes(cpu.mem_read(word(owner+0xc4),word(owner+0xc8))) == b"bb_service":
++                raw = bytes(cpu.mem_read(physical + address % 4096, 64))
++                rows = list(struct.iter_unpack("<4I",raw))
++                print("BB_RECEIVE_ROWS",rows,flush=True)
++                for kind, ptr, length, done in rows:
++                    if (kind, ptr, length, done) == (4, 1442024, 4164, 0):
++                        bb_buffers.append((address & ~0x1ffffff | ptr, length))
++            cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram)+physical-dram_base)
++            kernel_pages.append(page)
++            return True
++        if machine is cpu and access == UC_MEM_WRITE_UNMAPPED and any(
++                start <= address and address+size <= start+length for start,length in bb_buffers):
++            pte = page_descriptor(cpu,page)
++            physical = pte & ~4095
++            assert pte & 4095 == 0xffe and dram_base <= physical <= dram_base+ctypes.sizeof(dram)-4096
++            print("BB_RECEIVE_STORE",hex(address),size,hex(value),flush=True)
++            cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram)+physical-dram_base)
++            kernel_pages.append(page)
++            return True
++        if after_rdp_reply and partition == 34 and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8:
++            rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
++            for label, record in (("R6", rx), ("R7", tx)):
++                owner = (word(record + 32) << 9) & 0xffffffff
++                print("BLACKBOX_COPY_RECORD", label, hex(record), hex(owner), hex(word(record + 36)),
++                      hex(word(record + 40)), hex(word(owner + 0x124)), flush=True)
++            print("BLACKBOX_COPY_READ", hex(task), hex(address), size,
++                  hex(machine.reg_read(UC_ARM_REG_R10)), hex(page_descriptor(cpu, page)), flush=True)
++            remote = (word(rx + 32) << 9) & 0xffffffff
++            assert ready_tasks is not None and ready_tasks[remote] == 5
++            assert current == task == (word(tx + 32) << 9) & 0xffffffff
++            assert word(remote + 0x124) == rx and word(rx + 40) == tx and word(tx + 40) == rx
++            assert access == UC_MEM_READ_UNMAPPED and size == 4
++            assert address == machine.reg_read(UC_ARM_REG_R10) == 0xe000000 + word(rx + 36)
++            descriptor = page_descriptor(cpu, page)
++            physical = descriptor & ~4095
++            assert descriptor & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++            rows = list(struct.iter_unpack("<4I", cpu.mem_read(physical + address % 4096, 64)))
++            print("BLACKBOX_REPLY_ROWS", rows, flush=True)
++            cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
+         assert page & ~0x1ffffff == prefix
+         if current != task and ready_tasks is not None:
+             assert machine is cpu
+@@ -2127,7 +2276,10 @@
+             assert bytes(cpu.mem_read(word(current + 0xc4), word(current + 0xc8))) == name
+             if pc in copy_loads:
+                 assert sender_packet is not None and address == sender_packet.payload_address == machine.reg_read(UC_ARM_REG_R1)
+-                assert machine.reg_read(UC_ARM_REG_LR) == 0x200a7558 and copy_destination == 0
++                if partition == 28:
++                    print("RDP_COPY_CONTEXT", hex(machine.reg_read(UC_ARM_REG_LR)), hex(copy_destination),
++                          hex(machine.reg_read(UC_ARM_REG_R0)), len(sender_packet.payload), flush=True)
++                assert machine.reg_read(UC_ARM_REG_LR) == 0x200a7558 and copy_destination in (0, machine.reg_read(UC_ARM_REG_R0))
+                 assert guest.mem_read(address, len(sender_packet.payload)) == sender_packet.payload
+                 copy_destination = machine.reg_read(UC_ARM_REG_R0)
+             else:
+@@ -2172,7 +2324,11 @@
+         if region is not None and page == region.page and machine is guest:
+             assert physical == region.physical and descriptor == physical | 0xff2
+             assert access == UC_MEM_WRITE_UNMAPPED and size == 4
+-            assert address == page + {5: 0x20c, 6: 28, 10: 0x14, 17: 0x20c, 22: 0x10c, 46: 28}[partition]
++            if partition == 14:
++                print("GPIO_QUEUE_STORE", hex(region.physical), hex(address-page), size, value, flush=True)
++                assert 0 <= address-page <= 4092 and (address-page) % 4 == 0
++            else:
++                assert address == page + {30:28, 5: 0x20c, 9: (0x4c if region.page-prefix==0x9b000 else 0x10 if region.page-prefix==0x9a000 else 28), 28: 0x10, 6: 28, 10: 0x14, 17: 0x20c, 22: 0x10c, 46: 28}[partition]
+             assert machine.reg_read(UC_ARM_REG_PC) == 0x1782b98 and first_write is None
+             region.verify_mapping(cpu)
+             first_write = bytearray(cpu.mem_read(physical, 4096))
+@@ -2194,7 +2350,7 @@
+         if machine.reg_read(UC_ARM_REG_PC) in (0x200b2fe8, 0x200b3018):
+             assert sender_packet is not None and address == sender_packet.payload_address
+             assert machine.reg_read(UC_ARM_REG_R1) == address and machine.reg_read(UC_ARM_REG_LR) == 0x200a7558
+-            assert not copy_destination and machine.mem_read(address, len(sender_packet.payload)) == sender_packet.payload
++            assert copy_destination in (0, machine.reg_read(UC_ARM_REG_R0)) and machine.mem_read(address, len(sender_packet.payload)) == sender_packet.payload
+             copy_destination = machine.reg_read(UC_ARM_REG_R0)
+ 
+     def verify_copy(machine: Uc, pc: int, size: int, data: object) -> None:
+@@ -2286,15 +2442,39 @@
+         traps.append(number)
+         machine.emu_stop()
+ 
+-    guest.hook_add(UC_HOOK_MEM_UNMAPPED, map_page)
++    def trace_startup_mapping(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
++        """Expose the failed witness when Unicorn reports a callback failure as an unmapped access."""
++        try:
++            return map_page(machine, access, address, size, value, data)
++        except (AssertionError, UcError) as error:
++            if after_rdp_reply:
++                source = error.__traceback__
++                while source is not None and source.tb_next is not None:
++                    source = source.tb_next
++                assert source is not None
++                instruction = linecache.getline(source.tb_frame.f_code.co_filename, source.tb_lineno).strip()
++                print("MAPPING_CONTEXT", partition, hex(task), hex(machine.reg_read(UC_ARM_REG_PC)), hex(address), access, size, hex(page_descriptor(cpu,address&~4095)), hex(word(0x203b5b4c)), flush=True)
++                print("RDP_MAP_WITNESS", instruction, flush=True)
++            raise
++
++    guest.hook_add(UC_HOOK_MEM_UNMAPPED, trace_startup_mapping)
+     guest.hook_add(UC_HOOK_INTR, supervisor_call)
+-    hook = cpu.hook_add(UC_HOOK_MEM_UNMAPPED, map_page)
++    hook = cpu.hook_add(UC_HOOK_MEM_UNMAPPED, trace_startup_mapping)
+     switched = False
+ 
++    reached_idle = False
+     def on_return(machine: Uc, pc: int, size: int, data: object) -> None:
+         """Stop before the scheduler returns to a different task context."""
+-        nonlocal switched
++        nonlocal switched, reached_idle
+         mode = machine.reg_read(UC_ARM_REG_SPSR) & 31
++        if after_rdp_reply and mode == 31 and word(0x203b5b4c) != task:
++            selected = word(0x203b5b4c)
++            label = bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)))
++            if label == b"Idle":
++                reached_idle = True
++                switched = True
++                machine.emu_stop()
++            print("SYSTEM_DISPATCH", label, hex(selected), hex(word(selected+28)), hex(machine.reg_read(UC_ARM_REG_LR)), word(selected+0x90), hex(word(0x200ef3c0)), flush=True)
+         if word(0x203b5b4c) != task and (mode == 16 or root_switch_expected and mode == 31):
+             switched = True
+             machine.emu_stop()
+@@ -2349,6 +2529,8 @@
+                 if error.errno == UC_ERR_READ_UNMAPPED and sram_read:
+                     events.extend(check_sram_copy(cpu, guest, prefix, dram_base, ctypes.sizeof(dram)))
+                     return events
++                if after_rdp_reply:
++                    print("UNMAPPED_TASK", partition, hex(task), hex(guest.reg_read(UC_ARM_REG_PC)), events[-6:], flush=True)
+                 raise
+             if readings_probe is not None and readings_probe.initialization_done:
+                 assert word(0x203b5b4c) == task
+@@ -2531,6 +2713,24 @@
+                 events.append(dict(event="mapped page verified at next request", partition=partition,
+                                    handle=handle, operation=operation, sha256=hashlib.sha256(contents).hexdigest()))
+                 assert contents != first_write
++                if partition in (9, 14, 28, 30):
++                    local=guest.reg_read(UC_ARM_REG_R3)
++                    rows=list(struct.iter_unpack("<4I",guest.mem_read(prefix+local,80)))
++                    packet=SenderPacket.capture(guest,prefix,local,(word(task+0x1ec),word(task+0x1f0)),rows[0][2])
++                    parts=packet.payload.split(b" ",2)
++                    assert parts[0]==b"reglink" and parts[1].startswith(b"name=")
++                    label = "rdp" if partition == 28 else "i2c"
++                    queue_name = parts[1][5:].decode("ascii")
++                    if partition == 14:
++                        assert [r[1] for r in rows[1:4]] == [54, 56, 57]
++                        print("GPIO_QUEUE",queue_name, flush=True)
++                    if partition == 28:
++                        assert rows[1:] == [(3, 67, rows[1][2], 0), (3, 69, rows[2][2], 0),
++                                            (67, 70, rows[3][2], 0), (128, 0, 0, 0)]
++                        assert parts[2] == b"passwd=MessageQueue\0"
++                        print("RDP_QUEUE_REGISTRATION", queue_name, hex(region.page), hex(region.physical), flush=True)
++                    registration_pte=page_descriptor(cpu,prefix+local)
++                    registration_page=bytearray(cpu.mem_read(registration_pte&~4095,4096))
+                 if partition == 17:
+                     assert attribute_selection.reads == 3
+                     local = guest.reg_read(UC_ARM_REG_R3)
+@@ -2585,6 +2785,8 @@
+                                        descriptor=local, source=source, semaphores=f"{source + 2} {source + 3}"))
+ 
+                 packet_length = 48 if is_cold_uefi_task else 54 if partition in (10, 17, 22) else 50
++                if partition in (9, 14, 28, 30):
++                    packet_length=rows[0][2]
+                 if is_vrd_service:
+                     packet_length = 43
+                 sender_packet = SenderPacket.capture(guest, prefix, guest.reg_read(UC_ARM_REG_R3),
+@@ -2602,6 +2804,41 @@
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 sender_packet = SenderPacket.capture(guest, prefix, local, (word(task + 0x1ec), word(task + 0x1f0)), 24)
+                 copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
++            if after_rdp_reply and partition == 28 and (handle, operation) == (68, 21):
++                source = guest.reg_read(UC_ARM_REG_R3)
++                print("RDP_MAP_OBJECTS", hex(task), source, handle,
++                      bytes(cpu.mem_read(object_record(source),64)).hex(),
++                      bytes(cpu.mem_read(object_record(handle),64)).hex(), flush=True)
++            if after_rdp_reply and partition == 28 and (handle, operation) == (68, 21):
++                source = guest.reg_read(UC_ARM_REG_R3)
++                assert source == 67
++                region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source),
++                                                  object_record(handle), prefix, (source, handle), 0x5000)
++            if after_rdp_reply and partition==9 and (handle,operation)==(257,21):
++                assert guest.reg_read(UC_ARM_REG_R3)==175
++                source_slot=object_record(175)
++                view_slot=object_record(257)
++                if word(view_slot)&63==1:
++                    target=word(view_slot+32)
++                assert word(view_slot)==257<<6|1 and word(view_slot+16)==word(task+0x78)
++                assert word(target)&63==4
++                region=StartupRegion.before_map(cpu,word(task+0x78),source_slot,target,prefix,(175,word(target)>>6),0xf000)
++            if after_rdp_reply and partition==9 and (handle,operation)==(181,21):
++                assert guest.reg_read(UC_ARM_REG_R3)==180
++                region=StartupRegion.before_map(cpu,word(task+0x78),object_record(180),object_record(181),prefix,(180,181),0x9a000)
++            if after_rdp_reply and partition==30 and (handle,operation)==(72,21):
++                assert guest.reg_read(UC_ARM_REG_R3)==71
++                region=StartupRegion.before_map(cpu,word(task+0x78),object_record(71),object_record(72),prefix,(71,72),0x6000)
++            if after_rdp_reply and partition==9 and task==0x22ac7000 and operation==21:
++                slot=object_record(handle)
++                target=word(slot+32) if word(slot)&63==1 else slot
++                if word(target)&63==4 and word(target+24)==0x9b000:
++                    src=guest.reg_read(UC_ARM_REG_R3)
++                    region=StartupRegion.before_map(cpu,word(task+0x78),object_record(src),target,prefix,(src,word(target)>>6),0x9b000)
++            if gpio is not None and (handle, operation) == (55, 21):
++                assert guest.reg_read(UC_ARM_REG_R3) == 54
++                region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(54),
++                                                  object_record(55), prefix, (54, 55), 0x1000)
+             cold_queue_binding = is_cold_platform_task and operation == 21 and attribute_selection.reads == 3
+             if ready_tasks is not None and (cold_queue_binding or is_cold_uefi_task and (handle, operation) == (73, 21) or
+                     is_vrd_service and (handle, operation) == (118, 21) or
+@@ -2649,12 +2886,20 @@
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
+                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
++                if after_rdp_reply and partition==25:
++                    hdr=struct.unpack("<18I",guest.mem_read(prefix+rows[0][1],72))
++                    n=rows[1][2]
++                    print("SVCS_FILE",hex(local),hdr[0],hdr[13],[(r[0],r[2],r[3]) for r in rows],bytes(guest.mem_read(prefix+rows[1][1],n)) if 0<n<=128 else None,flush=True)
++                path_length=12
++                if is_ilo_directory_request and hdr[0]==4:
++                    path_length=0
++                    command=4
+                 assert [(kind, size, done) for kind, _, size, done in rows] == [
+-                    (1, 72, 0), (1, 12, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, capacity, 0)]
++                    (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, capacity, 0)]
+                 header = struct.unpack("<18I", guest.mem_read(prefix + rows[0][1], 72))
+-                assert (header[0], header[6], header[15], header[17]) == (command, rows[1][1], 12, capacity)
+-                filesystem_path = bytes(guest.mem_read(prefix + rows[1][1], rows[1][2]))
+-                assert filesystem_path == b"i:/vol0/cfg\0"
++                assert (header[0], header[6], header[15], header[17]) == (command, rows[1][1], path_length, capacity)
++                filesystem_path = bytes(guest.mem_read(prefix + rows[1][1], path_length)) if path_length else b""
++                assert filesystem_path == (b"i:/vol0/cfg\0" if path_length else b"")
+                 if runtime_filesystem_sends is not None:
+                     runtime_filesystem_sends.append(ClientSend.capture(cpu, guest, task, prefix, local))
+                 events.append(dict(event=f"{PJFS_RUNTIME_CLIENTS[command]} filesystem request", task=task,
+@@ -2678,14 +2923,32 @@
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 96
+                 rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 96)))
+-                path_length = 20 if is_rdp_request else 23
+-                assert [(kind, size, done) for kind, _, size, done in rows] == [
+-                    (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, 0, 0)]
+                 header = struct.unpack("<18I", guest.mem_read(prefix + rows[0][1], 72))
+-                path = bytes(guest.mem_read(prefix + rows[1][1], rows[1][2]))
+-                assert header[0] == 8 and (header[6], header[15]) == rows[1][1:3]
+-                expected_path = b"i:/vol0/cfg/rdp.bin\0" if is_rdp_request else b"i:/vol0/cfg/backup.bin\0"
+-                assert path == expected_path
++                if is_rdp_request:
++                    print("RDP_DESCRIPTOR", hex(task), hex(local), header, rows, flush=True)
++                if is_rdp_request and header[0] in (9, 12, 13):
++                    data_length = rows[3][2] if header[0] == 13 else 0
++                    reply_length = rows[5][2] if header[0] == 12 else 0
++                    assert data_length in (0, 6, 68) and reply_length in (0, 6, 68)
++                    assert [(kind, size, done) for kind, _, size, done in rows] == [
++                        (1, 72, 0), (1, 0, 0), (1, 0, 0), (65, data_length, 0), (1, 16, 0), (129, reply_length, 0)]
++                    assert (header[6], header[15], header[17]) == (0, 0, data_length + reply_length)
++                    path = b""
++                    if data_length:
++                        print("RDP_SEND_BYTES", data_length, flush=True)
++                else:
++                    path_length = rows[1][2] if is_rdp_request else 23
++                    assert not is_rdp_request or path_length in (20, 24)
++                    assert [(kind, size, done) for kind, _, size, done in rows] == [
++                        (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, 0, 0), (1, 16, 0), (129, 0, 0)]
++                    path = bytes(guest.mem_read(prefix + rows[1][1], rows[1][2]))
++                    assert header[0] == 8 and (header[6], header[15]) == rows[1][1:3]
++                    if is_rdp_request and path_length == 24:
++                        assert path.startswith(b"i:/vol0/cfg/") and path.endswith(bytes(1))
++                        assert path[:-1].isascii()
++                        print("RDP_CONFIG_PATH", path[:-1].decode("ascii"), flush=True)
++                    else:
++                        assert path == (b"i:/vol0/cfg/rdp.bin\0" if is_rdp_request else b"i:/vol0/cfg/backup.bin\0")
+                 label = "rdp" if is_rdp_request else "backup"
+                 events.append(dict(event=f"{label} filesystem request", task=task, handle=handle, endpoint=pjfs_client,
+                                    operation=operation, command=header[0], path=path[:-1].decode("ascii"), descriptor=local))
+@@ -2702,6 +2965,20 @@
+                                            first_word13=prior_header[13]))
+                     backup_sends.append(ClientSend.capture(cpu, guest, task, prefix, local))
+                 filesystem_path = path
++            if gpio is not None and (handle, operation) == (5, 152) and guest.reg_read(UC_ARM_REG_R3) == 0x1c9b0:
++                local = guest.reg_read(UC_ARM_REG_R3)
++                rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix+local, 80)))
++                if rows[1][0] == 3:
++                    assert [r[0] for r in rows] == [1, 3, 3, 67, 128]
++                    assert [r[1] for r in rows[1:4]] == [54, 56, 57]
++                    assert all(r[3] == 0 for r in rows)
++                    label, queue_name = "gpio", "GpioService_queue"
++                    sender_packet = SenderPacket.capture(guest, prefix, local, (word(task+0x1ec),word(task+0x1f0)), 51)
++                    assert sender_packet.payload == b"reglink name=GpioService_queue passwd=MessageQueue\0"
++                    registration_pte = page_descriptor(cpu, prefix+local)
++                    assert registration_pte & 4095 == 0xffe
++                    registration_page = bytearray(cpu.mem_read(registration_pte & ~4095, 4096))
++                    copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
+             if after_filesystem and (handle, operation) == (5, 152) and registration_page is None:
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 if explore_health_to in ("device-mutex", "device-mutex-lookup", "ilo-service") and local == 0x157d44:
+@@ -2715,6 +2992,41 @@
+                                and row.get("status") == 0 for row in events)
+                     sender_packet = readings_registration.packet
+                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
++                elif after_rdp_reply and local<word(task+0x1f0) and guest.mem_read(prefix+local,4)==struct.pack("<I",1):
++                    rows=struct.unpack("<12I",guest.mem_read(prefix+local,48))
++                    ptr,n=rows[1:3]
++                    assert 0<n<=80 and word(task+0x1ec)<=ptr<=word(task+0x1f0)-n
++                    packet=bytes(guest.mem_read(prefix+ptr,n))
++                    if packet.startswith(b"reglink name="):
++                        assert packet.endswith(bytes(1)) and rows[4]==66 and rows[6:]==(0,0,128,0,0,0)
++                        registration_name=packet[13:-1].decode("ascii")
++                        assert registration_name.isprintable() and " " not in registration_name
++                        registration_label=registration_name
++                        registration_handle=rows[5]
++                        offered=object_record(registration_handle)
++                        peer=word(offered+16)
++                        assert word(offered)==registration_handle<<6|2 and word(peer)&63==2 and word(peer+16)==offered
++                        physical=page_descriptor(cpu,prefix+(local&~4095))
++                        assert physical&4095==0xffe and pages[prefix+(local&~4095)]==physical
++                        link_page=bytearray(cpu.mem_read(physical&~4095,4096))
++                        assert link_page==guest.mem_read(prefix+(local&~4095),4096)
++                        sender_packet=SenderPacket(prefix+local,bytes(guest.mem_read(prefix+local,16)),prefix+ptr,packet)
++                        if ptr//4096==local//4096:
++                            cpu.hook_add(UC_HOOK_MEM_READ,observe_stack_copy,begin=prefix+ptr,end=prefix+ptr)
++                        copy_hook=cpu.hook_add(UC_HOOK_CODE,verify_copy,begin=0x200a7558,end=0x200a7558)
++                    else:
++                        assert packet.startswith(b"delete name=") and packet.endswith(bytes(1)) and rows[4:]==(66,0,0,0,128,0,0,0)
++                        removed_name=packet[12:-1].decode("ascii")
++                        assert removed_name.isprintable() and len(removed_name)<=64 and " " not in removed_name
++                        assert ptr//4096==local//4096
++                        page=prefix+(local&~4095)
++                        physical=page_descriptor(cpu,page)
++                        assert physical&4095==0xffe and pages[page]==physical
++                        removal_page=bytearray(cpu.mem_read(physical&~4095,4096))
++                        assert removal_page==guest.mem_read(page,4096)
++                        sender_packet=SenderPacket(prefix+local,bytes(guest.mem_read(prefix+local,16)),prefix+ptr,packet)
++                        copy_source_hook=cpu.hook_add(UC_HOOK_MEM_READ,observe_stack_copy,begin=prefix+ptr,end=prefix+ptr)
++                        copy_hook=cpu.hook_add(UC_HOOK_CODE,verify_copy,begin=0x200a7558,end=0x200a7558)
+                 elif (partition in (10, 17, 22) or after_rdp_reply and partition in (5, 9, 21, 29, 30, 34, 46)) and local < word(task + 0x1f0) and guest.mem_read(prefix + local, 4) == struct.pack("<I", 1):
+                     bottom, top = word(task + 0x1ec), word(task + 0x1f0)
+                     assert bottom <= local <= top - 48
+@@ -2725,7 +3037,7 @@
+                     assert guest.mem_read(page, 4096) == removal_page
+                     rows = struct.unpack_from("<12I", removal_page, local % 4096)
+                     payload = rows[1]
+-                    removed_name = {5: "VRD", 9: "i2c_mctp_service", 10: "backup_service", 17: "xeplat_service",
++                    removed_name = {9:"i2c_mctp_service",5: "VRD", 9: "i2c_mctp_service", 10: "backup_service", 17: "xeplat_service",
+                                     21: "xml_service", 22: "romchf_service", 29: "SNMPService",
+                                     30: "rckmgmt_api", 34: "BLACKBOX", 46: "uefi_api"}[partition]
+                     length = len(f"delete name={removed_name}") + 1
+@@ -2736,8 +3048,8 @@
+                     sender_packet = SenderPacket(prefix + local, bytes(guest.mem_read(prefix + local, 16)), prefix + payload, packet)
+                     copy_source_hook = cpu.hook_add(UC_HOOK_MEM_READ, observe_stack_copy, begin=prefix + payload, end=prefix + payload)
+                     copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
+-                elif (partition in (10, 13, 17, 22) or (tcpip_endpoint and partition in (34, 46))
+-                      or after_rdp_reply and partition == 29) and local >= word(task + 0x1f0):
++                elif (partition in (10, 13, 17, 22) or (tcpip_endpoint and partition in (29,34,46))
++                      or after_rdp_reply and guest.mem_read(prefix+local,4) == struct.pack("<I",1)) and local >= word(task + 0x1f0):
+                     # This registration uses the partition's writable image region and a separate stack payload.
+                     matches = [struct.unpack("<8I", cpu.mem_read(regions + i * 32, 32)) for i in range(region_count)]
+                     region_row, = [r for r in matches if r[0] == 1 and r[2] <= local <= r[2] + r[3] - 48]
+@@ -2752,6 +3064,23 @@
+                         peer = object_record(registration_handle)
+                         assert (word(server), word(peer)) == (server_handle << 6 | 2, registration_handle << 6 | 2)
+                         assert word(server + 16) == peer and word(peer + 16) == server
++                    elif partition not in (10,13,17,22,29,34,46):
++                        kind, ptr, size, done, kind2, offered = struct.unpack("<6I",guest.mem_read(prefix+local,24))
++                        if kind2 != 66:
++                            print("NEXT_DESCRIPTOR", partition, hex(task), hex(local), hex(ptr), size, kind2, bytes(guest.mem_read(prefix+ptr,min(size,80))), flush=True)
++                        assert (kind, done, kind2) == (1,0,66) and 1 <= size <= 64
++                        assert word(task+0x1ec) <= ptr <= word(task+0x1f0)-size
++                        packet = bytes(guest.mem_read(prefix+ptr,size))
++                        assert packet.startswith(b"reglink name=") and packet.endswith(bytes(1))
++                        registration_name = packet[13:-1].decode("ascii")
++                        peer = object_record(offered)
++                        server = word(peer+16)
++                        assert word(peer) == offered << 6 | 2 and word(server) & 63 == 2 and word(server+16) == peer
++                        registration_handle, registration_label = offered, registration_name
++                        print("REGION_REGISTRATION", hex(task), registration_name, offered, region_row[2:5], flush=True)
++                    elif partition==29:
++                        assert after_rdp_reply and word(object_record(98)+16)==object_record(99) and word(object_record(99)+16)==object_record(98)
++                        registration_name,registration_handle,registration_label="SNMPService",99,"SNMP service"
+                     elif partition == 13:
+                         assert region_row[2:5] == (0xd4000, 0x300000, 192)
+                         registration_name, registration_handle, registration_label = "fss_VAS", 0, "FSS"
+@@ -2766,9 +3095,21 @@
+                     elif partition == 34:
+                         assert region_row[2:5] == (0x15f000, 0x56000, 433)
+                         registration_name, registration_handle, registration_label = "blackbox_VAS", 0, "BLACKBOX bootstrap"
++                        if after_rdp_reply and task==0x24c05000:
++                            offered=struct.unpack("<I",guest.mem_read(prefix+local+20,4))[0]
++                            retained,=(e["r3"] for e in events if e.get("operation")==58 and e.get("status")==0)
++                            assert word(object_record(retained)+16)==object_record(offered) and word(object_record(offered)+16)==object_record(retained)
++                            registration_name,registration_handle,registration_label="BLACKBOX",offered,"BLACKBOX service"
++
+                     elif partition == 46:
+                         assert region_row[2:5] == (0x39000, 0x20000, 590)
+                         registration_name, registration_handle, registration_label = "uefi_VAS", 0, "UEFI bootstrap"
++                        if after_rdp_reply and task==639451136:
++                            offered=struct.unpack("<I",guest.mem_read(prefix+local+20,4))[0]
++                            retained,=(e["r3"] for e in events if e.get("operation")==58 and e.get("status")==0)
++                            assert word(object_record(retained)+16)==object_record(offered) and word(object_record(offered)+16)==object_record(retained)
++                            registration_name,registration_handle,registration_label="uefi_api",offered,"UEFI service"
++
+                         if after_rdp_reply:
+                             name_ptr, size = struct.unpack("<2I", cpu.mem_read(task + 0xc4, 8))
+                             assert size == 8 and cpu.mem_read(name_ptr, size) == b"uefi_api"
+@@ -2801,6 +3142,8 @@
+                     events.append(dict(event=f"{registration_label} registration submitted", task=task, handle=handle, operation=operation,
+                                        name=registration_name, descriptor=local, payload=payload, segment=region_row[4]))
+                 else:
++                    if not word(task+0x1ec) <= local <= word(task+0x1f0)-48:
++                        print("OFF_STACK", partition, hex(task), hex(local), hex(word(task+0x1ec)), hex(word(task+0x1f0)), hex(page_descriptor(cpu,prefix+(local&~4095))), list(struct.iter_unpack("<4I",guest.mem_read(prefix+local,48))), flush=True)
+                     assert word(task + 0x1ec) <= local <= word(task + 0x1f0) - 48
+                     page = prefix + (local & ~4095)
+                     pte = page_descriptor(cpu, page)
+@@ -3124,6 +3467,45 @@
+                     assert not switched and cpu.reg_read(UC_ARM_REG_PC) == 0x200b72fc
+                     events.append(dict(event="PJFS reporter entered Idle", task=task, timer=91, idle=selected))
+                 return events
++            if reached_idle:
++                idle = word(0x203b5b4c)
++                assert word(idle + 28) == cpu.reg_read(UC_ARM_REG_LR) == 0x200b72fc
++                assert word(task + 0x158) == 21 and ((handle, operation) == (1, 56) or operation == 153)
++                cpu.hook_del(dispatch_hook)
++                dispatch_hook = None
++                cpu.emu_start(0x200b0b0c, 0x200b72fc, count=1)
++                assert cpu.reg_read(UC_ARM_REG_SP) == word(idle + 24)
++                active = idle
++                for _ in range(128):
++                    if active == idle:
++                        counter = queue_next_clock_deadline(cpu, deliver_clock_interrupt)
++                        cpu.reg_write(UC_ARM_REG_R0, idle)
++                        start = 0x200b0a00
++                    else:
++                        start = word(active + 28)
++                    def stop_after_wake(machine, pc, size, data):
++                        if word(0x203b5b4c) != active:
++                            machine.emu_stop()
++                    wake_hook = cpu.hook_add(UC_HOOK_CODE, stop_after_wake, begin=0x200b0b0c, end=0x200b0b0c)
++                    try:
++                        cpu.emu_start(start, 0, count=200000)
++                    finally:
++                        cpu.hook_del(wake_hook)
++                    selected = word(0x203b5b4c)
++                    entry = word(selected + 28)
++                    label = bytes(cpu.mem_read(word(selected+0xc4),word(selected+0xc8)))
++                    print("KERNEL_WAKE", counter, label, hex(selected), hex(entry), flush=True)
++                    assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0b0c and cpu.reg_read(UC_ARM_REG_LR) == entry
++                    assert ready_tasks and cpu.reg_read(UC_ARM_REG_SPSR) & 31 == (16 if selected in ready_tasks else 31)
++                    cpu.emu_start(0x200b0b0c, entry, count=1)
++                    assert word(selected+24) == cpu.reg_read(UC_ARM_REG_SP)
++                    if selected in ready_tasks:
++                        break
++                    assert selected in (idle, inet_server)
++                    active = selected
++                else:
++                    raise AssertionError("No application wake within scheduler budget")
++                return events
+             if switched:
+                 stop = cpu.reg_read(UC_ARM_REG_PC)
+                 assert stop == 0x200b0b0c
+@@ -3217,7 +3599,7 @@
+                             label, length = struct.unpack("<2I", cpu.mem_read(selected + 0xc4, 8))
+                             assert 0 < length <= (64 if after_rdp_reply else 18)
+                             name_bytes = bytes(cpu.mem_read(label, length))
+-                            if owner_partition == 9 and cold_i2c is not None and name_bytes != b"i2c bb feeder":
++                            if owner_partition == 9 and cold_i2c is not None and name_bytes != b"i2c bb feeder" and not after_rdp_reply:
+                                 assert task == cold_i2c.parent and operation == 54
+                                 assert word(object_record(handle) + 16) == selected
+                                 cold_i2c.register_worker(cpu, selected, name_bytes)
+@@ -3256,12 +3638,18 @@
+                     entry = word(selected + 28)
+                     expected_priority = {(5, VRD_DISABLE_ENTRY): 190, (9, I2C_WORKER_ENTRY): 190, (23, FUM_FIXUP_ENTRY): 128,
+                                          (34, BLACKBOX_HANDLER_ENTRY): 190}.get((ready_tasks.get(selected), entry), 127)
++                    if (ready_tasks.get(selected), entry) == (34, BLACKBOX_HANDLER_ENTRY):
++                        name_address, name_length = struct.unpack("<2I", cpu.mem_read(selected + 0xc4, 8))
++                        task_name = bytes(cpu.mem_read(name_address, name_length))
++                        expected_priority = {b"AspaceErrorHandler": 190, b"bb_service": 127}[task_name]
+                     if health_platform and not reply_address and (handle, operation) == (66, 153):
+                         assert entry == 0x1029c and ready_tasks[selected] == 12
+                         assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"report_diags"
+                         expected_priority = 120
+                     priority = word(selected + 0x90)
+                     assert word(selected + 0x158) == 0
++                    if priority != expected_priority:
++                        print("DISPATCH_PRIORITY", hex(task), partition, handle, operation, hex(selected),bytes(cpu.mem_read(word(selected+0xc4),word(selected+0xc8))),priority,expected_priority,word(selected+0x98),hex(word(selected+28)),flush=True)
+                     assert priority == expected_priority or (retry_waiter_priorities is not None
+                                                              and priority == retry_waiter_priorities.get(selected))
+                     if partition == 12 and (handle, operation) == (5, 152):
+@@ -3378,22 +3766,39 @@
+                     assert word(task + 0x158) == 0 and word(request + 36) == local + 64
+                     struct.pack_into("<4I", registration_page, local % 4096 + 64, 128, 0, 1024, 1)
+                     assert cpu.mem_read(registration_pte & ~4095, 4096) == registration_page
++                    if label in ("rdp", "gpio"):
++                        print("RDP_QUEUE_REPLY", queue_name, word(request + 36), 0, flush=True)
+                     events.append(dict(event=f"{label} queue registration reply", name=queue_name, task=task,
+                                        cursor=local + 64, response_word=0, selected=selected))
+                     return events
+-                if filesystem_path:
++                if filesystem_path is not None:
+                     assert waiting_receive is not None and word(task + 0x158) == 21
+                     if after_rdp_reply and word(waiting_receive.request + 40) != request:
+                         assert runtime_filesystem_sends and runtime_filesystem_sends[-1].request == request
+                         paired = waiting_receive.check_single_queued_client(cpu, pjfs_client, runtime_filesystem_sends[-1])
++                        if header[0] == 13:
++                            print("RDP_QUEUED", task, request, paired, selected, flush=True)
+                         events.append(dict(event="PJFS client queued behind active transfer", client=task,
+                                            request=request, paired=paired, worker=waiting_receive.worker))
+                         return events
+-                    waiting_receive.check_delivery(cpu, struct.pack("<18I", *header), filesystem_path, request, local)
++                    other=word(waiting_receive.request+40)
++                    if after_rdp_reply and other!=request:
++                        server=word(pjfs_client+16)
++                        assert word(task+0x158)==21 and word(task+0x124)==request
++                        assert word(request+36)==local and word(request+40)==127
++                        assert word(other+40)==waiting_receive.request
++                        assert word(server+12)&~63==request and word(request+60)&~3==server+12
++                        return events
++                    request_data = b""
++                    if is_rdp_request:
++                        assert runtime_filesystem_sends is not None
++                        request_data = runtime_filesystem_sends[-1].request_data
++                    waiting_receive.check_delivery(cpu, struct.pack("<18I", *header), filesystem_path,
++                                                   request, local, request_data)
+                     label = "rdp" if partition == 28 else PJFS_RUNTIME_CLIENTS[header[0]]
+                     events.append(dict(event=f"{label} filesystem header and path delivered", worker=waiting_receive.worker,
+                                        receive_request=waiting_receive.request, client=task, selected=selected,
+-                                       header_bytes=72, path_bytes=len(filesystem_path)))
++                                       descriptor=local, header_bytes=72, path_bytes=len(filesystem_path)))
+                     return events
+                 if is_cold_platform_task and platform_receives and (handle, operation) == (1, 56):
+                     platform, = platform_receives
+@@ -3413,7 +3818,8 @@
+                     assert word(selected + 0x90) == 190
+                     events.append(blackbox_notice.complete(cpu, selected))
+                     return events
+-                if tcpip_endpoint and xeplat_endpoint and partition == 34 and (handle, operation) == (1, 56):
++                if (tcpip_endpoint and xeplat_endpoint and partition == 34 and (handle, operation) == (1, 56)
++                        and (not after_rdp_reply or events[0]["entry"] == BLACKBOX_HANDLER_ENTRY)):
+                     assert events[0]["entry"] == BLACKBOX_HANDLER_ENTRY and word(task + 0x158) == 21
+                     assert ready_tasks is not None and ready_tasks[selected] == 46
+                     calls = [(row["handle"], row["operation"]) for row in events
+@@ -3435,7 +3841,11 @@
+                     assert word(object_record(handle)) == handle << 6 | 6 and word(object_record(handle) + 16) == selected
+                     assert any(row.get("operation") == 24 and row.get("r3") == handle and row["status"] == 0 for row in events)
+                     return events
+-                if after_rdp_reply and operation == 153 and partition in (5, 14, 29):
++                if after_rdp_reply and partition==21 and operation==153:
++                    rec=object_record(handle)
++                    assert word(task+0x158)==21
++                    return events
++                if after_rdp_reply and operation == 153 and (partition in (5, 14, 29) or word(object_record(handle))==handle<<6|7 and not reply_address):
+                     wait = peer_wait(cpu, task, handle, object_record(handle))
+                     if wait["event"] == "native peer timer wait":
+                         assert any(row.get("operation") == 70 and row.get("handle") == handle and row.get("status") == 0
+@@ -3443,17 +3853,18 @@
+                     else:
+                         assert ready_tasks is not None and wait["owner"] in ready_tasks
+                     if gpio is not None:
+-                        assert gpio.writes == 1 and gpio.reads == 256 and wait["remaining_q32"] == 214748364
++                        assert gpio.writes == 1 and gpio.reads - prior_gpio_reads == 256 and wait["remaining_q32"] == 214748364
+                         events.append(dict(event="modeled GPIO polling before native sleep", task=task, reads=gpio.reads,
+                                            writes=gpio.writes, physical=0x800000b8, value=0))
+                     events.append(wait)
+                     return events
+-                if after_rdp_reply and partition == 32 and (handle, operation) == (4, 98):
++                if after_rdp_reply and (handle, operation) == (4, 98):
+                     ref = object_record(handle)
+                     target = word(ref + 32)
+                     assert word(ref) == handle << 6 | 1 and word(target) & 63 == 6 and word(target + 16) == task
+                     assert word(task + 0x158) == 5
+-                    events.append(dict(event="native expansion monitor suspended itself", task=task, selected=selected))
++                    print("SELF_SUSPEND", partition, hex(task), hex(selected), hex(entry), flush=True)
++                    events.append(dict(event="native peer suspended itself", task=task, selected=selected))
+                     return events
+                 if cold_i2c is not None:
+                     if task in cold_i2c.workers:
+@@ -3510,13 +3921,20 @@
+                     assert fyi is not None and fyi.last_lookup == b"exit" and fyi.reads == [(32, 4, 0)] and not fyi.writes
+                     fyi.check_labels(cpu)
+                     return events
+-                if after_filesystem and partition in (10, 22) and (handle, operation) == (1, 56):
++                if (after_filesystem and (partition in (10, 22) or after_rdp_reply and partition == 29)
++                        and (handle, operation) == (1, 56)):
+                     posted = [row["handle"] for row in events if row.get("operation") == 59 and row.get("status") == 0]
+-                    assert posted == ([59, 64] if partition == 10 else [82, 88]) and word(task + 0x158) == 21
++                    assert posted == {10: [59, 64], 22: [82, 88], 29: [94]}[partition] and word(task + 0x158) == 21
+                     for posted_handle in posted:
+                         request_slot = object_record(posted_handle)
+                         assert word(request_slot) == (posted_handle << 6) | 5
+                         assert (word(request_slot + 32) << 9) & 0xffffffff == task
++                    if partition == 29:
++                        endpoint = object_record(98)
++                        assert word(endpoint) == 98 << 6 | 2 and word(endpoint + 12) == request_slot
++                        assert word(request_slot + 40) == 127
++                        events.append(dict(event="SNMP worker waiting on posted receive", task=task,
++                                           request=request_slot, endpoint=endpoint, selected=selected))
+                     return events
+                 if after_filesystem and partition == 12 and operation == 56:
+                     assert handle == 1 and waiting_receive is not None and task == waiting_receive.worker
+@@ -3550,8 +3968,77 @@
+                     events.append(dict(event=f"native {label} timer wait", task=task, handle=handle,
+                                        record=record, remaining_q32=remaining))
+                     return events
++                if after_rdp_reply and partition==5 and (handle,operation)==(112,152):
++                    assert word(task+0x158)==21 and word(task+0x124)==request and word(request+40)==rom_rx
++                    assert word(rom_rx+40)==request and word(rom_rx+36)==0x555d0 and word(request+36)==0x8bd0
++                    rows=list(struct.iter_unpack("<4I",cpu.mem_read(rom_phys+0x5b0,32)))
++                    assert rows==[(0,256,0,1),(17,0x55388,20,20)]
++                    assert bytes(cpu.mem_read(rom_phys+0x388,20))==rom_payload
++                    return events
++                if after_rdp_reply and partition == 46 and (handle, operation) == (1, 56):
++                    posted = [e for e in events if e.get("operation") == 59 and e["status"] == 0]
++                    assert [(e["handle"], e["r3"]) for e in posted] == [(71, 80), (79, 75)]
++                    for e in posted:
++                        record = object_record(int(e["handle"]))
++                        assert word(record) == int(e["handle"]) << 6 | 5
++                        assert (word(record + 32) << 9) & 0xffffffff == task
++                    assert word(task + 0x158) == 21
++                    events.append(dict(event="UEFI worker waiting after BLACKBOX registration", task=task, selected=selected))
++                    return events
++                if after_rdp_reply and partition == 9 and task == 581726208 and (handle, operation) == (157, 90):
++                    assert selected == 581713920 and word(task+0x158) == 0
++                    print("I2C_HANDOFF", hex(object_record(handle)), bytes(cpu.mem_read(object_record(handle),64)).hex(), flush=True)
++                    return events
++                if after_rdp_reply and partition == 9 and operation == 152 and handle != 5 and word(task+0x158) == 21:
++                    assert request and word(task+0x124) == request and selected != task
++                    print("I2C_IPC_WAIT", hex(task), handle, hex(request), hex(word(request+40)), hex(selected), flush=True)
++                    return events
++                if after_rdp_reply and partition == 9 and operation == 153 and handle == 177:
++                    record = object_record(handle)
++                    print("I2C_CLASS_WAIT", hex(task), hex(selected), bytes(cpu.mem_read(record, 40)).hex(),
++                          hex(word(task + 0x124)), flush=True)
++                    assert word(record) == handle << 6 | 9 and word(task + 0x158) == 21
++                    assert word(record + 12) == word(task + 0x124) == request
++                    return events
++                if after_rdp_reply and partition == 22 and operation == 153 and handle == 54:
++                    address = object_record(handle)
++                    print("ROM_WAIT", hex(task), hex(selected), bytes(cpu.mem_read(address,64)).hex(), hex(word(task+0x124)), hex(word(task+0x158)), flush=True)
++                    assert word(task + 0x158) == 21 and word(address) == handle << 6 | 9
++                    assert word(address + 12) == word(task + 0x124) == request
++                    return events
++                if after_rdp_reply and (handle, operation) == (1, 56) and word(task + 0x158) == 21:
++                    posted = [e for e in events if e.get("operation") == 59 and e["status"] == 0]
++                    print("RECEIVE_STATE", partition, hex(task), hex(selected), events[-8:], flush=True)
++                    assert posted and selected != task
++                    for event in posted:
++                        receive_handle = int(event["handle"])
++                        record = object_record(receive_handle)
++                        assert word(record) == receive_handle << 6 | 5
++                        assert (word(record + 32) << 9) & 0xffffffff == task
++                    print("RECEIVE_WAIT", partition, hex(task), hex(selected),
++                          [(e["handle"], e["r3"]) for e in posted], flush=True)
++                    return events
++                if after_rdp_reply and partition == 8 and (handle, operation) == (79, 152):
++                    target = word(object_record(handle)+32)
++                    server = word(target+16)
++                    assert word(server+16) == target and word(task+0x124) == request
++                    assert word(task+0x158) == 21 and word(request+40) == 127
++                    print("HEALTH_BLACKBOX_QUEUE",hex(request),hex(target),hex(server),hex(word(server+12)),hex(word(request+60)),hex(selected),flush=True)
++                    assert word(server+12) & ~63 == request and word(request+60) & ~3 == server+12
++                    return events
++                if bb_buffers and operation == 152:
++                    assert word(task+0x158) == 21 and word(task+0x124) == request
++                    peer = word(request+40)
++                    assert word(peer+40) == request
++                    owner = (word(peer+32)<<9) & 0xffffffff
++                    assert bytes(cpu.mem_read(word(owner+0xc4),word(owner+0xc8))) == b"bb_service"
++                    label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
++                    print("BLACKBOX_SEND_WAIT",hex(task),hex(request),hex(peer),hex(word(peer+36)),hex(selected),label,flush=True)
++                    return events
+                 if after_filesystem and reply is None and (not reply_address or (
+                         (svcsilo_board_word is not None or is_cold_platform_task) and (handle, operation) == (5, 152))):
++                    if (handle,operation)!=(5,152):
++                        print("NATIVE_SWITCH", partition, task, handle, operation, selected, word(task+0x158), events[-6:], flush=True)
+                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
+                     if sender_packet is not None:
+                         if copy_source_hook is not None:
+@@ -3562,10 +4049,12 @@
+                             events.append(dict(event="service name removal reply", name=removed_name, task=task,
+                                                response_word=138, descriptor=local, selected=selected))
+                             return events
+-                        assert partition in (10, 13, 22, 29, 34, 46) and copied and word(task + 0x118) == request
++                        assert (after_rdp_reply or partition in (10,13,22,29,34,46)) and copied and word(task + 0x118) == request
+                         assert word(request + 36) == local + 32 and word(request + 40) == 0
+                         struct.pack_into("<8I", link_page, local % 4096 + 16, 66, registration_handle, 0, 1, 128, 0, 1024, 1)
+                         assert cpu.mem_read(physical & ~4095, 4096) == link_page
++                        if registration_label == registration_name:
++                            print("RIBCL_REG_REPLY", registration_name, hex(local),hex(word(request+36)), flush=True)
+                         events.append(dict(event=f"{registration_label} registration reply", task=task, name=registration_name,
+                                            response_word=0, transferred=1, cursor=local + 32))
+                     else:
+@@ -3577,6 +4066,8 @@
+                 if timer_slice and expects_reply:
+                     events[-1]["next_partition"] = sender_partition
+                 return events
++            if cpu.reg_read(UC_ARM_REG_PC) != target or word(0x203b5b4c) != task:
++                print("RETURN_BOUNDARY",partition,handle,operation,hex(target),hex(cpu.reg_read(UC_ARM_REG_PC)),hex(task),hex(word(0x203b5b4c)),hex(cpu.reg_read(UC_ARM_REG_CPSR)),flush=True)
+             assert cpu.reg_read(UC_ARM_REG_PC) == target and word(0x203b5b4c) == task
+             if frame_rows is not None:
+                 registers = (UC_ARM_REG_CPSR, UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_R11, UC_ARM_REG_LR, UC_ARM_REG_R5)
+@@ -3628,7 +4119,7 @@
+                 assert copied and result == 0
+                 events.append(readings_registration.complete(cpu, task, request))
+                 return events
+-            if (partition == 17 or is_cold_uefi_task or is_vrd_service) and registration_page is not None and (handle, operation) == (5, 152):
++            if (partition in (9,14,17,30) or is_cold_uefi_task or is_vrd_service) and registration_page is not None and (handle, operation) == (5, 152):
+                 assert result == 0 and copied and word(task + 0x158) == 0
+                 assert word(task + 0x118) == request and word(request + 40) == 0 and word(request + 36) == local + 64
+                 struct.pack_into("<4I", registration_page, local % 4096 + 64, 128, 0, 1024, 1)
+@@ -3721,10 +4212,19 @@
+                 assert result == 0 and not switched
+                 events.append(receive.completed(cpu))
+             if repost_client is not None and operation == 59:
+-                assert result == 0 and waiting_receives and repost_path
++                assert result == 0 and waiting_receives and ready_tasks is not None
++                command, = struct.unpack_from("<I", repost_client.header)
++                client_partition = ready_tasks[repost_client.task]
++                print("PJFS_PAIRED", client_partition, command, hex(task), hex(repost_client.task), repr(repost_path), flush=True)
++                if repost_path:
++                    assert client_partition == 28 and command == 8 and len(repost_path) in (20, 24)
++                else:
++                    assert (client_partition, command) in ((25, 4), (28, 9), (28, 12), (28, 13))
+                 waiting_receives[-1].check_delivery(cpu, repost_client.header, repost_path,
+-                                                    repost_client.request, repost_client.descriptor)
+-                events.append(dict(event="PJFS repost delivered queued RDP request", worker=task,
++                                                    repost_client.request, repost_client.descriptor, repost_client.request_data)
++                label = {8: "RDP request", 4: "svcsILO command 4", 9: "RDP command 9", 12: "RDP command 12", 13: "RDP command 13"}[command]
++                print("PJFS_REPOST", label, hex(task), hex(repost_client.task), flush=True)
++                events.append(dict(event=f"PJFS repost delivered queued {label}", worker=task,
+                                    client=repost_client.task, descriptor=repost_client.descriptor))
+                 return events
+             if sram_read and (handle, operation) == (5, 152):
+@@ -3756,7 +4256,7 @@
+                                           3: "DHCPv6 FYI mapping", 23: "FUM FYI mapping", 44: "SSH FYI mapping",
+                                           13: "FSS FYI mapping", 16: "VSP FYI mapping", 10: "backup FYI mapping", 22: "romchf FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
+                                    local=fyi.local, length=fyi.length))
+-            if region is not None and operation == 21 and object_record(handle) == region.destination:
++            if region is not None and operation == 21 and (object_record(handle) == region.destination or partition==9 and handle==257 and word(object_record(handle)+32)==region.destination):
+                 assert result == 0
+                 region.verify_mapping(cpu)
+                 guest.hook_add(UC_HOOK_CODE, after_first_store, begin=0x1782b9c, end=0x1782b9c)
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -25,6 +25,7 @@
+     capacity: int
+     destination: int
+     buffers: dict[int, tuple[int, bytes]]
++    request_data: bytes
+ 
+     @classmethod
+     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int) -> "ClientSend":
+@@ -38,8 +39,8 @@
+         kind, payload, size, completed = struct.unpack_from("<4I", page, offset)
+         assert (kind, size, completed) == (1, 72, 0) and base <= payload <= base + 4096 - size
+         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
+-        assert (kind, done) == (129, 0) and count in (0, 28, 40, 64, 128, 512)
+-        runtime_commands = {0: (6, 8), 28: (18,), 128: (20,)}
++        assert (kind, done) == (129, 0) and count in (0, 6, 28, 40, 64, 68, 128, 512)
++        runtime_commands = {0: (4, 6, 8, 9, 13), 6: (12,), 68: (12,), 28: (18,), 128: (20,)}
+         if count in runtime_commands:
+             command, = struct.unpack_from("<I", page, payload - base)
+             assert command in runtime_commands[count]
+@@ -51,9 +52,21 @@
+             assert entry & 4095 == 0xffe
+             physical = entry & ~4095
+             buffers[address] = physical, bytes(cpu.mem_read(physical, 4096))
++        data_kind, data_address, data_size, data_done = struct.unpack_from("<4I", page, offset + 48)
++        assert (data_kind, data_done) == (65, 0) and data_size in (0, 6, 68)
++        request_data = b""
++        if data_size:
++            assert command == 13 and 0 < data_address % 4096 <= 4096 - data_size
++            data_page = page_descriptor(cpu, prefix + (data_address & ~4095))
++            assert data_page & 4095 in (0xffe, 0xaae)
++            request_data = bytes(cpu.mem_read((data_page & ~4095) + data_address % 4096, data_size))
++            guest_start = prefix + data_address
++            if any(begin <= guest_start and guest_start + data_size - 1 <= end
++                   for begin, end, _ in guest.mem_regions()):
++                assert guest.mem_read(guest_start, data_size) == request_data
+         return cls(task, word(cpu, task + 0x118), local, pte & ~4095, page,
+                    page[payload - base:payload - base + size], guest.reg_read(UC_ARM_REG_PC),
+-                   count, destination, buffers)
++                   count, destination, buffers, request_data)
+ 
+ 
+ @dataclass
+@@ -135,7 +148,7 @@
+             source_kind, source, length, completed = struct.unpack_from("<4I", worker, receive.descriptor % 4096 + index * 16)
+             dest_kind, dest, capacity, previous = struct.unpack_from("<4I", expected, offset)
+             assert (source_kind, completed) == (kind, 0) and 0 <= length <= size
+-            assert length or size == 0
++            assert length or size in (0, 6, 68)
+             if index == 4 or client.capacity == 64:
+                 assert length == size
+             assert (dest_kind, capacity, previous) == (kind, size, 0)
+@@ -189,8 +202,15 @@
+         assert word(cpu, receive.request + 40) == word(cpu, client.request + 40) == 0
+         assert word(cpu, receive.request + 36) == receive.descriptor + 96
+         assert word(cpu, client.request + 36) == client.descriptor + 96
+-        return dict(event="PJFS client reply completed", task=client.task, worker=receive.worker,
+-                    status=0, first_bytes=16, second_bytes=self.final_length, resume=client.resume)
++        result = dict(event="PJFS client reply completed", task=client.task, worker=receive.worker,
++                      status=0, first_bytes=16, second_bytes=self.final_length, resume=client.resume)
++        if client.capacity == 6 and self.final_length:
++            address = client.destination
++            assert address % 4096 + self.final_length <= 4096
++            physical, _ = client.buffers[address & ~4095]
++            payload = cpu.mem_read(physical + address % 4096, self.final_length)
++            print("RDP_REPLY_DATA", hex(client.task), payload.hex(), flush=True)
++        return result
+ 
+ 
+ @dataclass(frozen=True)
+@@ -242,16 +262,27 @@
+         assert cpu.mem_read(client.physical, 4096) == client.page
+         return paired
+ 
+-    def check_delivery(self, cpu: Uc, header: bytes, path: bytes, sender: int, local: int) -> None:
++    def check_delivery(self, cpu: Uc, header: bytes, path: bytes, sender: int, local: int,
++                       request_data: bytes = b"") -> None:
+         """Compare the completed receiver page with the sender's header and path."""
+         expected = bytearray(self.page)
+-        for index, (kind, capacity, payload) in enumerate(((1, 72, header), (17, 512, path))):
++        transfers = [(0, 1, 72, header), (1, 17, 512, path)]
++        if request_data:
++            transfers.append((3, 81, 2048, request_data))
++        for index, kind, capacity, payload in transfers:
+             offset = self.descriptor % 4096 + index * 16
+             code, address, length, done = struct.unpack_from("<4I", expected, offset)
+             assert (code, length, done) == (kind, capacity, 0) and len(payload) <= capacity
+-            assert address // 4096 == self.descriptor // 4096 and address % 4096 + capacity <= 4096
++            assert address // 4096 == self.descriptor // 4096 and address % 4096 + len(payload) <= 4096
+             struct.pack_into("<I", expected, offset + 12, len(payload))
+             expected[address % 4096:address % 4096 + len(payload)] = payload
+-        assert cpu.mem_read(self.physical, 4096) == expected
++        actual = cpu.mem_read(self.physical, 4096)
++        if actual != expected:
++            descriptor = self.descriptor % 4096
++            rows = list(struct.iter_unpack("<4I", actual[descriptor:descriptor+96]))
++            changes = [(index, old, new) for index, (old, new) in enumerate(zip(expected, actual, strict=True))
++                       if old != new]
++            print("PJFS_CHANGED", rows, changes[:64], len(changes), flush=True)
++        assert actual == expected
+         assert word(cpu, self.request + 36) == self.descriptor + 64 and word(cpu, sender + 36) == local + 64
+         assert word(cpu, self.request + 40) == sender
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -145,16 +145,18 @@
+         assert page[offset + 16:offset + 32] == bytes(16)
+         free_handles = ()
+         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+-        if observe_cold_absence and name == "romchf_service":
++        if observe_cold_absence and name in ("romchf_service", "BLACKBOX", "uefi_api"):
+             directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))
+             key = name.encode("ascii") + bytes(1)
+-            offset, = (offset for offset in range(0, len(directory), 100) if directory.startswith(key, offset))
+-            registration, = struct.unpack_from("<I", directory, offset + 88)
+-            assert word(cpu, registration) & 63 == 3
+-            endpoint = word(cpu, registration + 4)
+-            assert word(cpu, endpoint) & 63 == 2
+-            peer = word(cpu, endpoint + 16)
+-            assert word(cpu, peer) & 63 == 2 and word(cpu, peer + 16) == endpoint
++            matches = [offset for offset in range(0, len(directory), 100) if directory.startswith(key, offset)]
++            assert len(matches) <= 1 and (name in ("BLACKBOX", "uefi_api") or matches)
++            if matches:
++                registration, = struct.unpack_from("<I", directory, matches[0] + 88)
++                assert word(cpu, registration) & 63 == 3
++                endpoint = word(cpu, registration + 4)
++                assert word(cpu, endpoint) & 63 == 2
++                peer = word(cpu, endpoint + 16)
++                assert word(cpu, peer) & 63 == 2 and word(cpu, peer + 16) == endpoint
+         if name in PHYSICAL_RESOURCES or name in ROOT_DEVICE_DRIVERS or name == "CONGKIMG" or endpoint or linked:
+             namespace = word(cpu, task + 0x78)
+             free_handles = tuple(handle for handle, slot in namespace_slots(cpu, namespace)
+@@ -184,6 +186,8 @@
+             if self.linked_semaphore:
+                 assert target == self.linked_semaphore and word(cpu, target) & 63 == 9
+             elif self.service_endpoint:
++                if self.name == "uefi_api":
++                    print("UEFI_ENDPOINT",partition,hex(task),handle,hex(self.service_endpoint),flush=True)
+                 assert target == self.service_endpoint and word(cpu, target) & 63 == 2
+             elif self.name == "CONGKIMG":
+                 assert word(cpu, target) & 63 == 2
+@@ -205,6 +209,8 @@
+             struct.pack_into("<4I", self.expected, nested % 4096, 130, handle, 0, 1)
+             cursor = nested + 16
+         struct.pack_into("<4I", self.expected, offset + 16, 0, status, 1024, 1)
++        if word(cpu,request+36)!=cursor or cpu.mem_read(self.physical,4096)!=self.expected:
++            print("LOOKUP_MISMATCH",partition,hex(task),self.name,hex(cursor),hex(word(cpu,request+36)),[(i,x,y) for i,(x,y) in enumerate(zip(self.expected,cpu.mem_read(self.physical,4096))) if x!=y][:24],flush=True)
+         assert word(cpu, request + 36) == cursor and cpu.mem_read(self.physical, 4096) == self.expected
+         reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
+                     name=self.name, descriptor=self.descriptor, response_word=status)

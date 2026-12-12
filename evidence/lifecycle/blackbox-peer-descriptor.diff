@@ -1,0 +1,17 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2226,6 +2226,14 @@
+             cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram)+physical-dram_base)
+             kernel_pages.append(page)
+             return True
++        if after_rdp_reply and partition == 34 and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8:
++            rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
++            for label, record in (("R6", rx), ("R7", tx)):
++                owner = (word(record + 32) << 9) & 0xffffffff
++                print("BLACKBOX_COPY_RECORD", label, hex(record), hex(owner), hex(word(record + 36)),
++                      hex(word(record + 40)), hex(word(owner + 0x124)), flush=True)
++            print("BLACKBOX_COPY_READ", hex(task), hex(address), size,
++                  hex(machine.reg_read(UC_ARM_REG_R10)), hex(page_descriptor(cpu, page)), flush=True)
+         assert page & ~0x1ffffff == prefix
+         if current != task and ready_tasks is not None:
+             assert machine is cpu
