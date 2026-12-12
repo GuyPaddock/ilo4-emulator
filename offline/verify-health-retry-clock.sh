@@ -27,7 +27,8 @@ probes=(
 case ${2:-} in
     '') ;;
     --through-stackvas) probes+=(health-stackvas) ;;
-    *) echo 'Expected --through-stackvas or no second argument' >&2; exit 2 ;;
+    --through-provider-vfs) probes+=(health-stackvas health-provider-vfs) ;;
+    *) echo 'Expected --through-stackvas, --through-provider-vfs or no second argument' >&2; exit 2 ;;
 esac
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
@@ -41,17 +42,24 @@ timeout 320 "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/chec
 compare_trace() {
     grep -E "$1" "evidence/lifecycle/$2.log" > "$scratch/expected"
     grep -E "$1" "$log" > "$scratch/actual"
-    diff -u "$scratch/expected" "$scratch/actual"
+    if [[ ${3:-} == prefix ]]; then
+        head -n "$(wc -l < "$scratch/expected")" "$scratch/actual" > "$scratch/prefix"
+        diff -u "$scratch/expected" "$scratch/prefix"
+    else
+        diff -u "$scratch/expected" "$scratch/actual"
+    fi
 }
 compare_trace '^HEALTH_(MESSAGE|COPY_MATCH|REPEAT_DELIVERY|REPLY_WAKE|REPEAT_WAKE) ' health-longer-window
 compare_trace '^HEALTH_(READINGS_INITIALIZED|MUTEX_REGISTERED|MUTEX_ACQUIRED) ' health-cold-semaphores
 clock_pattern='^(COLD_RESOURCE|HEALTH_WAIT_TARGET|HEALTH_COLD_TIMER|BUSY_BOARD_CLOCK|BUSY_BOARD_RESULT|CLOCK_RELEASE|CLOCK_TRANSFER|HEALTH_RETRY_READY|HEALTH_RETRY_REPLY|RETRY_DISPATCH|REPLY_MAPPING|PJFS_BEFORE_REPOST) '
-if [[ ${2:-} == --through-stackvas ]]; then
-    grep -E "$clock_pattern" "$log" > "$scratch/clock"
-    n=$(wc -l < evidence/lifecycle/health-retry-clock.log)
-    head -n "$n" "$scratch/clock" > "$scratch/prefix"
-    diff -u evidence/lifecycle/health-retry-clock.log "$scratch/prefix"
-    compare_trace '^(STACKVAS_SEND|STACKVAS_HEADER|STACKVAS_HEADER_TAIL|STACKVAS_DELIVERY|PJFS_RECEIVE_RESUMED|PJFS_ACQUIRE|PJFS_NOTICE|QUEUE_REPLY|QUEUE_ALIAS|I2C_CHECK|HEALTH_RETRY_READY|HEALTH_RETRY_REPLY|COLD_RESOURCE|PENDING_DONE|REPLY_SWITCH) ' health-stackvas
+if [[ -n ${2:-} ]]; then
+    compare_trace "$clock_pattern" health-retry-clock prefix
+    mode=exact
+    if [[ $2 == --through-provider-vfs ]]; then
+        mode=prefix
+        compare_trace '^(VFS_BUDGET|VFS_CALL|VFS_RETURN|VFS_SECOND_WAIT|PROVIDER_PJFS_WAIT|HEALTH_RETRY_READY|SPLIT_WAIT|SEPARATE_HANDOFF|WAITER_RESUME|SVC_RESUME|FIXUP_READ|PLATFORM_PREEMPTED|REPLY_REBIND|QUEUE_REPLY|QUEUE_ALIAS|PMCI_SUSPEND|GUEST_PATH|STACKVAS_SPLIT_CONFIRMED|ISOLATED_DIRECTORY_CALL) ' health-provider-vfs
+    fi
+    compare_trace '^(STACKVAS_SEND|STACKVAS_HEADER|STACKVAS_HEADER_TAIL|STACKVAS_DELIVERY|PJFS_RECEIVE_RESUMED|PJFS_ACQUIRE|PJFS_NOTICE|QUEUE_REPLY|QUEUE_ALIAS|I2C_CHECK|HEALTH_RETRY_READY|HEALTH_RETRY_REPLY|COLD_RESOURCE|PENDING_DONE|REPLY_SWITCH) ' health-stackvas "$mode"
 else
     compare_trace "$clock_pattern" health-retry-clock
 fi
@@ -62,10 +70,15 @@ import sys
 
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
-lookups = [row for row in rows if row["event"] == "runtime resource lookup reply"]
-health = [row for row in lookups if row["partition"] == 8 and row["name"] == "iLOService"]
-provider = [row for row in lookups if row["partition"] == 25 and row["name"] == "__ghs_VFSClientConnection"]
-extended = sys.argv[2] == "--through-stackvas"
+extended = bool(sys.argv[2])
+follow_provider = sys.argv[2] == "--through-provider-vfs"
+if follow_provider:
+    full = rows
+    first_split = next(i for i, r in enumerate(full) if r["event"] == "STACKVAS command 4 delivered")
+    rows = full[:first_split + 1]
+lookups = [r for r in rows if r["event"] == "runtime resource lookup reply"]
+health = [r for r in lookups if r["partition"] == 8 and r["name"] == "iLOService"]
+provider = [r for r in lookups if r["partition"] == 25 and r["name"] == "__ghs_VFSClientConnection"]
 assert (len(health), len(provider)) == ((10, 11) if extended else (7, 8))
 for group in (health, provider):
     assert all(row["response_word"] == 138 for row in group)
@@ -98,5 +111,52 @@ else:
     last = rows[-1]
     assert last["event"] == "native task switch" and last["partition"] == 12
     assert (last["handle"], last["operation"], last["state"]) == (78, 88, 0)
+if follow_provider:
+    def select(name, task=None):
+        return [r for r in full if r["event"] == name and (task is None or r["task"] == task)]
+
+    def requests(owner, name):
+        return [r for r in select("runtime resource lookup reply", owner) if r["name"] == name]
+
+    health = requests(task, "iLOService")
+    owner = provider[0]["task"]
+    provider = requests(owner, "__ghs_VFSClientConnection")
+    assert (len(health), len(provider)) == (33, 34)
+    assert all(r["response_word"] == 138 for r in health + provider)
+    assert len({r["descriptor"] for r in health}) == 1
+    waits = [r for r in full[full.index(health[0]):] if r["event"] == "native peer timer wait" and r["task"] == task]
+    assert len(waits) == len(health)
+    assert all((r["handle"], r["remaining_q32"]) == (66, 1 << 29) for r in waits)
+    budget = select("svcsILO VFS timer budget", owner)
+    assert [(r["seconds"], r["intervals"]) for r in budget] == [(4, 32)] * 2
+    assert [r["callers"].split()[7] for r in budget] == ["0x100e4", "0x100ec"]
+    assert [r["remaining"] for r in select("svcsILO VFS call", owner)] == list(range(32, -1, -1)) + [32]
+    assert [r["remaining"] for r in select("svcsILO VFS sleep", owner)] == list(range(32, 0, -1)) + [32]
+    assert [r["result"] for r in select("svcsILO VFS exhausted", owner)] == [138]
+    assert [r["status"] for r in select("svcsILO VFS helper return", owner)] == [209]
+    start = full.index(budget[0])
+    end = full.index(budget[1])
+    timers = [r for r in full[start:end] if r["event"] == "runtime lookup timer armed" and r["task"] == owner]
+    assert len(timers) == 32
+    assert all((r["handle"], r["remaining_q32"]) == (49, 1 << 29) for r in timers)
+    assert [r["board_counter"] for r in timers] == list(range(8352042, 12352042, 125000))
+    attempts = [r["event"] for r in full[start:end] if r.get("task") == owner and r["event"] in (
+        "svcsILO VFS call", "runtime resource lookup reply", "svcsILO VFS sleep",
+        "svcsILO VFS exhausted", "svcsILO VFS helper return", "runtime lookup timer armed")]
+    lookup = ["svcsILO VFS call", "runtime resource lookup reply"]
+    assert attempts == (lookup + ["svcsILO VFS sleep", "runtime lookup timer armed"]) * 32 + lookup + [
+        "svcsILO VFS exhausted", "svcsILO VFS helper return"]
+    after_timeout = full[full.index(select("svcsILO VFS helper return", owner)[0]):end]
+    sent = [r for r in after_timeout if r["event"] == "svcsILO filesystem request" and r["task"] == owner]
+    assert [(r["command"], r["path"]) for r in sent] == [(6, "i:/vol0/certs"), (4, "")]
+    received = [r for r in after_timeout if r["event"] == "PJFS client reply completed" and r["task"] == owner]
+    assert len(received) == 2
+    assert all((r["worker"], r["status"], r["first_bytes"], r["second_bytes"]) == (worker, 0, 16, 0) for r in received)
+    assert full[-1]["event"] == "native peer timer wait" and full[-1]["task"] == owner and full[-1]["handle"] == 49
+    arm, = select("preempted timer arm", owner)
+    assert arm["duration"] == 1 << 29 and 0 < full[-1]["remaining_q32"] < arm["duration"]
+    assert len(select("supervisor restart")) == 20
+    assert len(select("semaphore ownership before dispatch")) == 1
+    print("Observed 32 native VFS waits, status 209, two PJFS replies and a second lookup cycle.")
 print(f"Reproduced {len(health) - 1} HEALTH retries, {len(provider)} svcsILO filesystem lookups and PJFS preemption.")
 PY

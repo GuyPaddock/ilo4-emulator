@@ -5,6 +5,7 @@ Use Linux, Bash, GNU patch, tar, gzip, coreutils and a Python environment with U
 ```sh
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-stackvas
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-vfs
 ```
 
 Supply stock CP046020 separately. The verifier checks its SHA-256 before running. It reconstructs the exploratory emulator from the bundled source and ordered diffs in a temporary directory. The firmware input stays read-only. The run needs no host network connection or live iLO access.
@@ -13,4 +14,6 @@ The verifier compares the 32 HEALTH message exchanges, both device-readings regi
 
 The second command replays the same startup from scratch and checks the first command’s trace as a prefix. It follows STACKVAS through eight PJFS replies and delivery of a ninth request. The last 72-byte header crosses a page boundary after four bytes. The emulator checks the guest mappings, paired request records, descriptor positions and page contents across task switches. The kernel event stream must show nine completed HEALTH retries, a tenth wait and eleven provider lookups. All ten HEALTH and eleven provider lookups still return 138.
 
-Board inputs, initially zeroed configuration SRAM and clock injection are modeled. At a repeated application dispatch in each round, the emulator supplies the next counter deadline to the native callback. The kernel determines which task runs. The guest exchanges data for `i:/vol0/cfg/ipv6_et0.bin` inside simulated memory. This establishes neither an IP lease nor the contents of HoloShed’s actual configuration. Hardware timing, successful iLOService publication and cold fan-worker creation remain unverified.
+The third command checks both previous traces as prefixes and follows the provider’s first VFS timeout into the next lookup cycle. It checks the initial attempt, 32 timer waits, 32 further attempts, return value 209, two completed PJFS exchanges and the new timer wait. The scripted endpoint is the first blocked wait of that second cycle. The verifier checks the stock kernel’s lookup results. An independent two-instruction probe at each of six directory call sites checks the arguments and return addresses in a fresh partition mapping. Only the first two are reached in continuous startup.
+
+Board inputs, initially zeroed configuration SRAM and clock injection are modeled. At a repeated application dispatch in each round, the emulator supplies the next counter deadline to the native callback. The kernel determines which task runs. The guest exchanges data for `i:/vol0/cfg/ipv6_et0.bin` and `ipv6_et1.bin` inside simulated memory. This establishes neither an IP lease nor the contents of HoloShed’s actual configuration. Hardware timing, successful iLOService publication and cold fan-worker creation remain unverified.
