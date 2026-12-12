@@ -1,0 +1,338 @@
+--- a/offline/qualification/single_page_service.py
++++ b/offline/qualification/single_page_service.py
+@@ -1,4 +1,4 @@
+-"""Check the single-page service transfers encountered during the second VFS wait."""
++"""Check the single-page service transfers encountered during the provider waits."""
+
+ import struct
+ from dataclasses import dataclass
+@@ -33,6 +33,7 @@
+     payload: bytes
+     output: int
+     reply: bool
++    declared: int
+
+     @classmethod
+     def capture(cls, cpu: Uc, access: int, address: int, size: int, low: int, high: int,
+@@ -54,13 +55,14 @@
+         assert (tasks[sender], tasks[receiver], length) == expected
+         assert (kind, used) == (145 if reply else 65, 0)
+         target_kind, target, capacity, done = struct.unpack("<4I", cpu.mem_read(table, 16))
+-        assert (target_kind, capacity, done) == (145 if reply else 4, length, 0)
++        declared = 276 if reply and expected == (22, 9, 280) else length
++        assert (target_kind, capacity, done) == (145 if reply else 4, declared, 0)
+         assert max(pointer, target) + length <= 1 << 25
+         original = backing(cpu, (source & ~0x1ffffff) + pointer, length, low, high)
+         output = backing(cpu, (destination & ~0x1ffffff) + target, length, low, high)
+         assert original // 4096 == source_table // 4096 != table // 4096 == output // 4096
+         return cls(tx, rx, sender, receiver, source & 0x1ffffff, destination & 0x1ffffff,
+-                   table, bytes(cpu.mem_read(original, length)), output, reply)
++                   table, bytes(cpu.mem_read(original, length)), output, reply, capacity)
+
+     def complete(self, cpu: Uc) -> dict[str, int | str]:
+         length = len(self.payload)
+@@ -79,4 +81,5 @@
+             assert word(cpu, self.table + 16) == 17
+         print("PEER_TRANSFER", hex(self.sender), hex(self.receiver), length, advance, flush=True)
+         return dict(event="native single-page service copy", task=self.sender, worker=self.receiver,
+-                    tx=self.tx, rx=self.rx, length=length, advance=advance, reply=int(self.reply))
++                    tx=self.tx, rx=self.rx, length=length, advance=advance, reply=int(self.reply),
++                    declared=self.declared)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -33,6 +33,7 @@
+ )
+ from runtime_lookup import CLIENT_SERVICE, RuntimeLookup, launch_filenames
+ from runtime_retry_bound import RetryWitness
++from check_busy_poll import check_poll_predicate, map_busy_board, sample_idle_clock
+ from single_page_service import ServiceCopy, backing as service_backing
+ from startup_region import SenderPacket, StartupRegion
+ from xeplat_receive import HealthStartupBoundary, PlatformReceive, PlatformReply, PlatformReplyReceipt, PlatformSend
+@@ -606,6 +607,7 @@
+         is_exploratory_provider = health_wait_reported and active == provider
+         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox, reply_pages=reply_pages,
+                                        deferred_logs=deferred_logs,
++                                       poll_limit=retry_deadline if partition == 6 else 0,
+                                        ready_tasks=tasks, readings_lookup=cold_mutex_lookup if active == health else None, after_client_retries=True, after_filesystem=True,
+                                        filename=filenames[partition], has_shared_boot_fyi=True, pjfs_parent=pjfs_parent,
+                                        pjfs_client=pjfs_client, waiting_receive=waiting_receive, i2c_inputs=i2c_inputs,
+@@ -655,14 +657,15 @@
+                 print("SPLIT_WAIT", partition, item["handle"], arm["duration"], item["remaining_q32"], flush=True)
+                 resumed_wait = True
+         events.extend(turn)
+-        if vfs_round == 2 and partition == 5 and tasks[int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")] == 6:
++        if (vfs_round == 2 and retry_count == 62 and partition == 5 and turn[-1].get("name") == "BLACKBOX"
++                and tasks[int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")] == 6):
+             assert not (pending_pjfs or interrupted_timers or restarts or ownership or deferred_repost)
+             assert not (reply_pages or deferred_logs or pending_sender) and retry_deadline > q32(cpu, 0x200ef3dc)
+             last_copy = next(r for r in reversed(events) if r["event"] == "native single-page service copy")
+             assert last_copy["length"] == 276 and last_copy["worker"] == int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+             assert int.from_bytes(cpu.mem_read(int(last_copy["rx"]) + 40, 4), "little") == last_copy["tx"]
+             print("PEER_BOUNDARY", retry_count, vfs_round, hex(last_copy["worker"]), flush=True)
+-            return events
++            check_poll_predicate(image)
+         if any(r["event"] == "deferred BLACKBOX reply" for r in turn):
+             assert not deferred_logs and not reply_pages
+             reply = turn[-1]
+@@ -700,6 +703,10 @@
+             dispatched_since_tick.clear()
+             counter = idle_clocks[-1]["counter"]
+             deadline = idle_clocks[-1]["deadline"]
++            if any(r["event"] == "modeled idle sample" for r in turn) and idle_clocks[-1]["now"] >= retry_deadline:
++                # The sampled interrupt can expire multiple native timers together.
++                assert deadline <= retry_deadline
++                deadline = retry_deadline
+             assert all(r["deadline"] <= r["now"] for r in idle_clocks)
+             print("IDLE_CLOCK", partition, counter, deadline, retry_deadline, len(idle_clocks), flush=True)
+             assert deadline <= retry_deadline
+@@ -898,7 +905,7 @@
+                     retry_ready = False
+                     retry_count += 1
+                     print("HEALTH_RETRY_REPLY", hex(active), row["descriptor"], status, flush=True)
+-                    assert retry_count <= 64
++                    assert retry_count <= 66
+             if active == health and name == "BLACKBOX" and health_platform_reply is not None:
+                 reads = [entry["offset"] for entry in turn if entry["event"] == "native HEALTH platform reply word read"]
+                 assert reads == [0, 4, 8, 12, 16] and status == 138
+@@ -951,7 +958,7 @@
+                                    svcsilo=provider, sram_target=row["target"], semaphore=semaphore["handle"]))
+             if row.get("synchronous"):
+                 assert active == provider and name == "__ghs_VFSClientConnection" and status == 138
+-                assert any(r["event"] == "svcsILO VFS sleep" for r in turn)
++                assert any(r["event"] in ("svcsILO VFS sleep", "svcsILO VFS exhausted") for r in turn)
+                 continue
+             if name in retry_intervals and status == 138 and (active != platform_child or row is turn[-1]):
+                 pending_retries[active] = row
+@@ -1007,7 +1014,14 @@
+             retry_intervals["debug_fyi"] = 1 << 29
+             events.append(dict(event="exploratory svcsILO startup register input",
+                                physical=0x802f002c, value=svcsilo_board_word))
+-    raise AssertionError(f"Cold startup did not reach the peripheral service dispatch. Last event was {events[-1]!r}")
++        if vfs_round == 3 and active == provider and any(r["event"] == "timer blocked into idle" for r in turn):
++            assert not (pending_pjfs or interrupted_timers or restarts or ownership or deferred_repost)
++            assert not (reply_pages or deferred_logs or pending_sender)
++            assert retry_deadline > q32(cpu, 0x200ef3dc) and not retry_ready
++            assert int.from_bytes(cpu.mem_read(health + 0x158, 4), "little") == 21
++            print("THIRD_PATH", retry_count, vfs_round, hex(provider), hex(retry_deadline), flush=True)
++            return events
++    raise AssertionError(f"Cold startup did not reach the third directory wait. Last event was {events[-1]!r}")
+
+
+ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
+@@ -1853,6 +1867,7 @@
+                             pending_pjfs: list[ServiceReply] | None = None,
+                             pending_blackbox: set[tuple[int, int]] | None = None,
+                             deferred_logs: dict[int, DeferredLog] | None = None,
++                            poll_limit: int = 0,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+                             explore_health_to: HealthStartupBoundary | None = None,
+                             readings_lookup: tuple[str, int, int] | None = None,
+@@ -2220,8 +2235,9 @@
+         nonlocal peer_payload, reply_span, health_payload, reply_bytes, uefi_transfer, second_copy, repeat_reply, health_reply_size
+         page = address & ~4095
+         current = word(0x203b5b4c)
+-        if after_rdp_reply and machine is cpu and (partition, handle, operation) in (
+-                (5, 135, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)):
++        if after_rdp_reply and machine is cpu and ((partition, handle, operation) in (
++                (5, 135, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
++                (partition, handle, operation) == (6, 55, 153) and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8))):
+             pc = machine.reg_read(UC_ARM_REG_PC)
+             if pc == 0x200a38a0:
+                 # The kernel can run the copy on behalf of either task.
+@@ -2230,14 +2246,14 @@
+                 assert address & 0x1ffffff == word(cpu.reg_read(UC_ARM_REG_R7) + 36)
+             else:
+                 assert service_copy is None and ready_tasks is not None
+-                expected = {(5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
++                expected = {(6, 55): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
+                 if partition == 22:
+                     assert object_record(handle) in (cpu.reg_read(UC_ARM_REG_R6), cpu.reg_read(UC_ARM_REG_R7))
+                     if operation == 59:
+                         expected = (23, 22, 20)
+                     else:
+                         client = (word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9) & 0xffffffff
+-                        assert ready_tasks[client] in (5, 23)
++                        assert ready_tasks[client] in (5, 9, 23)
+                         expected = (22, ready_tasks[client], 280)
+                 assert expected is not None
+                 service_copy = ServiceCopy.capture(cpu, access, address, size, dram_base, dram_base + ctypes.sizeof(dram),
+@@ -2248,6 +2264,10 @@
+             cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+             return True
++        if after_rdp_reply and partition == 6 and machine is guest and page == prefix + 0x1f10000:
++            assert current == task and page_descriptor(cpu, page) == 0xc0000ff2
++            map_busy_board(guest, page, task, events)
++            return True
+         if machine is cpu and deferred_logs and current in deferred_logs and task != current:
+             log_entry = page_descriptor(cpu, page)
+             physical = log_entry & ~4095
+@@ -3246,9 +3266,14 @@
+
+     reached_idle = False
+     def on_return(machine: Uc, pc: int, size: int, data: object) -> None:
+-        """Stop before the scheduler returns to a different task context."""
++        """Catch task switches and retries that return to the supervisor instruction."""
+         nonlocal switched, reached_idle
+         mode = machine.reg_read(UC_ARM_REG_SPSR) & 31
++        if after_rdp_reply and mode == 16 and word(0x203b5b4c) == task and machine.reg_read(UC_ARM_REG_LR) == resume - 4:
++            assert (partition, handle, operation) == (12, 1, 185) and word(task + 28) == resume - 4
++            print("SAME_TASK_RESTART", partition, operation, hex(word(task + 12)), flush=True)
++            switched = True
++            machine.emu_stop()
+         if after_rdp_reply and mode == 31 and word(0x203b5b4c) != task:
+             selected = word(0x203b5b4c)
+             label = bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)))
+@@ -3697,14 +3722,17 @@
+                     print("STACKVAS_SEND", hex(local), command, header[13], path_length, data_length, flush=True)
+                 if is_ilo_directory_request and header[0] == 6:
+                     path_length = rows[1][2]
+-                    assert path_length in (12, 14)
++                    assert path_length in (12, 14, 17)
+                 if is_ilo_directory_request and header[0] == 4:
+                     path_length, command = 0, 4
+                 assert [(kind, size, done) for kind, _, size, done in rows] == [
+                     (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, data_length, 0), (1, 16, 0), (129, capacity, 0)]
+                 assert (header[0], header[6], header[15], header[17]) == (command, rows[1][1], path_length, capacity+data_length)
+                 filesystem_path = bytes(guest.mem_read(prefix + rows[1][1], path_length)) if path_length else b""
+-                if path_length == 14:
++                if is_ilo_directory_request and path_length == 17:
++                    assert partition == 25 and filesystem_path == b"i:/vol0/kerberos\0"
++                    print("PROVIDER_PATH", filesystem_path, flush=True)
++                elif path_length == 14:
+                     assert filesystem_path == b"i:/vol0/certs\0" and partition == 25
+                 elif path_length == 25:
+                     print("GUEST_PATH", filesystem_path, flush=True)
+@@ -4344,7 +4372,13 @@
+                 for _ in range(128):
+                     if active == idle:
+                         idle_deadline = q32(cpu, 0x200ef3c8)
+-                        counter = queue_next_clock_deadline(cpu, deliver_clock_interrupt)
++                        if poll_limit and any(r["event"] == "modeled peripheral busy" and r["index"] >= 51 for r in events):
++                            assert (partition, handle, operation) == (6, 55, 153) and word(0x203b5b54) == 0
++                            counter = sample_idle_clock(cpu, task, poll_limit, q32(cpu, 0x200ef3dc),
++                                                        deliver_clock_interrupt, events)
++                            assert word(0x203b5b54) == 0x200ef360
++                        else:
++                            counter = queue_next_clock_deadline(cpu, deliver_clock_interrupt)
+                         events.append(dict(event="idle clock delivery", task=task, idle=idle, counter=counter,
+                                            deadline=idle_deadline, now=q32(cpu, 0x200ef3dc), operation=operation, handle=handle))
+                         cpu.reg_write(UC_ARM_REG_R0, idle)
+@@ -4656,7 +4690,9 @@
+                     assert copied and word(selected + 24) == cpu.reg_read(UC_ARM_REG_SP)
+                 if timer_waiters is not None:
+                     assert cpu.reg_read(UC_ARM_REG_SP) == timer_waiters[selected][0]
+-                events.append(dict(event="native task switch", state=word(task + 0x158), priority=word(task + 0x90), partition=partition, task=task, handle=handle,
++                assert selected != task or retry_svc
++                dispatch_kind = "native task switch" if selected != task else "native same-task restart"
++                events.append(dict(event=dispatch_kind, state=word(task + 0x158), priority=word(task + 0x90), partition=partition, task=task, handle=handle,
+                                    operation=operation, resume=resume, next_task=selected,
+                                    pc=entry, sp=cpu.reg_read(UC_ARM_REG_SP), pages=len(pages)))
+                 if retry_svc:
+@@ -4886,7 +4922,9 @@
+                     return events
+                 if after_rdp_reply and operation == 153 and (partition in (5, 14, 29) or word(object_record(handle))==handle<<6|7 and not reply_address):
+                     wait = peer_wait(cpu, task, handle, object_record(handle))
+-                    if wait["event"] == "native peer timer wait" and partition in (2, 22, 25):
++                    if (wait["event"] == "native peer timer wait" and partition in (2, 22, 25)
++                            and not any(r.get("operation") == 70 and r.get("handle") == handle and r.get("status") == 0
++                                        for r in events)):
+                         assert (partition, handle) in ((2, 45), (22, 78), (25, 49))
+                         events.append(dict(event="resumed timer operation", task=task, handle=handle))
+                     elif wait["event"] == "native peer timer wait":
+@@ -4966,8 +5004,16 @@
+                 if (after_filesystem and (partition in (10, 22) or after_rdp_reply and partition == 29)
+                         and (handle, operation) == (1, 56)):
+                     posted = [row["handle"] for row in events if row.get("operation") == 59 and row.get("status") == 0]
+-                    assert posted == {10: [59, 64], 22: [82, 88], 29: [94]}[partition] and word(task + 0x158) == 21
+-                    for posted_handle in posted:
++                    if after_rdp_reply and partition == 22 and posted == [82]:
++                        assert word(object_record(82) + 40) == word(object_record(88) + 40) == 127
++                        events.append(dict(event="ROM service repost with pending receive", task=task,
++                                           renewed=object_record(82), pending=object_record(88)))
++                        outstanding = [82, 88]
++                    else:
++                        assert posted == {10: [59, 64], 22: [82, 88], 29: [94]}[partition]
++                        outstanding = posted
++                    assert word(task + 0x158) == 21
++                    for posted_handle in outstanding:
+                         request_slot = object_record(posted_handle)
+                         assert word(request_slot) == (posted_handle << 6) | 5
+                         assert (word(request_slot + 32) << 9) & 0xffffffff == task
+--- /dev/null
++++ b/offline/qualification/check_busy_poll.py
+@@ -0,0 +1,74 @@
++"""Check the stock poll branch and model a busy peripheral during cold replay."""
++
++import hashlib
++import os
++import struct
++
++from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
++from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R6, UC_ARM_REG_SP
++
++from health_lifecycle import map_partition
++from runtime_lookup import launch_filenames
++from stock_tail import IMAGE_HASH
++
++
++GRID_US = int(os.getenv("REPLAY_BUSY_GRID_US", "1000"))
++assert GRID_US in (500, 1000)
++
++
++def check_poll_predicate(image: bytes) -> None:
++    """Stop before the delay call or the first instruction of the loop exit."""
++    assert hashlib.sha256(image).hexdigest() == IMAGE_HASH and launch_filenames(image)[6] == "spi.elf"
++    metadata = 0x16596fc
++    partitions, = struct.unpack_from("<I", image, metadata + 4)
++    for value in (0, 1, 2, 3):
++        cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
++        regions = map_partition(cpu, image, metadata - 0x3d85000, partitions, 6)
++        stack, = (r for r in regions if r["mapped"] and r["segment"] == 116 and r["permissions"] == 3)
++        cpu.reg_write(UC_ARM_REG_SP, stack["base"] + stack["length"])
++        # Only this isolated test initializes the pointer and the read-only simulated board page.
++        pointer, = struct.unpack("<I", cpu.mem_read(0x103a4, 4))
++        assert pointer == 0x142fc
++        cpu.mem_write(pointer, struct.pack("<I", 0x1f10280))
++        cpu.mem_map(0x1f10000, 4096, 1)
++        cpu.mem_write(0x1f10284, bytes([value]))
++        end = 0x17a532c if value & 2 else 0x1063c
++        cpu.emu_start(0x105f0, end, count=16)
++        assert cpu.reg_read(UC_ARM_REG_PC) == end
++        if value & 2:
++            assert cpu.reg_read(UC_ARM_REG_LR) == 0x10628 and cpu.reg_read(UC_ARM_REG_R0) == 1
++        print("ISOLATED_POLL_BRANCH", value, hex(end), flush=True)
++
++
++def map_busy_board(guest, page, task, events):
++    """Trace the observed setup and report busy indefinitely. No attached device."""
++    def sample(cpu, offset, width, _):
++        pc = cpu.reg_read(UC_ARM_REG_PC)
++        if pc == 0x1060c:
++            assert (offset, width) == (0x284, 1)
++            events.append(dict(event="modeled peripheral busy", task=task, index=cpu.reg_read(UC_ARM_REG_R6)))
++            return 2
++        assert (pc, offset, width) in ((0x10894, 0x280, 4), (0x10838, 0x280, 4), (0x10694, 0x284, 1))
++        events.append(dict(event="modeled peripheral setup read", task=task, pc=pc, offset=offset, width=width, value=0))
++        return 0
++
++    def observe(cpu, offset, width, value, _):
++        pc = cpu.reg_read(UC_ARM_REG_PC)
++        assert (pc, offset, width, value) in (
++            (0x10664, 0x285, 1, 5), (0x108a4, 0x280, 4, 0), (0x10674, 0x288, 4, 0),
++            (0x10094, 0x286, 1, 1), (0x10848, 0x280, 4, 0), (0x106a8, 0x284, 1, 1))
++        events.append(dict(event="discarded peripheral write", task=task, pc=pc, offset=offset, width=width, value=value))
++
++    guest.mmio_map(page, 4096, sample, None, observe, None)
++
++
++def sample_idle_clock(cpu, task, health_deadline, now, deliver, events):
++    """Exploratory IRQ grid. Never alter the worker's native timer or its state."""
++    base, = struct.unpack("<Q", cpu.mem_read(0xc0000098, 8))
++    delay = min(GRID_US, ((health_deadline - now) * 1000000 + (1 << 32) - 1) >> 32)
++    assert 0 < delay <= GRID_US
++    counter = base + delay
++    deliver(cpu, counter)
++    events.append(dict(event="modeled idle sample", task=task, base=base, counter=counter, delay=delay,
++                       health_deadline=health_deadline))
++    return counter

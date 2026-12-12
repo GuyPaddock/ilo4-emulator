@@ -30,12 +30,16 @@ case ${2:-} in
     --through-provider-vfs) probes+=(health-stackvas health-provider-vfs) ;;
     --through-deferred-log) probes+=(health-stackvas health-provider-vfs health-deferred-log) ;;
     --through-idle-clock) probes+=(health-stackvas health-provider-vfs health-deferred-log health-idle-clock) ;;
-    *) echo 'Expected --through-stackvas, --through-provider-vfs, --through-deferred-log, --through-idle-clock or no second argument' >&2; exit 2 ;;
+    --through-third-directory|--through-third-directory-500us)
+        probes+=(health-stackvas health-provider-vfs health-deferred-log health-idle-clock health-third-directory)
+        export REPLAY_BUSY_GRID_US=1000
+        if [[ $2 == --through-third-directory-500us ]]; then export REPLAY_BUSY_GRID_US=500; fi ;;
+    *) echo 'Unknown replay checkpoint' >&2; exit 2 ;;
 esac
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
-if [[ ${2:-} == --through-deferred-log || ${2:-} == --through-idle-clock ]]; then
+if [[ ${2:-} == --through-deferred-log || ${2:-} == --through-idle-clock || ${2:-} == --through-third-directory* ]]; then
     "${REPLAY_PYTHON:-python3}" -B "$scratch/offline/qualification/check_deferred_log.py"
 fi
 log=$scratch/run.log
@@ -63,12 +67,17 @@ if [[ -n ${2:-} ]]; then
     if [[ $2 != --through-stackvas ]]; then
         mode=prefix
         provider_mode=exact
-        if [[ $2 == --through-deferred-log || $2 == --through-idle-clock ]]; then
+        if [[ $2 == --through-deferred-log || $2 == --through-idle-clock || $2 == --through-third-directory* ]]; then
             provider_mode=prefix
             deferred_mode=exact
-            if [[ $2 == --through-idle-clock ]]; then
+            if [[ $2 == --through-idle-clock || $2 == --through-third-directory* ]]; then
                 deferred_mode=prefix
-                compare_trace '^(ISOLATED_PROVIDER_CALL|ISOLATED_PROVIDER_TASK|ISOLATED_PROVIDER_SERVICE|SENDER_RESUMED|SEPARATE_REPLY|GPIO_POLL_WAIT|VFS_CALL|PEER_TRANSFER|PEER_BOUNDARY|IDLE_CLOCK) ' health-idle-clock
+                idle_mode=exact
+                if [[ $2 == --through-third-directory* ]]; then
+                    idle_mode=prefix
+                    compare_trace '^(ISOLATED_POLL_BRANCH|PROVIDER_PATH|SAME_TASK_RESTART) ' health-third-directory
+                fi
+                compare_trace '^(ISOLATED_PROVIDER_CALL|ISOLATED_PROVIDER_TASK|ISOLATED_PROVIDER_SERVICE|SENDER_RESUMED|SEPARATE_REPLY|GPIO_POLL_WAIT|VFS_CALL|PEER_TRANSFER|PEER_BOUNDARY|IDLE_CLOCK) ' health-idle-clock "$idle_mode"
             fi
             compare_trace '^(VFS_SECOND_WAIT|PROVIDER_TIMER_WAIT|DEFER_PAIR|DEFER_MAP|DEFER_END|DEFER_REPLY) ' health-deferred-log "$deferred_mode"
         fi
@@ -86,7 +95,14 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-idle_clock = sys.argv[2] == "--through-idle-clock"
+third = sys.argv[2].startswith("--through-third-directory")
+idle_clock = third or sys.argv[2] == "--through-idle-clock"
+if third:
+    service_index, = [i for i, r in enumerate(rows) if r["event"] == "native single-page service copy" and r["length"] == 276]
+    split = next(i for i in range(service_index + 1, len(rows))
+                 if rows[i]["event"] == "partition resumed with verified initial mapping" and rows[i]["partition"] == 6)
+    assert rows[split-1].get("name") == "BLACKBOX" and rows[split]["task"] == rows[service_index]["worker"]
+    extra, rows = rows[split:], rows[:split]
 deferred = idle_clock or sys.argv[2] == "--through-deferred-log"
 follow_provider = deferred or sys.argv[2] == "--through-provider-vfs"
 if deferred:
@@ -274,4 +290,83 @@ if idle_clock:
     repost, = peer_events("ROM service repost paired before copying")
     assert repost["receive"] == rom["tx"] and peer_events("native task switch")[-1]["next_task"] == service["worker"]
     print("Verified 62 HEALTH retries, 64 VFS attempts, 238 idle clock deliveries and five peer transfers.")
+if third:
+    def observed(name, actor=None):
+        return [r for r in extra if r["event"] == name and (actor is None or r.get("task") == actor)]
+
+    grid = 500 if sys.argv[2].endswith("-500us") else 1000
+    count, samples = (799, 721) if grid == 500 else (439, 361)
+    device = service["worker"]
+    assert len(observed("native task switch")) == 224
+    assert all(r["next_task"] != r["task"] for r in observed("native task switch"))
+    assert [r["pc"] for r in extra if r["event"] in ("discarded peripheral write", "modeled peripheral setup read")] == [
+        0x10664, 0x10894, 0x108a4, 0x10674, 0x10094, 0x10838, 0x10848, 0x10694, 0x106a8]
+    assert [r["index"] for r in observed("modeled peripheral busy", device)] == list(range(count))
+    wait_types = ("native peer timer wait", "timer blocked into idle")
+    device_calls = [r for r in extra if r.get("task") == device and r["event"] in (*wait_types, "modeled peripheral busy")]
+    assert len(device_calls) == count * 2
+    for sample, wait in zip(device_calls[::2], device_calls[1::2]):
+        assert sample["event"] == "modeled peripheral busy" and wait["event"] in wait_types
+        assert wait["handle"] == 55 and wait["remaining_q32"] == 4294
+    clocks = observed("idle clock delivery")
+    assert all(r["deadline"] <= r["now"] for r in clocks)
+    assert all(a["counter"] < b["counter"] and a["now"] < b["now"] for a, b in zip(clocks, clocks[1:]))
+    sampled = observed("modeled idle sample")
+    assert len(sampled) == samples and sampled[0]["base"] == 16324593
+    last_poll = None
+    for i, row in enumerate(extra):
+        if row["event"] == "modeled peripheral busy":
+            last_poll = row["index"]
+        if row["event"] == "modeled idle sample":
+            assert last_poll >= 51 and row["task"] == device and extra[i-1]["event"] == "timer blocked into idle"
+            assert 0 < row["counter"] - row["base"] == row["delay"] <= grid
+            irq = extra[i+1]
+            assert irq["event"] == "idle clock delivery" and irq["counter"] == row["counter"] and irq["task"] == device
+            assert irq["now"] - row["health_deadline"] <= 4295
+    tx, rx = observed("native single-page service copy")
+    repost, = observed("ROM service repost with pending receive")
+    assert (tx["task"], tx["worker"], tx["rx"], tx["tx"]) == (rx["worker"], rx["task"], rx["tx"], rx["rx"])
+    assert tx["worker"] == repost["task"] == rom["task"] and tx["rx"] == repost["renewed"] != repost["pending"]
+    assert [(r["reply"], r["length"], r["declared"]) for r in (tx, rx)] == [(0, 20, 20), (1, 280, 276)]
+
+    health_tail = observed("runtime resource lookup reply", task)
+    assert len(health_tail) == 4 and all(r["name"] == "iLOService" and r["response_word"] == 138
+                                         and r["descriptor"] == health[0]["descriptor"] for r in health_tail)
+    waits = observed("native peer timer wait", task)
+    assert len(waits) == 4 and all(r["handle"] == 66 and r["remaining_q32"] == 1 << 29 for r in waits)
+    vfs_tail = observed("runtime resource lookup reply", owner)
+    assert len(vfs_tail) == 4 and all(r["name"] == "__ghs_VFSClientConnection" and r["response_word"] == 138 for r in vfs_tail)
+    assert [r["remaining"] for r in observed("svcsILO VFS call", owner)] == [1, 0, 32, 31]
+    assert [r["remaining"] for r in observed("svcsILO VFS sleep", owner)] == [1, 32, 31]
+    assert [r["result"] for r in observed("svcsILO VFS exhausted", owner)] == [138]
+    returned, = observed("svcsILO VFS helper return", owner)
+    budget, = observed("svcsILO VFS timer budget", owner)
+    assert returned["status"] == 209 and (budget["seconds"], budget["intervals"]) == (4, 32)
+    assert "0x100f4" in budget["callers"].split()
+    requests = observed("svcsILO filesystem request", owner)
+    assert [(r["command"], r["path"]) for r in requests] == [(6, "i:/vol0/kerberos"), (4, "")]
+    headers = observed("svcsILO filesystem header and path delivered")
+    replies = observed("PJFS client reply completed", owner)
+    assert [h["path_bytes"] for h in headers] == [17, 0] and len(replies) == 2
+    order = [returned]
+    for request, header, reply in zip(requests, headers, replies):
+        assert header["descriptor"] == request["descriptor"] and header["client"] == owner
+        assert header["worker"] == reply["worker"] and (reply["status"], reply["first_bytes"]) == (0, 16)
+        order.extend((request, header, reply))
+    order.append(budget)
+    assert [row for row in extra if row["event"] in {item["event"] for item in order}] == order
+    restarts = observed("supervisor restart")
+    assert len(restarts) == 11 and len(observed("native same-task restart")) == 6
+    assert all(r["operation"] == 185 and r["task"] == headers[1]["worker"] and r["next_r3"] == r["prior_r3"] + 128
+               for r in restarts)
+    assert all(a["next_r3"] == b["prior_r3"] for a, b in zip(restarts, restarts[1:]))
+    for i, row in enumerate(extra):
+        if row["event"] == "native same-task restart":
+            assert extra[i-1]["event"] == "supervisor restart" and row["task"] == row["next_task"] == extra[i-1]["task"]
+            assert row["state"] == 0 and row["pc"] == row["resume"] == 0x1780a6c
+            assert extra[i+1]["task"] == row["task"] and extra[i+1]["entry"] == row["pc"]
+    assert extra[-2]["event"] == "timer blocked into idle" and extra[-2]["task"] == owner
+    assert extra[-2]["remaining_q32"] == 1 << 29 and extra[-2]["handle"] == 49
+    assert extra[-1]["event"] == "idle clock delivery" and extra[-1]["now"] < extra[-2]["deadline"]
+    print(f"Verified replay at {grid} us with {count} modeled busy samples, 66 HEALTH retries and the third VFS cycle.")
 PY

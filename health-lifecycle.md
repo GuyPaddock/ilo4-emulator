@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 62 retries. Its provider is in the second directory’s VFS cycle with two waits left at the last lookup. The scheduler has selected partition 6 after a peer request. The model supplies board inputs, configuration SRAM and clock samples. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 66 retries. Its provider has timed out twice and reached the third directory, `i:/vol0/kerberos`. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same provider wait. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -44,8 +44,10 @@ flowchart TD
     returned --> gpio[VRD reaches GpioService with modeled zero register]
     gpio --> idle[HEALTH and provider waits span Idle dispatch]
     idle --> peerTraffic[Two ROM service replies and next peripheral request]
-    peerTraffic --> device[Partition 6 selected before device access]
-    nextWait -.-> rest[Four additional directory calls identified separately]
+    peerTraffic --> device[Partition 6 polls a modeled busy device]
+    device --> timeout2[Second VFS timeout returns 209]
+    timeout2 --> kerberos[Two PJFS exchanges and third VFS cycle]
+    kerberos -.-> rest[Three additional directory calls identified separately]
     rest -.-> constructors[Four intervening calls and task constructor identified in isolation]
     constructors -.-> child[Pending VascomMsgSvcIlo launch]
     child -.-> publication[Pending svcsILO service publication]
@@ -88,8 +90,8 @@ STACKVAS requests `i:/vol0/cfg/ipv6_et0.bin`. The first command 8 reply has word
 | Return | Directory under `i:/vol0/` | Continuous replay |
 |---|---|---|
 | `0x100e4` | `cfg` | First VFS timeout observed |
-| `0x100ec` | `certs` | 31 attempts observed, last with two intervals left |
-| `0x100f4` | `kerberos` | Pending |
+| `0x100ec` | `certs` | Second VFS timeout observed |
+| `0x100f4` | `kerberos` | Commands 6 and 4 complete, two VFS attempts observed |
 | `0x100fc` | `kerberos/ticket` | Pending |
 | `0x10104` | `kerberos/rcache` | Pending |
 | `0x1010c` | `kerberos/certs` | Pending |
@@ -112,7 +114,26 @@ The [filtered trace](evidence/lifecycle/health-idle-clock.log) spans 238 additio
 
 **Service traffic.** The kernel returns 280 bytes to VRD, transfers a queued 20-byte request to the same service worker and returns 280 bytes to that caller. The caller then resolves `SpiService` and sends 276 bytes. The verifier checks the paired objects, DRAM translations, byte counts, payload equality and cursors. It distinguishes completed replies from a receive posted with a new client already paired. These checks establish transport behavior only.
 
-**Current boundary.** The replay stops at 5,583 native task-switch records, with partition 6 selected and the 276-byte request still paired. All 63 HEALTH lookups of `iLOService` and 64 provider VFS lookups returned 138. A separate exploratory continuation encountered an unmapped byte store at partition-local PC `0x10664`. The next step is to establish the minimum offline peripheral contract required for this dispatch, keeping any device assumptions separate from the observed scheduler behavior. No hardware operation, IP lease, successful service publication or continuous fan-worker creation has been demonstrated.
+**Idle checkpoint.** At 5,583 native task-switch records the scheduler selects partition 6 with the 276-byte request still paired. All 63 HEALTH lookups of `iLOService` and 64 provider VFS lookups returned 138. This remains a separate reproducible checkpoint.
+
+### Third directory and same-task restarts
+
+**Observed in stock execution with modeled inputs.** The [continuation](evidence/lifecycle/health-third-directory.log) adds 224 task switches, bringing the total to 5,807. The provider uses the last two attempts for `certs`, returns 209 and submits PJFS commands 6 and 4 for `i:/vol0/kerberos`. Each receives a 16-byte reply. The new caller stack includes `0x100f4`. The provider starts another four-second budget in 32 intervals on timer 49. By the checkpoint all 67 HEALTH service requests and 68 provider VFS lookups have returned 138. Both clients are waiting again. No successful service publication, IP lease or continuous fan-worker creation has been observed.
+
+**Kernel return handling.** The PJFS worker restarts operation 185 eleven times during this continuation. Six returns select the same worker and resume at the supervisor instruction, four bytes before the normal continuation. Previously the emulator ran past this point. It now checks the saved and live frames, including the 128-byte R3 advances, and resumes through the normal dispatch loop. These six returns are counted separately from switches between tasks.
+
+**Modeled peripheral and timing.** The [emulator changes](evidence/lifecycle/health-third-directory.diff) check the board mapping and record six discarded setup writes and three zero-valued setup reads. A fresh isolated probe shows that status 0 or 1 takes the loop exit and 2 or 3 selects the delay call. The continuous run supplies 2 on each poll. Native timer 55 requests 4,294 Q32 units, about one microsecond. No storage device, successful completion or backing-store write is simulated.
+
+For the first 51 polls the existing clock rules apply. From index 51 onward, only when the busy worker blocks directly into Idle, the emulator advances the counter by up to the indicated interval, capped at the rounded-up HEALTH deadline. The firmware handles the interrupt and decides which task runs. Coalescing can change wake order for other timers. Neither schedule measures physical timing.
+
+| Maximum modeled interval | Busy polls | Sampled interrupts | HEALTH retries | VFS attempts on third path |
+|---|---:|---:|---:|---:|
+| 1,000 µs | 439 | 361 | 66 | 2 |
+| 500 µs | 799 | 721 | 66 | 2 |
+
+**Negative checks.** On the 1,000 µs trace, ten individual changes to event data were rejected. These covered the same-task return PC, saved R3, injected delay, poll index, declared length, VFS return code, pathname, interval count, remaining budget and reply length. These tests check the verifier’s sensitivity to changed records. They do not independently validate the board model.
+
+**Open questions.** One peer response reports a transfer of 280 bytes against a destination descriptor field of 276. The replay checks translated page bounds, bytes, reported count, cursor and pairing for this specific exchange. The meaning of the discrepancy remains unresolved. It is excluded from claims of buffer correctness. The next startup dependency is the remainder of the third VFS cycle. Keep the peer busy model explicit and check for an earlier worker timeout or a changed scheduler dependency before assuming the other three directory calls execute.
 
 **Separate constructor probes.** In a fresh mapping, single-instruction probes check the calls at `0x110a0` through `0x110b4`. After the directory routine, four call sites target `0x1f10c`, `0x1d230`, `0x16f54` and `0x19af8` before the call to `0x13768`. With synthetic selector values zero and one, this last routine reaches different constructor entry points with identical task arguments. The name is `VascomMsgSvcIlo`, entry `0x136b0`, priority 127 and stack size 4,352 bytes. A separate probe within that child checks the later `iLOService` call with handler `0x13178`, 16 KiB stack and 268-byte request and response sizes. None of the intervening calls is assumed to succeed. The cold execution has yet to reach them.
 
@@ -368,10 +389,11 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 
 ## Reproduction
 
-For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists the four earlier stopping points.
+For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists the five earlier stopping points and the timing comparison.
 
 ```sh
-REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-idle-clock
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-third-directory
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-third-directory-500us
 ```
 
 Extract the lifecycle bundle and run the following with Unicorn 2.1.4 installed in the selected interpreter. Supply the pinned stock ELF separately.
