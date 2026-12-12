@@ -1,0 +1,13 @@
+COLD_RESOURCE 25 __ghs_VFSClientConnection 138
+PROVIDER_TURN [{'event': 'runtime lookup timer armed', 'task': 604749824, 'handle': 49, 'record': 603700928, 'remaining_q32': 536870912, 'board_counter': 8352042}, {'event': 'native task switch', 'state': 21, 'priority': 127, 'partition': 25, 'task': 604749824, 'handle': 49, 'operation': 153, 'resume': 24644136, 'next_task': 584314880, 'pc': 24644208, 'sp': 321516, 'pages': 9}]
+COLD_RESOURCE 25 __ghs_VFSClientConnection 138
+COLD_RESOURCE 8 BLACKBOX 0
+PROVIDER_TURN [{'event': 'runtime lookup timer armed', 'task': 604749824, 'handle': 49, 'record': 603700928, 'remaining_q32': 536870912, 'board_counter': 8477042}, {'event': 'native task switch', 'state': 21, 'priority': 127, 'partition': 25, 'task': 604749824, 'handle': 49, 'operation': 153, 'resume': 24644136, 'next_task': 611426304, 'pc': 24644136, 'sp': 474408, 'pages': 9}]
+COLD_RESOURCE 8 BB_VCOM_MSG_Q 138
+COLD_RESOURCE 8 health_device_readings_mutex_sem 0
+COLD_RESOURCE 8 health_device_readings_bmc_vas_sem 0
+COLD_RESOURCE 8 iLOService 138
+HEALTH_WAIT 0x22a28000 66 7 0x22601000 5 b'gpio_mon' 0x1780a28 127 21 [{'event': 'partition resumed with verified initial mapping', 'partition': 8, 'task': 581074944, 'prefix': 402653184, 'entry': 24644136, 'physical': 578650112, 'sha256': 'e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91'}, {'event': 'initial task supervisor reply', 'partition': 8, 'handle': 66, 'operation': 70, 'resume': 24644108, 'status': 0, 'r3': 1403776}]
+HEALTH_TIMER_CONTEXT [{'event': 'native task switch', 'state': 21, 'priority': 127, 'partition': 8, 'task': 581074944, 'handle': 66, 'operation': 153, 'resume': 24644136, 'next_task': 576720896, 'pc': 24644136, 'sp': 298196, 'pages': 8}, {'event': 'native peer timer wait', 'task': 581074944, 'handle': 66, 'remaining_q32': 536870912}]
+HEALTH_COLD_TIMER 536870912
+BUSY_BOARD_CLOCK 0x22601000 8484542 294024192510 294528851201

@@ -1,0 +1,72 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -443,9 +443,15 @@
+     backup_sends: list[ClientSend] = []
+     runtime_filesystem_sends: list[ClientSend] = []
+     fyi_views: dict[int, FyiRegion] = {}
++    retry_deadline = 0
+     for _ in range((32 if svcsilo_board_word is not None else 16) * len(tasks)):
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+         partition = tasks[active]
++        if retry_deadline:
++            from health_boot_retry import queue_application_clock
++            counter, deadline = queue_application_clock(cpu)
++            assert deadline <= retry_deadline
++            print("BUSY_BOARD_CLOCK", hex(active), counter, deadline, retry_deadline, flush=True)
+         worker_selected = active == waiting_receive.worker
+         paired_client = None
+         if worker_selected:
+@@ -493,6 +499,24 @@
+             replacement, = reposted
+             assert (replacement.request, replacement.worker) == (waiting_receive.request, waiting_receive.worker)
+             waiting_receive = replacement
++        if retry_deadline:
++            state = int.from_bytes(cpu.mem_read(health + 0x158, 4), "little")
++            print("BUSY_BOARD_RESULT", state, hex(active), turn[-1], flush=True)
++            assert int.from_bytes(cpu.mem_read(0x203b5b54, 4), "little") == 0
++            if deadline == retry_deadline:
++                assert state == 0
++                retry_deadline = 0
++            else:
++                assert state == 21
++        if after_rdp_reply and active == provider:
++            print("PROVIDER_TURN", turn[-2:], flush=True)
++        if after_rdp_reply and active == health and any(
++                entry["event"] == "native task switch" and entry["operation"] == 153 and entry["handle"] == 66
++                for entry in turn):
++            from root_timer import q32
++            print("HEALTH_TIMER_CONTEXT", turn[-2:], flush=True)
++            retry_deadline = q32(cpu, health_retry_timer + 32)
++            print("HEALTH_COLD_TIMER", retry_deadline - q32(cpu, 0x200ef3dc), flush=True)
+         for row in turn:
+             event = row["event"]
+             if event == "native HEALTH device-readings mutex registration reply":
+@@ -607,6 +631,8 @@
+             if event != "runtime resource lookup reply":
+                 continue
+             name, status = row["name"], row["response_word"]
++            if after_rdp_reply and active in (health, provider):
++                print("COLD_RESOURCE", partition, name, status, flush=True)
+             if active == health and name == "BLACKBOX" and health_platform_reply is not None:
+                 reads = [entry["offset"] for entry in turn if entry["event"] == "native HEALTH platform reply word read"]
+                 assert reads == [0, 4, 8, 12, 16] and status == 138
+@@ -3908,9 +3934,16 @@
+                         task_name = bytes(cpu.mem_read(name_address, name_length))
+                         expected_priority = {b"AspaceErrorHandler": 190, b"bb_service": 127}[task_name]
+                     if health_platform and not reply_address and (handle, operation) == (66, 153):
+-                        assert entry == 0x1029c and ready_tasks[selected] == 12
+-                        assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"report_diags"
+-                        expected_priority = 120
++                        selected_name = bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)))
++                        if after_rdp_reply:
++                            timer = object_record(handle)
++                            print("HEALTH_WAIT", hex(task), handle, word(timer) & 63, hex(selected),
++                                  ready_tasks[selected], selected_name, hex(entry), word(selected + 0x90),
++                                  word(task + 0x158), events[-4:], flush=True)
++                        if not after_rdp_reply or selected_name == b"report_diags":
++                            assert entry == 0x1029c and ready_tasks[selected] == 12
++                            assert selected_name == b"report_diags"
++                            expected_priority = 120
+                     priority = word(selected + 0x90)
+                     assert word(selected + 0x158) == 0
+                     if priority != expected_priority:
