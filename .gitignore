@@ -25,3 +25,6 @@ __pycache__/
 !/evidence/approved-ilo-reset/fan-info-a.txt
 !/evidence/approved-ilo-reset/fan-info-p.txt
 !/evidence/lifecycle/
+
+# Local, reproducible stock replay dependencies
+/.replay-cache/

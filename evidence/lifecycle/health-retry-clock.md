@@ -12,7 +12,15 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-third-directory-500us
 ```
 
-Supply stock CP046020 separately. The verifier checks its SHA-256 before running. It reconstructs the exploratory emulator from the bundled source and ordered diffs in a temporary directory. The firmware input stays read-only. The run needs no host network connection or live iLO access.
+The local HoloShed checkout keeps recurring dependencies in the Git-ignored `.replay-cache/` directory. Use `REPLAY_PYTHON="$PWD/.replay-cache/venv/bin/python"` and `.replay-cache/ilo4_277.bin` there. The original HPE installer `CP046020.scexe` and decoded `app.elf` are retained alongside the image for the separate provenance and lifecycle tests. In the checkout, verify their identities without executing the installer with
+
+```sh
+.replay-cache/venv/bin/python -B offline/recovery/firmware_integrity.py verify-reference \
+    .replay-cache/CP046020.scexe .replay-cache/ilo4_277.bin .replay-cache/app.elf \
+    | diff -u evidence/ilo277-boot-baseline.json -
+```
+
+The standalone archive excludes the cache. Supply stock CP046020 separately. The verifier checks its SHA-256 before running. It reconstructs the exploratory emulator from the bundled source and ordered diffs in a temporary directory. The firmware input stays read-only. The run needs no host network connection or live iLO access.
 
 The verifier compares the 32 HEALTH message exchanges, both device-readings registrations and lookups, and the ordered retry trace. It independently checks the kernel event stream for timer waits, lookup results and the final task switch. The first HEALTH lookup and six retries return 138. The seventh wait is pending when the PJFS worker switches to STACKVAS after posting handle 78.
 
