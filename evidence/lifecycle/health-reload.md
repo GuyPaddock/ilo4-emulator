@@ -31,6 +31,17 @@ The ARM926 Fast Context Switch Extension (FCSE) gives low application addresses 
 | 2 | 49 and 63 | `0x18000000` → `0x04000000` |
 | 3 | 86 and 47 | `0x04000000` → `0x04000000` |
 
+The four numbers identify timer handles in different tasks. They have no connection to fan channels. The last service lookups from those tasks were as follows. All returned 138.
+
+| Timer handle | Task partition | Last lookup before the timer started |
+| --- | --- | --- |
+| 49 | 25 | `__ghs_VFSClientConnection` |
+| 63 | 34 | `smif_service` |
+| 86 | 26 | `NetworkService` |
+| 47 | 41 | `NetworkService` |
+
+The [trace checker](../../offline/check_reload_trace.py) matches the switch at timer operation 70 to the same task and handle. It separately compares HEALTH's dispatch records before the send and on resumption with the UEFI reply observer.
+
 Each task starts a 125 ms timer, loses the CPU, then enters its wait with about 115 ms left. Restarting the full delay would change the schedule. The trace establishes ordering but does not identify any of the four timer operations as the cause of the prefix change.
 
 **Host dependency.** HEALTH asks `hostService` for command 9 and key `CQSBKT`. Its client initializes the response status to 1. In the control, the original lookup returns 138 and HEALTH requests a 125 ms timer. In the two exploratory continuations only, the model returns transport result 12 immediately and leaves the reply buffer untouched. This is an explicit failure assumption. It does not establish the real timeout, key contents or a host reply.

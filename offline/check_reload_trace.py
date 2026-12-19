@@ -61,7 +61,17 @@ def verify_scans(rows, retry):
     replies = [i for i, r in enumerate(rows) if r["event"] == "HEALTH received UEFI data"]
     first, second = replies
     assert rows.index(splits[1]) < first < rows.index(arms[2]) < rows.index(splits[3]) < second
-    for arm, split in zip(arms, splits, strict=True):
+    lookups = [(25, "__ghs_VFSClientConnection"), (34, "smif_service"),
+               (26, "NetworkService"), (41, "NetworkService")]
+    for arm, split, source in zip(arms, splits, lookups, strict=True):
+        pos = rows.index(arm)
+        switch = rows[pos - 1]
+        assert switch["event"] == "native task switch" and switch["operation"] == 70
+        assert (switch["task"], switch["handle"]) == (arm["task"], arm["handle"])
+        lookup = next(r for r in reversed(rows[:pos]) if r["event"] == "runtime resource lookup reply"
+                      and r["task"] == arm["task"])
+        assert (lookup["partition"], lookup["name"]) == source and lookup["response_word"] == 138
+        assert switch["partition"] == lookup["partition"] and switch["next_task"] != arm["task"]
         assert arm["duration"] == 1 << 29
         assert (arm["task"], arm["handle"]) == (split["task"], split["handle"])
         assert rows.index(arm) < rows.index(split)
@@ -76,6 +86,16 @@ def verify_scans(rows, retry):
     assert [(r["query"], r["status"], r["physical"]) for r in responses] == [
         (2, 3, 0x22928000), (3, 3, 0x22928000)]
     assert responses[0]["digest"] == responses[1]["digest"]
+    # Compare the reply observer to the scheduler on each side of the blocked call.
+    _, *requests = [i for i, r in enumerate(rows) if r["event"] == "HEALTH UEFI delivery"]
+    for send, receive in zip(requests, replies, strict=True):
+        task = rows[send]["task"]
+        frames = [i for i, r in enumerate(rows[:receive])
+                  if r["event"] == "partition resumed with verified initial mapping" and r["task"] == task]
+        assert frames[-2] < send < frames[-1] == receive - 1
+        before, after = rows[frames[-2]], rows[frames[-1]]
+        assert before["prefix"] == rows[receive]["sender_prefix"]
+        assert after["prefix"] == rows[receive]["resumed_prefix"]
     assert [(r["query"], r["status"], r["sender_prefix"], r["resumed_prefix"])
             for r in rows if r["event"] == "HEALTH received UEFI data"] == [
                 (2, 3, 0x18000000, 0x4000000), (3, 3, 0x4000000, 0x4000000)]
