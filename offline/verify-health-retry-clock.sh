@@ -10,6 +10,11 @@ unset PYTHONOPTIMIZE
 platform_record=false
 reload=false
 events=false
+publication=false
+if [[ ${2:-} == --through-event-publication ]]; then
+    publication=true
+    set -- "$1" --through-health-events
+fi
 if [[ ${2:-} == --through-health-events ]]; then
     events=true
     set -- "$1" --through-health-reload
@@ -146,6 +151,9 @@ fi
 if [[ $events == true ]]; then
     probes+=(health-events)
 fi
+if [[ $publication == true ]]; then
+    probes+=(health-event-publication)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -196,6 +204,12 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     tail -12 "$log" | cut -c1-500 >&2
     exit 1
 }
+if [[ $publication == true ]]; then
+    "${REPLAY_PYTHON:-python3}" -B offline/check_event_publication.py "$log"
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_health_event_send.py "$firmware"
+    exit 0
+fi
 if [[ $events == true ]]; then
     "${REPLAY_PYTHON:-python3}" -B offline/check_health_events.py "$log"
     exit 0

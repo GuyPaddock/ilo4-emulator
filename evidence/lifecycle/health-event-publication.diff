@@ -1,0 +1,108 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -33,5 +33,5 @@
+ from pjfs_fyi import FyiRegion
+ from pjfs_sram import PjfsConfigurationStartup, SyntheticSram, check_sram_copy
+-from retry_lookup import RetryLookups, local_slot, namespace_slots
++from retry_lookup import RetryLookups, local_slot, namespace_slots, word as read_word
+ from root_timer import (
+     check_retry_deadline, deliver_clock_interrupt, q32, queue_application_clock,
+@@ -862,5 +862,4 @@
+                                counter=counter, deadline=retry_deadline, provider_remaining=remaining,
+                                selected=int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")))
+-            return events
+         if vfs_round == 2 and active == provider and resumed_wait and retry_count == 32:
+             assert not (interrupted_timers or restarts or ownership or pending_pjfs)
+@@ -1021,5 +1020,5 @@
+                     retry_ready = False
+                     retry_count += 1
+-                    assert status == 138 and retry_count <= 2
++                    assert status == 138 and retry_count <= 5
+                     print("HEALTH_EVENT_RETRY", retry_count, row["descriptor"], status, flush=True)
+                 if active == health and name == HEALTH_ILO_SERVICE and not retry_ready:
+@@ -1087,10 +1086,16 @@
+                 assert any(r["event"] in ("svcsILO VFS sleep", "svcsILO VFS exhausted") for r in turn)
+                 continue
+-            if retry_count > 196 and name in ("iLOEvents", "TM_SVC") and status == 0:
+-                service = peek(row["target"] + 16)
++            if name in ("iLOEvents", "TM_SVC") and status == 0:
++                service = read_word(cpu, row["target"] + 16)
++                assert read_word(cpu, service + 16) == row["target"]
++                # The local feeder can obtain its reference before the event worker posts a receive.
++                if not any(p.endpoint == service for p in provider_posts.values()):
++                    assert partition == 25 and provider_clients is None
++                    events.append(dict(event="provider lookup before receive", task=active, name=name,
++                                       endpoint=row["target"], server=service, handle=row["handle"]))
++                    continue
+                 post, = [p for p in provider_posts.values() if p.endpoint == service]
+-                assert peek(service + 16) == row["target"]
+                 label = "client bound to queued provider receive"
+-                if provider_clients is not None and peek(post.record + 40) != 127:
++                if provider_clients is not None and read_word(cpu, post.record + 40) != 127:
+                     from provider_queue import backlog
+                     assert name == "iLOEvents" and provider_clients.post[post.task] == post
+@@ -1170,5 +1175,7 @@
+             reached_third_wait = True
+         if any(row["event"] == HANDOFF for row in turn):
+-            assert reached_third_wait and active == provider and vfs_round == 6
++            assert active == provider and vfs_round == 6
++            assert any(e["event"] == "HEALTH waiting through third directory" and e["provider"] == provider
++                       for e in events)
+             assert not pending_pjfs and provider not in pending_retries
+             print("DIRECTORY_HANDOFF", retry_count, vfs_round, hex(provider), flush=True)
+@@ -1188,4 +1195,19 @@
+             check_request(image)
+             check_lines(image)
++        if turn[-1]["event"] == "native iLOEvents send":
++            pair = turn[-1]
++            worker = pair["receiver"]
++            post, = (p for p in provider_posts.values() if p.task == worker and p.record == pair["paired"])
++            assert post.endpoint == pair["server"] and post.record != 127
++            assert q32(cpu, 0x200ef3dc) < retry_deadline and not retry_ready
++            remaining = peer_wait(cpu, health, 66, health_retry_timer)
++            assert remaining["remaining_q32"] == retry_deadline - q32(cpu, 0x200ef3dc)
++            platform_rpc.check_locks(cpu, False)
++            events.append(dict(event="provider event paired during HEALTH wait", task=health,
++                               retries=retry_count, timer=health_retry_timer, deadline=retry_deadline,
++                               counter=int.from_bytes(cpu.mem_read(0xc0000098, 8), "little"),
++                               remaining_q32=remaining["remaining_q32"], worker=worker,
++                               handle=post.handle, request=post.record, endpoint=post.endpoint))
++            return events
+         if any(item["event"] == "nested event delivery" for item in turn):
+             events.append(clock_sample(cpu, pair, ticker, tasks))
+@@ -3080,4 +3102,9 @@
+                 else:
+                     assert word(object_record(57) + 16) == task and not fyi.reads and not fyi.writes
++            elif partition == 45 and machine.reg_read(UC_ARM_REG_PC) == 0x18866d0:
++                slot = fyi.labels.index(b"VCom")
++                assert (address - page, size) == (slot * 16, 4)
++                events.append(dict(event="json_dsp FYI status", task=task, label="VCom",
++                                   offset=address - page, status=fyi.statuses[slot]))
+             elif backup_startup:
+                 slot_offset = 16 * fyi.labels.index(b"backup") if tcpip_endpoint else 48
+@@ -3770,5 +3797,6 @@
+             assert word(task + 28) == resume - 4
+             assert ((partition, handle, operation) in ((12, 1, 185), (25, 140, 91), (45, 256, 21))
+-                    or provider_clients is not None and (handle, operation) == (4, 91))
++                    or provider_clients is not None and (handle, operation) == (4, 91)
++                    or reload_timing and (partition, handle, operation) == (25, 4, 94))
+             print("SAME_TASK_RESTART", partition, operation, hex(word(task + 12)), flush=True)
+             switched = True
+@@ -5118,5 +5146,5 @@
+                     assert resume == (0x1780a28 if mapping_restart else 0x1780a70)
+                     assert word(task + 0x158) == 0 and saved[:3] == original[:3]
+-                    step = {(25, 140, 91): 12, (5, 129, 91): 8, (12, 1, 185): 128, (2, 4, 91): 7, (49, 4, 91): 7, (49, 4, 94): 30}
++                    step = {(25, 140, 91): 12, (5, 129, 91): 8, (12, 1, 185): 128, (2, 4, 91): 7, (49, 4, 91): 7, (49, 4, 94): 30, (25, 4, 94): 36}
+                     if mapping_restart:
+                         assert saved == original and saved[3] == 74
+@@ -5428,4 +5456,10 @@
+                 if retry_svc:
+                     return events
++                if reload_timing and (partition, handle, operation) == (25, 4, 94):
++                    assert word(task) == word(task + 0x158) == 0 and word(task + 28) == resume == 0x1780a70
++                    assert word(object_record(handle)) == handle << 6 | 1
++                    events.append(dict(event="provider operation completed before switch", task=task,
++                                       handle=handle, operation=operation, status=word(task), output=word(task + 12)))
++                    return events
+                 if reload_timing and (partition, handle, operation) == (45, 256, 21):
+                     assert word(task) == word(task + 0x158) == 0 and task not in fyi_views
