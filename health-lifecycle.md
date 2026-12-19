@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 198 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. [Four native replies](#queued-event-clients-and-replies) let the first two event senders and the monitor client continue. [Nine more event replies](#concurrent-event-and-filesystem-queues) let additional clients start, including VSP and DVI. The [next 101 dispatches](#rsyslog-registration-and-usb-startup) pass rsyslog registration and five PJFS replies before the USB interrupt worker attempts its first unmodeled register store. HEALTH and the EEPROM requester are still waiting. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 199 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. [Four native replies](#queued-event-clients-and-replies) let the first two event senders and the monitor client continue. [Nine more event replies](#concurrent-event-and-filesystem-queues) let additional clients start, including VSP and DVI. The [next 101 dispatches](#rsyslog-registration-and-usb-startup) pass rsyslog registration and five PJFS replies before the USB interrupt worker attempts its first register store. [Another 405 dispatches](#usb-driver-wait-and-health-retry-199) reach the first RTC read. HEALTH is waiting again and the original EEPROM read is still pending. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -69,7 +69,11 @@ flowchart TD
     logChild --> fsReplies[Five PJFS replies and more event traffic]
     fsReplies --> usb[USB Main and EP0 wait on separate semaphores]
     usb --> irq[USB Interrupt reaches first pending MMIO store]
-    irq -.-> deviceWait[Model USB stores and identify operation 153 object]
+    irq --> deviceWait[IODUSB driver wait with no simulated interrupts]
+    deviceWait --> clients[Event and filesystem replies]
+    clients --> retry199[HEALTH lookup 199 returns 138 and rearms timer]
+    retry199 --> rtc[RTC event worker reaches pending read]
+    rtc -.-> next[Model RTC input and follow task selection]
     wait -.-> replyNeeded[Pending I²C reply or error path]
     replyNeeded -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
@@ -291,11 +295,33 @@ The first wait follows 100 `kbbx` log deliveries. The second follows 197 and ent
 
 **Isolated follow-up.** A [separate test](offline/check_provider_syslog.py) executes partition 15 from `0x1a5e0` on a fresh mapping. A write observer records offsets 4 and 12 with values `0x1ff` and `0xffff01ff`. No device read occurs before the next supervisor instruction at `0x1780a24`. A sentinel at local `0x74c68` reaches R0 and R1 is 153. The test stops before that operation. It does not establish the dynamic handle, the register semantics, or whether a pending interrupt would wake the worker.
 
-**Next dependency.** In a separate exploratory continuation, observe the two stores without claiming any hardware effect. Resolve the dynamic handle through the USB task’s own object table and follow the native wait and resulting task selection. Keep an explicit no-interrupt assumption separate from qualification. USB is on this scheduler path. No evidence ties USB readiness directly to `iLOService` publication.
+The [USB continuation](#usb-driver-wait-and-health-retry-199) resolves the handle and follows the native wait. USB is on this scheduler path. No evidence ties USB readiness directly to `iLOService` publication.
 
 **Verification.** The [trace checker](offline/check_provider_syslog_trace.py) joins the previous wait to the selected worker and follows the queue, file, event, USB and timer records. The [emulator checks](offline/provider_syslog.py) validate mappings against guest memory during execution. The existing simulated busy peripheral, board revision four, configuration SRAM and 1,000 µs schedule remain in use. Neither replay requires a host USB or network device.
 
 The fresh cold run preserved the previous 170,334 lines byte for byte. All 171,279 event lines including line feeds have SHA-256 `106545b20d04a13649d96e9bbf851ec869e876da4c2dbe57dcdcfa3469de6200`. The only event difference between two cold runs was the corrected queue reply label. The standalone archive reconstructs the same emulator tree. Ten new tests, the isolated USB slice, all 31 staged lifecycle comparisons, 28 offline tests and nine recovery tests passed.
+
+## USB driver wait and HEALTH retry 199
+
+**Result.** With no simulated USB interrupts the guest finishes the already selected interrupt task’s turn and runs [405 more dispatches](evidence/lifecycle/health-provider-usb.log). The [3,621 additional events](evidence/lifecycle/health-provider-usb.ndjson.gz) include another HEALTH retry while the same two EEPROM requests remain paired. The next unsupported input is a four-byte RTC read. This is a scheduler dependency. Whether the RTC affects service publication is unknown.
+
+**Executed by the guest.** The interrupt worker writes `0x1ff` and `0xffff01ff` to physical addresses `0xc0010004` and `0xc001000c`. Its load from local `0x74c68` supplies handle 136, also used for operations 79 and 78. The task’s slot at `0x234b6480` resolves to object `0x221bfb80` and driver `IODUSB` at `0x200f4490`. Operation 153 queues task `0x234ad000` at priority 199 in state 21. Request `0x234b6180` still has reciprocal links to that object at the final sample. The selected parent sets bit `0x800` at `0xc0010014`. After operation 21 the replay checks all 4,096 page translations from local `0x600000–0x15fffff` to physical `0x83000000–0x83ffffff`.
+
+| Observation | Evidence in this continuation |
+| --- | --- |
+| Event traffic | Twelve initial calls, 16 sends, 21 replies and two single-descriptor completions leave five pending. The queue drains at least once. During a reply the priority 190 VRD client runs ahead of the priority 127 worker, reuses the request to wait on another endpoint and yields back to that worker. |
+| Storage and logging | PJFS completes 27 replies. A 436-byte write spans two translated pages with 180 and 256 bytes. The `bb_nicstats` task delivers 27 messages of 4,164 bytes to BLACKBOX. Internal logging establishes no external network connectivity. |
+| Native retry | At counter 33,352,100 endpoint 186 is still queued. HEALTH obtains status 138 for `iLOService`, rearms timer 66 via operation 70 and waits via operation 153 for another 125 ms. At 33,353,708 the modeled time remaining is 123.392 ms for HEALTH and 650.834 ms for I²C. |
+
+**Emulator assumptions.** The [USB model](offline/provider_usb.py) observes the two stores without peripheral effects. The control register starts at synthetic zero and retains its written value. The scheduler receives no USB interrupt. The inherited 1,000 µs busy schedule advances the model clock by 109,065 µs across this continuation. Higher instruction ceilings for the large mapping and REST events supply no elapsed time. Neither device timing nor real register reset values have been established.
+
+**Next dependency.** After `rtc_service_queue` registration, `rtc_evt` starts at `0x11bd4`. At PC `0x11704` it attempts to read local `0x1f02070`. Descriptor `0x80200ff2` maps the read to `0x80200070`. Execution stops before the read.
+
+**Isolated RTC probe.** Partition 4 tests bit 24 at `0x11708`. Four synthetic words (zero, bit 24 alone, its complement, and all ones) exercise both branches. When set, the first helper ORs mask 1 into local `0x20a08`. When clear, it ORs mask 2. A separate probe of the corresponding second call site clears the opposite mask. Each slice stops before logging. This establishes a bit selector, with no evidence that the input is a calendar value. The actual board value, the meaning of these flags and behavior across the logger call remain unknown. Next, compare both selector states in exploratory continuations without using host wall time.
+
+**Verification.** The [trace checker](offline/check_provider_usb_trace.py) joins the preceding checkpoint to this one, checks the dispatch log, reconstructs queue depth and follows both outstanding waits. The [13 tests](offline/check_provider_usb.py) include synthetic inputs and deliberately inconsistent traces.
+
+A fresh cold run reproduced the first 171,279 event lines and the entire 3,621-line continuation byte for byte. SHA-256 of all 174,900 event lines including line feeds is `c13b56b584b9fa0a15f27b79ce41bb5a258f87e6ae5fb15220e674af2d7b45d8`. The extracted replay archive reconstructed the same emulator sources and passed the comparison against that run. All 31 staged comparisons, 28 offline tests and nine recovery tests passed separately.
 
 ## Startup boundary
 
@@ -550,6 +576,7 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists earlier stopping points and the timing comparison.
 
 ```sh
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-usb
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-syslog
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-queue
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-clients

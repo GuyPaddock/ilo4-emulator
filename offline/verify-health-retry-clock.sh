@@ -34,7 +34,11 @@ provider_receive=false
 receive_mode=exact
 provider_clients=false
 provider_queue=false
-if [[ $checkpoint == --through-provider-queue || $checkpoint == --through-provider-syslog ]]; then
+provider_syslog=false
+if [[ $checkpoint == --through-provider-syslog || $checkpoint == --through-provider-usb ]]; then
+    provider_syslog=true
+fi
+if [[ $checkpoint == --through-provider-queue || $provider_syslog == true ]]; then
     provider_queue=true
 fi
 if [[ $checkpoint == --through-provider-clients || $provider_queue == true ]]; then
@@ -94,14 +98,22 @@ if [[ $provider_queue == true ]]; then
     probes+=(health-provider-queue)
     cp offline/provider_queue.py "$scratch/offline/qualification/"
 fi
-if [[ ${2:-} == --through-provider-syslog ]]; then
+if [[ $provider_syslog == true ]]; then
     probes+=(health-provider-syslog)
     cp offline/provider_syslog.py "$scratch/offline/qualification/"
+fi
+if [[ ${2:-} == --through-provider-usb ]]; then
+    probes+=(health-provider-usb)
+    cp offline/provider_usb.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
-if [[ ${2:-} == --through-provider-syslog ]]; then
+if [[ ${2:-} == --through-provider-usb ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_provider_usb "$firmware"
+fi
+if [[ $provider_syslog == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_provider_syslog "$firmware"
 fi
@@ -146,7 +158,10 @@ compare_trace() {
     fi
 }
 full_log=$log
-if [[ ${2:-} == --through-provider-syslog ]]; then
+if [[ ${2:-} == --through-provider-usb ]]; then
+    compare_trace '^USB_DISPATCH ' health-provider-usb
+fi
+if [[ $provider_syslog == true ]]; then
     compare_trace '^SYSLOG_DISPATCH ' health-provider-syslog
     # Keep earlier diagnostic comparisons exact even if new workers use the same services.
     awk '/^SYSLOG_DISPATCH / {exit} {print}' "$full_log" > "$scratch/through-queue"
@@ -224,7 +239,8 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-syslog_run = sys.argv[2] == "--through-provider-syslog"
+usb_run = sys.argv[2] == "--through-provider-usb"
+syslog_run = usb_run or sys.argv[2] == "--through-provider-syslog"
 queue_run = syslog_run or sys.argv[2] == "--through-provider-queue"
 clients_run = queue_run or sys.argv[2] == "--through-provider-clients"
 receive_run = clients_run or sys.argv[2] == "--through-provider-receive"
@@ -252,6 +268,20 @@ if directories:
         if i2c_run:
             from offline.check_provider_i2c_lifecycle import check_continuation, check_event_history
 
+            if usb_run:
+                from offline.check_provider_usb_trace import check_usb_continuation
+
+                start = 171279
+                with open(sys.argv[1], "rb") as source:
+                    events = (line for line in source if line.startswith(b'{"event":'))
+                    prefix = hashlib.sha256()
+                    for line in islice(events, start):
+                        prefix.update(line)
+                assert prefix.hexdigest() == "106545b20d04a13649d96e9bbf851ec869e876da4c2dbe57dcdcfa3469de6200"
+                check_usb_continuation(rows[170334:start], rows[start:])
+                with gzip.open("evidence/lifecycle/health-provider-usb.ndjson.gz", "rt") as expected:
+                    assert rows[start:] == [json.loads(line) for line in expected]
+                rows = rows[:start]
             if syslog_run:
                 from offline.check_provider_syslog_trace import check_syslog
 
