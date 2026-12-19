@@ -24,7 +24,15 @@ probes=(
     health-longer-window health-cold-readings health-cold-semaphores
     health-cold-timer health-retry-clock
 )
-case ${2:-} in
+limit=320
+third_mode=exact
+checkpoint=${2:-}
+if [[ $checkpoint == --through-provider-directories ]]; then
+    checkpoint=--through-third-directory
+    third_mode=prefix
+    limit=720
+fi
+case $checkpoint in
     '') ;;
     --through-stackvas) probes+=(health-stackvas) ;;
     --through-provider-vfs) probes+=(health-stackvas health-provider-vfs) ;;
@@ -36,15 +44,24 @@ case ${2:-} in
         if [[ $2 == --through-third-directory-500us ]]; then export REPLAY_BUSY_GRID_US=500; fi ;;
     *) echo 'Unknown replay checkpoint' >&2; exit 2 ;;
 esac
+if [[ ${2:-} == --through-provider-directories ]]; then
+    probes+=(health-provider-directories)
+    cp offline/provider_progress.py "$scratch/offline/qualification/"
+    "${REPLAY_PYTHON:-python3}" -B offline/test_provider_progress.py
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
-if [[ ${2:-} == --through-deferred-log || ${2:-} == --through-idle-clock || ${2:-} == --through-third-directory* ]]; then
+if [[ ${2:-} == --through-deferred-log || ${2:-} == --through-idle-clock || $checkpoint == --through-third-directory* ]]; then
     "${REPLAY_PYTHON:-python3}" -B "$scratch/offline/qualification/check_deferred_log.py"
 fi
+if [[ ${2:-} == --through-provider-directories ]]; then
+    PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_split_lookup.py
+fi
 log=$scratch/run.log
-timeout 320 "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
+timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
+    grep -E '^(VFS_CALL|VFS_RETURN|VFS_BUDGET|HEALTH_RETRY_REPLY|PROVIDER_NEXT_PATH|THIRD_PATH|DIRECTORY_HANDOFF) ' "$log" | tail -8 >&2 || true
     tail -12 "$log" >&2
     exit 1
 }
@@ -67,15 +84,15 @@ if [[ -n ${2:-} ]]; then
     if [[ $2 != --through-stackvas ]]; then
         mode=prefix
         provider_mode=exact
-        if [[ $2 == --through-deferred-log || $2 == --through-idle-clock || $2 == --through-third-directory* ]]; then
+        if [[ $2 == --through-deferred-log || $2 == --through-idle-clock || $checkpoint == --through-third-directory* ]]; then
             provider_mode=prefix
             deferred_mode=exact
-            if [[ $2 == --through-idle-clock || $2 == --through-third-directory* ]]; then
+            if [[ $2 == --through-idle-clock || $checkpoint == --through-third-directory* ]]; then
                 deferred_mode=prefix
                 idle_mode=exact
-                if [[ $2 == --through-third-directory* ]]; then
+                if [[ $checkpoint == --through-third-directory* ]]; then
                     idle_mode=prefix
-                    compare_trace '^(ISOLATED_POLL_BRANCH|PROVIDER_PATH|SAME_TASK_RESTART) ' health-third-directory
+                    compare_trace '^(ISOLATED_POLL_BRANCH|PROVIDER_PATH|SAME_TASK_RESTART) ' health-third-directory "$third_mode"
                 fi
                 compare_trace '^(ISOLATED_PROVIDER_CALL|ISOLATED_PROVIDER_TASK|ISOLATED_PROVIDER_SERVICE|SENDER_RESUMED|SEPARATE_REPLY|GPIO_POLL_WAIT|VFS_CALL|PEER_TRANSFER|PEER_BOUNDARY|IDLE_CLOCK) ' health-idle-clock "$idle_mode"
             fi
@@ -87,6 +104,9 @@ if [[ -n ${2:-} ]]; then
 else
     compare_trace "$clock_pattern" health-retry-clock
 fi
+if [[ ${2:-} == --through-provider-directories ]]; then
+    compare_trace '^(ISOLATED_POLL_LIMIT|LOOKUP_SPLIT|REPORT_RESUMED|VFS_BUDGET|VFS_RETURN|VFS_CALL|PROVIDER_NEXT_PATH|DIRECTORY_HANDOFF|PEER_TRANSFER|THIRD_PATH) ' health-provider-directories
+fi
 # Check the kernel event stream separately from the diagnostic lines above.
 "${REPLAY_PYTHON:-python3}" -B - "$log" "${2:-}" <<'PY'
 import json
@@ -95,7 +115,19 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-third = sys.argv[2].startswith("--through-third-directory")
+directories = sys.argv[2] == "--through-provider-directories"
+third = directories or sys.argv[2].startswith("--through-third-directory")
+if directories:
+    from offline.provider_progress import CHECKPOINT, check_provider
+
+    boundary, = [i for i, row in enumerate(rows) if row["event"] == CHECKPOINT]
+    provider_id = rows[boundary]["task"]
+    first_entry = next(i for i, row in enumerate(rows) if row["event"] == "provider directory entry")
+    progress = check_provider(rows[first_entry:], provider_id)
+    assert progress.finished == 6 and progress.attempts == 198
+    reporter, = [row for row in rows if row["event"] == "PJFS child activated" and row["name"] == "report_diags"]
+    followup = rows[boundary+1:]
+    rows = rows[:boundary]
 idle_clock = third or sys.argv[2] == "--through-idle-clock"
 if third:
     service_index, = [i for i, r in enumerate(rows) if r["event"] == "native single-page service copy" and r["length"] == 276]
@@ -369,4 +401,55 @@ if third:
     assert extra[-2]["remaining_q32"] == 1 << 29 and extra[-2]["handle"] == 49
     assert extra[-1]["event"] == "idle clock delivery" and extra[-1]["now"] < extra[-2]["deadline"]
     print(f"Verified replay at {grid} us with {count} modeled busy samples, 66 HEALTH retries and the third VFS cycle.")
+if directories:
+    assert (reporter["handle"], reporter["priority"]) == (87, 120)
+    assert len({task, reporter["child"], provider_id}) == 3
+    for actor, timer, repeats in ((task, 66, 130), (reporter["child"], 91, 38)):
+        replies = 0
+        waiting = False
+        for row in followup:
+            if row.get("task") != actor:
+                continue
+            if row["event"] == "runtime resource lookup reply":
+                assert not waiting and (row["name"], row["response_word"]) == ("iLOService", 138)
+                waiting = True
+                replies += 1
+            if row["event"] in wait_types:
+                assert waiting and (row["handle"], row["remaining_q32"]) == (timer, 1 << 29)
+                waiting = False
+        assert not waiting and replies == repeats
+    resumed = [r for r in followup if r["event"] == "scheduled PJFS reporter after timer wait"]
+    assert len(resumed) == 38 and all((r["task"], r["priority"], r["handle"]) ==
+                                     (reporter["child"], reporter["priority"], reporter["handle"]) for r in resumed)
+    split = [r for r in followup if r["event"] == "runtime resource lookup reply" and "first_page" in r]
+    assert [(r["partition"], r["descriptor"] % 4096) for r in split] == [(45, 0xfe8), (11, 0xfbc), (48, 0xfe0)]
+    assert all(r["name"] == "MRFYIRAM" and r["response_word"] == 0 and r["first_page"] != r["second_page"]
+               and r["cursor"] == r["descriptor"] + 264 for r in split)
+    switches = [r for r in followup if r["event"] == "native task switch"]
+    assert len(switches) == 5052 and all(r["task"] != r["next_task"] for r in switches)
+    # Reuse the device's task identity from before the third checkpoint. Every
+    # poll requests a native delay. Only direct blocks into Idle get a grid sample.
+    stream = iter(r for r in followup if r.get("task") == device and r["event"] in
+                  (*wait_types, "modeled peripheral busy", "modeled idle sample", "idle clock delivery"))
+    delivered = 0
+    for index in range(count, 17171):
+        poll, wait = next(stream), next(stream)
+        assert poll["event"] == "modeled peripheral busy" and poll["index"] == index
+        assert wait["event"] in wait_types and (wait["handle"], wait["remaining_q32"]) == (55, 4294)
+        if wait["event"] == "timer blocked into idle":
+            sample, irq = next(stream), next(stream)
+            assert sample["event"] == "modeled idle sample" and irq["event"] == "idle clock delivery"
+            assert 0 < sample["delay"] == sample["counter"] - sample["base"] <= grid
+            assert irq["counter"] == sample["counter"] and irq["now"] - sample["health_deadline"] <= 4295
+            delivered += 1
+    assert next(stream, None) is None and delivered == 15877
+    previous = clocks[-1]
+    for row in followup:
+        if row["event"] == "idle clock delivery":
+            assert row["now"] >= row["deadline"] and row["counter"] > previous["counter"]
+            assert row["now"] > previous["now"]
+            previous = row
+    transfers = [r for r in followup if r["event"] == "native single-page service copy"]
+    assert [(r["reply"], r["length"], r["declared"]) for r in transfers] == [(0, 20, 20), (1, 280, 276)] * 3
+    print("Verified 196 HEALTH retries, 38 separate reporter retries, 198 VFS attempts and entry to 0x1f10c.")
 PY

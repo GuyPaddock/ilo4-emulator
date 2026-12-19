@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 66 retries. Its provider has timed out twice and reached the third directory, `i:/vol0/kerberos`. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same provider wait. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 196 retries. Its provider has [returned from all six directory calls](#after-all-six-directory-calls) and entered the next routine at `0x1f10c`. Each directory's VFS lookup timed out. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -47,8 +47,9 @@ flowchart TD
     peerTraffic --> device[Partition 6 polls a modeled busy device]
     device --> timeout2[Second VFS timeout returns 209]
     timeout2 --> kerberos[Two PJFS exchanges and third VFS cycle]
-    kerberos -.-> rest[Three additional directory calls identified separately]
-    rest -.-> constructors[Four intervening calls and task constructor identified in isolation]
+    kerberos --> rest[Three more directory calls and sixth VFS timeout]
+    rest --> nextCall[Provider enters 0x1f10c]
+    nextCall -.-> constructors[Return and three further calls before the task constructor]
     constructors -.-> child[Pending VascomMsgSvcIlo launch]
     child -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
@@ -91,10 +92,10 @@ STACKVAS requests `i:/vol0/cfg/ipv6_et0.bin`. The first command 8 reply has word
 |---|---|---|
 | `0x100e4` | `cfg` | First VFS timeout observed |
 | `0x100ec` | `certs` | Second VFS timeout observed |
-| `0x100f4` | `kerberos` | Commands 6 and 4 complete, two VFS attempts observed |
-| `0x100fc` | `kerberos/ticket` | Pending |
-| `0x10104` | `kerberos/rcache` | Pending |
-| `0x1010c` | `kerberos/certs` | Pending |
+| `0x100f4` | `kerberos` | Third VFS timeout observed |
+| `0x100fc` | `kerberos/ticket` | Fourth VFS timeout observed |
+| `0x10104` | `kerberos/rcache` | Fifth VFS timeout observed |
+| `0x1010c` | `kerberos/certs` | Sixth VFS timeout observed |
 
 **Scheduler checks.** The first wait of the second cycle marks 3,994 native task-switch records and 160 completed PJFS reply records. Twenty interrupted supervisor calls restart, including 17 PJFS operation 185 restarts that advance R3 by 128 bytes each. The kernel can save the supervisor instruction itself as the return PC and advance R3. The replay checks the instruction, register changes and resumed frame. Four timer arms and their waits occur in different dispatches. Both operations must reference the same deadline. The second VFS cycle arms timer 49 for 125 ms, with approximately 120 ms remaining at the wait. A semaphore can transfer to its queued waiter while another task is scheduled first. The replay checks the waiter’s eventual return and ownership. It also checks delivery of a 40-byte platform reply in the higher-priority client’s context. The platform selector reads reuse modeled boot bytes. For 22 further PMCI suspensions, the trace records the saved register values, including nonzero results. Their individual service effects remain unqualified.
 
@@ -133,9 +134,28 @@ For the first 51 polls the existing clock rules apply. From index 51 onward, onl
 
 **Negative checks.** On the 1,000 µs trace, ten individual changes to event data were rejected. These covered the same-task return PC, saved R3, injected delay, poll index, declared length, VFS return code, pathname, interval count, remaining budget and reply length. These tests check the verifier’s sensitivity to changed records. They do not independently validate the board model.
 
-**Open questions.** One peer response reports a transfer of 280 bytes against a destination descriptor field of 276. The replay checks translated page bounds, bytes, reported count, cursor and pairing for this specific exchange. The meaning of the discrepancy remains unresolved. It is excluded from claims of buffer correctness. The next startup dependency is the remainder of the third VFS cycle. Keep the peer busy model explicit and check for an earlier worker timeout or a changed scheduler dependency before assuming the other three directory calls execute.
+**Open questions.** One peer response reports a transfer of 280 bytes against a destination descriptor field of 276. The replay checks translated page bounds, bytes, reported count, cursor and pairing for this specific exchange. The meaning of the discrepancy remains unresolved. It is excluded from claims of buffer correctness.
 
-**Separate constructor probes.** In a fresh mapping, single-instruction probes check the calls at `0x110a0` through `0x110b4`. After the directory routine, four call sites target `0x1f10c`, `0x1d230`, `0x16f54` and `0x19af8` before the call to `0x13768`. With synthetic selector values zero and one, this last routine reaches different constructor entry points with identical task arguments. The name is `VascomMsgSvcIlo`, entry `0x136b0`, priority 127 and stack size 4,352 bytes. A separate probe within that child checks the later `iLOService` call with handler `0x13178`, 16 KiB stack and 268-byte request and response sizes. None of the intervening calls is assumed to succeed. The cold execution has yet to reach them.
+### After all six directory calls
+
+In the [extended replay](evidence/lifecycle/health-provider-directories.log), the same provider task enters `0x10070` six times with the independently observed arguments and return addresses. On each path PJFS processes commands 6 and 4, then the VFS helper makes 33 unsuccessful lookups separated by 32 sleep requests. The six helper returns are all 209. These calls establish the timeout path. They give no evidence of directory creation or underlying storage health.
+
+After the sixth timeout the provider returns to `0x110a4` and enters `0x1f10c` with the same stack pointer and LR `0x110a8`. Execution stops before the first instruction of that callee. The [observer](offline/provider_progress.py) checks the ordered events and the [emulator changes](evidence/lifecycle/health-provider-directories.diff) check the current task. No helper result or service endpoint is supplied to reach the boundary.
+
+| Observation | Third-directory checkpoint | Entry at `0x1f10c` |
+|---|---:|---:|
+| Native task switches | 5,807 | 10,859 |
+| HEALTH retries after the initial request | 66 | 196 |
+| Provider VFS attempts | 68 | 198 |
+| Busy polls under the 1,000 µs schedule | 439 | 17,171 |
+
+**Peer tasks.** The PJFS reporter `report_diags` resumes at its recorded priority of 120. Its 38 service lookups return 138. Each leads to a 125 ms wait on timer 91. HEALTH uses timer 66 and the provider uses timer 49. The reporter’s lookups are counted separately. Three `MRFYIRAM` lookups in partitions 45, 11 and 48 require inspecting two stack pages. The verifier follows each translation and checks both pages, the allocated reference and the returned cursor. The 280-byte reply against a field of 276 recurs three more times. Its interpretation remains open.
+
+**Peripheral limit.** In an isolated execution, the ARM comparison takes the loop branch with R6 at 129,999,999 and selects the status-7 path at 130,000,000. The comparison measures iterations. Elapsed hardware time is unknown. R6 reaches 17,170 in the continuous run. The device stays busy by construction. The simulated clock and absent backing store leave real latency and completion unresolved.
+
+**Reproduction.** A fresh cold replay from the packaged sources matched the checkpointed development run across all 160,718 structured events. The SHA-256 of the fresh trace's JSON event lines, each followed by LF, was `fa322c66d8effb09d91f86a2f767b11b93b80ee554c1566b3434aa833541ee54`. The verifier rejected ten individual changes to copies of the late events, covering the return address, directory pointer, reporter reply, priority and timer, clock delay, poll index, declared transfer length, timeout status and cross-page cursor. These checks establish reproducibility under the chosen inputs. Physical timing and the meaning of the 276-byte field remain open.
+
+**Separate constructor probes.** In a fresh mapping, single-instruction probes check the calls at `0x110a0` through `0x110b4`. After the directory routine, four call sites target `0x1f10c`, `0x1d230`, `0x16f54` and `0x19af8` before the call to `0x13768`. With synthetic selector values zero and one, this last routine reaches different constructor entry points with identical task arguments. The name is `VascomMsgSvcIlo`, entry `0x136b0`, priority 127 and stack size 4,352 bytes. A separate probe within that child checks the later `iLOService` call with handler `0x13178`, 16 KiB stack and 268-byte request and response sizes. The next step is to follow the first callee from the continuous entry. None of the four returns, the constructor or service publication is established by the cold replay.
 
 **Verifier checks.** Five temporary copies of the full trace were altered individually. The verifier rejected a missing VFS sleep, an incorrect helper result, a wrong timer duration, a missing supervisor restart and an incorrect directory path. The archived evidence contains the original observations.
 
@@ -389,9 +409,10 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 
 ## Reproduction
 
-For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists the five earlier stopping points and the timing comparison.
+For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists earlier stopping points and the timing comparison.
 
 ```sh
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-directories
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-third-directory
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-third-directory-500us
 ```

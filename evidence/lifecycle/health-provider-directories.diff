@@ -1,0 +1,378 @@
+--- a/offline/qualification/check_busy_poll.py
++++ b/offline/qualification/check_busy_poll.py
+@@ -38,6 +38,21 @@
+         if value & 2:
+             assert cpu.reg_read(UC_ARM_REG_LR) == 0x10628 and cpu.reg_read(UC_ARM_REG_R0) == 1
+         print("ISOLATED_POLL_BRANCH", value, hex(end), flush=True)
++    # Reuse only the last isolated mapping. The cold machine does not receive synthetic register values.
++    check_poll_limit(cpu)
++
++
++def check_poll_limit(cpu: Uc) -> None:
++    """Check both sides of the stock busy-loop limit without entering the delay service."""
++    bound, = struct.unpack("<I", cpu.mem_read(0x10910, 4))
++    assert bound == 130_000_000
++    for index, end in ((0, 0x10604), (bound - 1, 0x10604), (bound, 0x10640), (bound + 1, 0x10640)):
++        cpu.reg_write(UC_ARM_REG_R6, index)
++        cpu.emu_start(0x10628, end, count=6)
++        assert cpu.reg_read(UC_ARM_REG_PC) == end
++        assert cpu.reg_read(UC_ARM_REG_R6) == index + 1
++        assert cpu.reg_read(UC_ARM_REG_R0) == (7 if index >= bound else bound)
++        print("ISOLATED_POLL_LIMIT", index, hex(end), cpu.reg_read(UC_ARM_REG_R0), flush=True)
+
+
+ def map_busy_board(guest, page, task, events):
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -59,6 +59,7 @@
+     service_endpoint: int
+     linked_semaphore: int
+     packet: bytes
++    following: int = 0
+
+     @classmethod
+     def capture(cls, cpu: Uc, guest: Uc, task: int, prefix: int, local: int, physical: int,
+@@ -142,7 +143,6 @@
+         # Later stock peers can ask for an unlisted name. The completion check still
+         # requires the native descriptor to prove absence or a recognized reference.
+         assert (linked or length <= 64 and (name in allowed or observe_cold_absence))
+-        assert page[offset + 16:offset + 32] == bytes(16)
+         free_handles = ()
+         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+         if observe_cold_absence and name in ("romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService"):
+@@ -157,12 +157,32 @@
+                 assert word(cpu, endpoint) & 63 == 2
+                 peer = word(cpu, endpoint + 16)
+                 assert word(cpu, peer) & 63 == 2 and word(cpu, peer + 16) == endpoint
+-        if name in PHYSICAL_RESOURCES or name in ROOT_DEVICE_DRIVERS or name == "CONGKIMG" or endpoint or linked:
++        returns_object = name in PHYSICAL_RESOURCES or name in ROOT_DEVICE_DRIVERS or name == "CONGKIMG" or endpoint or linked
++        # A reply can straddle the boundary itself or refer to an output slot on the following page.
++        following = 0
++        second = local - offset + 4096
++        crosses = offset + 32 > 4096
++        if returns_object:
++            nested, = struct.unpack("<I", guest.mem_read(prefix + local + 36, 4))
++            assert bottom <= nested <= top - 16
++            crosses |= offset + 48 > 4096 or nested >= second
++        if crosses:
++            from initial_task_services import page_descriptor
++            assert observe_cold_absence and offset <= 4080 and second <= payload < second + 4096
++            pte = page_descriptor(cpu, prefix + second)
++            following = pte & ~4095
++            assert pte & 4095 == 0xffe and following and following != physical
++            continuation = guest.mem_read(prefix + second, 4096)
++            assert cpu.mem_read(following, 4096) == continuation
++            page.extend(continuation)
++            print("LOOKUP_SPLIT", partition, name, hex(local), hex(physical), hex(following), flush=True)
++        assert page[offset + 16:offset + 32] == bytes(16)
++        if returns_object:
+             namespace = word(cpu, task + 0x78)
+             free_handles = tuple(handle for handle, slot in namespace_slots(cpu, namespace)
+                                  if word(cpu, slot) == handle << 6)
+             assert free_handles
+-        return cls(name, local, physical, page, free_handles, endpoint, linked, packet)
++        return cls(name, local, physical, page, free_handles, endpoint, linked, packet, following)
+
+     def complete(self, cpu: Uc, task: int, request: int, partition: int,
+                  include_physical_reference: bool = False) -> dict[str, int | str]:
+@@ -175,10 +195,13 @@
+                 or self.service_endpoint or self.linked_semaphore):
+             status = 0
+             kind, nested, length, done = struct.unpack_from("<4I", self.expected, offset + 32)
+-            assert (kind, length, done) == (5, 0, 0) and nested // 4096 == self.descriptor // 4096
+-            assert struct.unpack_from("<4I", self.expected, nested % 4096) == (130, 0, 0, 0)
++            assert (kind, length, done) == (5, 0, 0)
++            slot_offset = nested - (self.descriptor & ~4095)
++            assert 0 <= slot_offset <= len(self.expected) - 16 and nested % 4096 <= 4080
++            slot_page = self.physical if slot_offset < 4096 else self.following
++            assert struct.unpack_from("<4I", self.expected, slot_offset) == (130, 0, 0, 0)
+             namespace = word(cpu, task + 0x78)
+-            handle = word(cpu, self.physical + nested % 4096 + 4)
++            handle = word(cpu, slot_page + nested % 4096 + 4)
+             assert handle in self.free_handles
+             slot = local_slot(cpu, namespace, handle)
+             assert word(cpu, slot) == handle << 6 | 1 and word(cpu, slot + 16) == namespace
+@@ -206,14 +229,21 @@
+                 encoded_name = self.name.encode("ascii") + bytes(1)
+                 assert cpu.mem_read(row[4], len(encoded_name)) == encoded_name
+                 assert row[2:4] == struct.unpack("<2I", cpu.mem_read(target + 24, 8)) == (lower, upper)
+-            struct.pack_into("<4I", self.expected, nested % 4096, 130, handle, 0, 1)
++            struct.pack_into("<4I", self.expected, slot_offset, 130, handle, 0, 1)
+             cursor = nested + 16
+         struct.pack_into("<4I", self.expected, offset + 16, 0, status, 1024, 1)
+-        if word(cpu,request+36)!=cursor or cpu.mem_read(self.physical,4096)!=self.expected:
+-            print("LOOKUP_MISMATCH",partition,hex(task),self.name,hex(cursor),hex(word(cpu,request+36)),[(i,x,y) for i,(x,y) in enumerate(zip(self.expected,cpu.mem_read(self.physical,4096))) if x!=y][:24],flush=True)
+-        assert word(cpu, request + 36) == cursor and cpu.mem_read(self.physical, 4096) == self.expected
++        actual = cpu.mem_read(self.physical, 4096)
++        if self.following:
++            actual.extend(cpu.mem_read(self.following, 4096))
++        if word(cpu, request + 36) != cursor or actual != self.expected:
++            differences = [i for i, (a, b) in enumerate(zip(actual, self.expected)) if a != b]
++            print("LOOKUP_MISMATCH", partition, hex(task), self.name, hex(cursor),
++                  hex(word(cpu, request + 36)), differences[:24], flush=True)
++        assert word(cpu, request + 36) == cursor and actual == self.expected
+         reply = dict(event="runtime resource lookup reply", task=task, partition=partition,
+                     name=self.name, descriptor=self.descriptor, response_word=status)
++        if self.following:
++            reply.update(first_page=self.physical, second_page=self.following, cursor=cursor)
+         if self.name in ROOT_DEVICE_DRIVERS or self.name == "CONGKIMG" or self.service_endpoint or self.linked_semaphore or (
+                 (include_physical_reference or self.name == "MRDOWNLOAD") and self.name in PHYSICAL_RESOURCES):
+             reply.update(handle=handle, reference=slot, target=target)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -11,6 +11,7 @@
+                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
+                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
+
++from provider_progress import CHECKPOINT, DIRECTORY_ENTRY, HANDOFF, NEXT_CALL, NEXT_ENTRY, PATH_BYTES
+ from cold_i2c_startup import BOARD_LOCAL, I2C_DEVICE_NAMES, I2C_WORKER_ENTRY, ColdI2cStartup
+ from cold_startup_peers import (
+     SVCSILO_BOARD_COUNTER_READS, SVCSILO_PLATFORM_VIEWS, BlackboxNotification, DeferredLog, GpioStartupProbe,
+@@ -554,7 +555,9 @@
+     ownership = {}
+     vfs_round = 0
+     pending_sender = 0
+-    for _ in range((192 if svcsilo_board_word is not None else 16) * len(tasks)):
++    reached_third_wait = False
++    # The busy device still executes every poll. Bound the extra four directory cycles.
++    for _ in range((1024 if svcsilo_board_word is not None else 16) * len(tasks)):
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+         partition = tasks[active]
+         if active == pending_sender:
+@@ -623,7 +626,7 @@
+                                        xeplat_selector=platform_selector, platform_task=platform_child,
+                                        platform_attributes=platform_attributes if platform_selector is not None else None,
+                                        platform_receives=platform_receives if platform_queue_registered else None,
+-                                       xeplat_endpoint=platform_endpoint, root_switch_expected=active == platform_reporter,
++                                       xeplat_endpoint=platform_endpoint, root_switch_expected=active == platform_reporter and not after_rdp_reply,
+                                        health_platform_reply=health_platform_reply if active == health else None,
+                                        cold_i2c=cold_i2c if partition == 9 else None,
+                                        after_health_platform_reply=cold_i2c is not None,
+@@ -905,7 +908,7 @@
+                     retry_ready = False
+                     retry_count += 1
+                     print("HEALTH_RETRY_REPLY", hex(active), row["descriptor"], status, flush=True)
+-                    assert retry_count <= 66
++                    assert retry_count <= 256
+             if active == health and name == "BLACKBOX" and health_platform_reply is not None:
+                 reads = [entry["offset"] for entry in turn if entry["event"] == "native HEALTH platform reply word read"]
+                 assert reads == [0, 4, 8, 12, 16] and status == 138
+@@ -1014,14 +1017,23 @@
+             retry_intervals["debug_fyi"] = 1 << 29
+             events.append(dict(event="exploratory svcsILO startup register input",
+                                physical=0x802f002c, value=svcsilo_board_word))
+-        if vfs_round == 3 and active == provider and any(r["event"] == "timer blocked into idle" for r in turn):
++        if (not reached_third_wait and vfs_round == 3 and active == provider
++                and any(r["event"] == "timer blocked into idle" for r in turn)):
+             assert not (pending_pjfs or interrupted_timers or restarts or ownership or deferred_repost)
+             assert not (reply_pages or deferred_logs or pending_sender)
+             assert retry_deadline > q32(cpu, 0x200ef3dc) and not retry_ready
+             assert int.from_bytes(cpu.mem_read(health + 0x158, 4), "little") == 21
+             print("THIRD_PATH", retry_count, vfs_round, hex(provider), hex(retry_deadline), flush=True)
++            assert retry_count == 66
++            events.append(dict(event=CHECKPOINT, task=provider, retries=retry_count))
++            reached_third_wait = True
++        if turn[-1]["event"] == HANDOFF:
++            assert reached_third_wait and active == provider and vfs_round == 6
++            assert int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little") == provider
++            assert not pending_pjfs and provider not in pending_retries
++            print("DIRECTORY_HANDOFF", retry_count, vfs_round, hex(provider), flush=True)
+             return events
+-    raise AssertionError(f"Cold startup did not reach the third directory wait. Last event was {events[-1]!r}")
++    raise AssertionError(f"Provider directory replay exhausted its budget. Last event was {events[-1]!r}")
+
+
+ def check_runtime_retries(cpu: Uc, image: bytes, partitions: int, dram_base: int,
+@@ -1932,6 +1944,23 @@
+         assert partition == 8 and tcpip_endpoint
+         health_platform_reply.observe_reads(cpu, guest, prefix, task, events)
+     if partition == 25 and after_rdp_reply:
++        def observe_directory(machine: Uc, pc: int, size: int, data: object) -> None:
++            lr = machine.reg_read(UC_ARM_REG_LR)
++            sp = machine.reg_read(UC_ARM_REG_SP)
++            if pc == DIRECTORY_ENTRY:
++                events.append(dict(event="provider directory entry", task=task, pc=pc, lr=lr,
++                                   pointer=machine.reg_read(UC_ARM_REG_R0)))
++            elif pc == NEXT_CALL:
++                events.append(dict(event="provider directory routine returned", task=task, pc=pc, sp=sp))
++            elif lr == NEXT_CALL + 4:
++                assert pc == NEXT_ENTRY and word(0x203b5b4c) == task
++                assert events[-1]["event"] == "provider directory routine returned"
++                events.append(dict(event=HANDOFF, task=task, pc=pc, lr=lr, sp=sp))
++                machine.emu_stop()
++
++        for point in (DIRECTORY_ENTRY, NEXT_CALL, NEXT_ENTRY):
++            guest.hook_add(UC_HOOK_CODE, observe_directory, begin=point, end=point)
++
+         def observe_filesystem(machine: Uc, pc: int, size: int, data: object) -> None:
+             remaining = machine.reg_read(UC_ARM_REG_R5)
+             limit = machine.reg_read(UC_ARM_REG_R7)
+@@ -2236,7 +2265,7 @@
+         page = address & ~4095
+         current = word(0x203b5b4c)
+         if after_rdp_reply and machine is cpu and ((partition, handle, operation) in (
+-                (5, 135, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
++                (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
+                 (partition, handle, operation) == (6, 55, 153) and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8))):
+             pc = machine.reg_read(UC_ARM_REG_PC)
+             if pc == 0x200a38a0:
+@@ -2246,7 +2275,7 @@
+                 assert address & 0x1ffffff == word(cpu.reg_read(UC_ARM_REG_R7) + 36)
+             else:
+                 assert service_copy is None and ready_tasks is not None
+-                expected = {(6, 55): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
++                expected = {(6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
+                 if partition == 22:
+                     assert object_record(handle) in (cpu.reg_read(UC_ARM_REG_R6), cpu.reg_read(UC_ARM_REG_R7))
+                     if operation == 59:
+@@ -2648,12 +2677,18 @@
+                 return True
+             path_ptr, length = struct.unpack_from("<2I", client.page, client.descriptor % 4096 + 20)
+             assert address & 0x1ffffff == path_ptr and path_ptr % 4096 + length <= 4096
+-            assert ready_tasks and (ready_tasks[client.task], length) in ((28, 20),(28, 24),(2,12),(2,25))
++            if ready_tasks[client.task] == 25:
++                assert client.path in PATH_BYTES and length == len(client.path)
++            else:
++                assert (ready_tasks[client.task], length) in ((28, 20), (28, 24), (2, 12), (2, 25))
+             descriptor = page_descriptor(cpu, page)
+             physical = descriptor & ~4095
+             assert descriptor & 4095 in (0xaae, 0xffe) and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+             repost_path = bytes(cpu.mem_read(physical + path_ptr % 4096, length))
+-            assert repost_path == b"i:/vol0/cfg\0" or repost_path.startswith(b"i:/vol0/cfg/") and repost_path.endswith(bytes(1))
++            if ready_tasks[client.task] == 25:
++                assert repost_path == client.path
++            else:
++                assert repost_path == b"i:/vol0/cfg\0" or repost_path.startswith(b"i:/vol0/cfg/") and repost_path.endswith(bytes(1))
+             cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+             return True
+@@ -3040,7 +3075,12 @@
+                 physical = pte & ~4095
+                 assert pte & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+                 assert guest.mem_read(address, length) == cpu.mem_read(physical + pointer % 4096, length) == lookup.packet
+-                cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
++                permissions = 1
++                if lookup.following:
++                    assert page == prefix + (lookup.descriptor & ~4095) + 4096
++                    assert pages[page] == pte and physical == lookup.following
++                    permissions = 3
++                cpu.mem_map_ptr(page, 4096, permissions, ctypes.addressof(dram) + physical - dram_base)
+                 kernel_pages.append(page)
+                 events.append(dict(event="native lookup payload on separate stack page", task=task,
+                                    partition=partition, name=lookup.name, bytes=length))
+@@ -3345,6 +3385,9 @@
+                 if after_rdp_reply:
+                     print("UNMAPPED_TASK", partition, hex(task), hex(guest.reg_read(UC_ARM_REG_PC)), events[-6:], flush=True)
+                 raise
++            if events[-1]["event"] == HANDOFF:
++                assert not traps and guest.reg_read(UC_ARM_REG_PC) == NEXT_ENTRY
++                return events
+             if readings_probe is not None and readings_probe.initialization_done:
+                 assert word(0x203b5b4c) == task
+                 events.append(dict(event="native HEALTH device readings initialized", task=task,
+@@ -3722,16 +3765,19 @@
+                     print("STACKVAS_SEND", hex(local), command, header[13], path_length, data_length, flush=True)
+                 if is_ilo_directory_request and header[0] == 6:
+                     path_length = rows[1][2]
+-                    assert path_length in (12, 14, 17)
++                    assert path_length in {len(path) for path in PATH_BYTES}
+                 if is_ilo_directory_request and header[0] == 4:
+                     path_length, command = 0, 4
+                 assert [(kind, size, done) for kind, _, size, done in rows] == [
+                     (1, 72, 0), (1, path_length, 0), (1, 0, 0), (65, data_length, 0), (1, 16, 0), (129, capacity, 0)]
+                 assert (header[0], header[6], header[15], header[17]) == (command, rows[1][1], path_length, capacity+data_length)
+                 filesystem_path = bytes(guest.mem_read(prefix + rows[1][1], path_length)) if path_length else b""
+-                if is_ilo_directory_request and path_length == 17:
+-                    assert partition == 25 and filesystem_path == b"i:/vol0/kerberos\0"
+-                    print("PROVIDER_PATH", filesystem_path, flush=True)
++                if is_ilo_directory_request and command == 6:
++                    assert filesystem_path in PATH_BYTES
++                    if filesystem_path == b"i:/vol0/kerberos\0":
++                        print("PROVIDER_PATH", filesystem_path, flush=True)
++                    elif path_length > 17:
++                        print("PROVIDER_NEXT_PATH", filesystem_path, flush=True)
+                 elif path_length == 14:
+                     assert filesystem_path == b"i:/vol0/certs\0" and partition == 25
+                 elif path_length == 25:
+@@ -4069,7 +4115,11 @@
+                 assert guest.mem_read(prefix + payload + 13, len(name)) == name
+                 events.append(dict(event="named ResourceManager request", partition=partition, task=task,
+                                    handle=handle, descriptor=local, name=name.decode("ascii")))
+-            if ready_tasks is not None and partition == 12 and (handle, operation) == (5, 152):
++            is_reporter = (after_rdp_reply and partition == 12 and pjfs_parent
++                           and task == word(local_slot(cpu, word(pjfs_parent + 0x78), 87) + 16))
++            if is_reporter and (handle, operation) == (5, 152):
++                assert resource_lookup.name == HEALTH_ILO_SERVICE
++            if ready_tasks is not None and partition == 12 and not is_reporter and (handle, operation) == (5, 152):
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 kind, payload, length, reserved = struct.unpack("<4I", guest.mem_read(prefix + local, 16))
+                 if kind == 1:
+@@ -4248,7 +4298,7 @@
+                 guest.context_restore(cpu.context_save())
+                 guest.mem_protect(prefix + synthetic_sram.local, 4096, 3)
+                 continue
+-            reporter_wait = (after_filesystem and partition == 12 and (handle, operation) == (91, 153)
++            reporter_wait = (not is_reporter and after_filesystem and partition == 12 and (handle, operation) == (91, 153)
+                              and task == word(local_slot(cpu, word(pjfs_parent + 0x78), 87) + 16))
+             idle_timer_wait = expect_idle and operation == 153 and word(object_record(handle)) & 63 == 7
+             xeplat_listen = (expect_idle or is_cold_platform_task and server) and partition == 17 and (handle, operation) == (1, 56)
+@@ -4582,13 +4632,23 @@
+                     if after_rdp_reply and ready_tasks.get(selected) == 5 and entry == 0x1780a28:
+                         if cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)) == b"vrd_disable":
+                             expected_priority = 190
++                    if after_rdp_reply and ready_tasks.get(selected) == 12 and entry == 0x1780a28:
++                        if cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)) == b"report_diags":
++                            namespace = word(pjfs_parent + 0x78)
++                            reporter = local_slot(cpu, namespace, 87)
++                            assert word(reporter) == 87 << 6 | 6 and word(reporter + 16) == selected
++                            assert word(selected + 0x78) == namespace
++                            expected_priority = 120
++                            events.append(dict(event="scheduled PJFS reporter after timer wait", task=selected,
++                                               pc=entry, handle=87, counter=dispatch_counter, priority=word(selected + 0x90)))
++                            print("REPORT_RESUMED", hex(selected), hex(entry), hex(task), dispatch_counter, flush=True)
+                     priority = word(selected + 0x90)
+                     assert word(selected + 0x158) == 0
+                     if priority != expected_priority:
+                         print("DISPATCH_PRIORITY", hex(task), partition, handle, operation, hex(selected),bytes(cpu.mem_read(word(selected+0xc4),word(selected+0xc8))),priority,expected_priority,word(selected+0x98),hex(word(selected+28)),flush=True)
+                     assert priority == expected_priority or (retry_waiter_priorities is not None
+                                                              and priority == retry_waiter_priorities.get(selected))
+-                    if partition == 12 and (handle, operation) == (5, 152):
++                    if partition == 12 and not is_reporter and (handle, operation) == (5, 152):
+                         assert word(task + 0x118) == request and word(request + 40) == 0
+                         reply_word = word(response + 4)
+                         if sender_packet is not None:
+@@ -5346,7 +5406,7 @@
+                 copied = False
+                 guest.context_restore(cpu.context_save())
+                 continue
+-            if (health_platform or (after_filesystem and partition in (1, 3, 16, 17, 23, 44))) and (handle, operation) == (5, 152):
++            if (health_platform or is_reporter or (after_filesystem and partition in (1, 3, 16, 17, 23, 44))) and (handle, operation) == (5, 152):
+                 assert result == 0 and word(0x203b5b4c) == task
+                 events.append(resource_lookup.complete(cpu, task, request, partition))
+                 if resource_lookup.linked_semaphore or (partition == 1 and resource_lookup.name == "MRFYIRAM"):
+@@ -5411,20 +5471,22 @@
+                 client_partition = ready_tasks[repost_client.task]
+                 print("PJFS_PAIRED", client_partition, command, hex(task), hex(repost_client.task), repr(repost_path), flush=True)
+                 if repost_path:
+-                    assert (client_partition == 28 and command == 8 and len(repost_path) in (20, 24)
++                    assert (client_partition == 25 and command == 6 and repost_path == repost_client.path in PATH_BYTES
++                            or client_partition == 28 and command == 8 and len(repost_path) in (20, 24)
+                             or client_partition == 2 and command in (8, 18) and repost_path == repost_client.path)
+                 else:
+                     assert (client_partition, command) in ((25, 4), (28, 9), (28, 12), (28, 13), (2, 13), (2, 4), (2, 9))
+                 waiting_receives[-1].check_delivery(cpu, repost_client.header, repost_path,
+                                                     repost_client.request, repost_client.descriptor, repost_client.request_data)
+-                label = {18: "STACKVAS command 18", 8: "RDP request", 4: "svcsILO command 4", 9: "RDP command 9", 12: "RDP command 12", 13: "RDP command 13"}[command]
++                label = {6: "svcsILO command 6", 18: "STACKVAS command 18", 8: "RDP request", 4: "svcsILO command 4", 9: "RDP command 9", 12: "RDP command 12", 13: "RDP command 13"}[command]
+                 if client_partition == 2:
+                     label = f"STACKVAS command {command}"
+                 if client_partition == 2 and command == 4:
+                     events.append(dict(event="STACKVAS command 4 delivered", task=repost_client.task, worker=task))
+                 print("PJFS_REPOST", label, hex(task), hex(repost_client.task), flush=True)
+                 events.append(dict(event=f"PJFS repost delivered queued {label}", worker=task,
+-                                   client=repost_client.task, descriptor=repost_client.descriptor))
++                                   client=repost_client.task, descriptor=repost_client.descriptor,
++                                   header_bytes=len(repost_client.header), path_bytes=len(repost_path)))
+                 return events
+             if sram_read and (handle, operation) == (5, 152):
+                 assert result == 0 and name == "MRFYIRAM"
