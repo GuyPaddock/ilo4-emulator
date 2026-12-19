@@ -14,6 +14,11 @@ publication=false
 delivery=false
 event_return=false
 network_wait=false
+peer_queue=false
+if [[ ${2:-} == --through-health-peer-queue ]]; then
+    peer_queue=true
+    set -- "$1" --through-health-network-wait
+fi
 if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
@@ -180,12 +185,20 @@ fi
 if [[ $network_wait == true ]]; then
     probes+=(health-network-wait)
 fi
+if [[ $peer_queue == true ]]; then
+    probes+=(health-peer-queue)
+    cp offline/region_store.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
 if [[ $delivery == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_event_buffers
+fi
+if [[ $peer_queue == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_region_store "$firmware"
 fi
 if [[ ${2:-} == --through-provider-rtc ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
@@ -235,7 +248,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
-    if [[ $network_wait == true ]]; then
+    if [[ $peer_queue == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_peer_queue.py "$log"
+    elif [[ $network_wait == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_health_network_wait.py "$log"
     elif [[ $event_return == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_event_return.py "$log"

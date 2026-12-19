@@ -1,0 +1,94 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -673,4 +673,5 @@
+                                        provider_clients=provider_clients, syslog_phase=syslog_phase or usb_starting or (usb_phase and partition != 37), usb_phase=usb_phase, usb_control=usb_control,
+                                        platform_rpc=platform_rpc if platform_rpc and not platform_rpc.released and (active == health or partition == 46) else None,
++                                       observe_network_retry=active == health and network_waits >= 3,
+                                        released_pages=platform_rpc.pages if active == health and platform_rpc and platform_rpc.released else None,
+                                        reload_timing=bool(platform_rpc), split_arm=interrupted_timers.get(active),
+@@ -811,5 +812,5 @@
+                                deadline=retry_deadline, now=retry_deadline - wait["remaining_q32"],
+                                frame=list(saved_frame), descriptor=inline_event["descriptor"], attempt=attempt))
+-            if network_waits == 3:
++            if network_waits == 8:
+                 assert read_word(cpu, health + 0x158) == 21 and q32(cpu, 0x200ef3dc) < retry_deadline
+                 return events
+@@ -2137,5 +2138,5 @@
+                             deferred_logs: dict[int, DeferredLog] | None = None,
+                             reload_timing=False, split_arm=None, poll_limit: int = 0,
+-                            released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+                             provider_posts: dict | None = None,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+@@ -2313,5 +2314,6 @@
+     usb = None
+     region: StartupRegion | None = None
+-    first_write: bytearray | None = None
++    from region_store import RegionStore
++    first_write: RegionStore | None = None
+     first_verified = False
+     sender_packet: SenderPacket | None = None
+@@ -2326,6 +2328,6 @@
+         nonlocal first_verified
+         if first_write is not None and not first_verified:
+-            assert region is not None and cpu.mem_read(region.physical, 4096) == first_write
+-            assert machine.mem_read(region.page, 4096) == first_write
++            assert region is not None and (region.page, region.physical) == (first_write.page, first_write.physical)
++            first_write.verify(machine, cpu)
+             first_verified = True
+             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
+@@ -3701,6 +3703,10 @@
+             assert machine.reg_read(UC_ARM_REG_PC) == 0x1782b98 and first_write is None
+             region.verify_mapping(cpu)
+-            first_write = bytearray(cpu.mem_read(physical, 4096))
+-            struct.pack_into("<I", first_write, address - page, value)
++            first_write = RegionStore.capture(machine, cpu, prefix, page, physical, address, size, value)
++            if partition == 47:
++                events.append(dict(event="NVDIMM private page fill", task=task, local=address - prefix,
++                                   pc=machine.reg_read(UC_ARM_REG_PC), caller=machine.reg_read(UC_ARM_REG_LR),
++                                   start=machine.reg_read(UC_ARM_REG_R0), length=machine.reg_read(UC_ARM_REG_R2),
++                                   words=list(struct.unpack_from("<4I", first_write.expected, address - page))))
+             protection = 3
+             events.append(dict(event="first region store", address=address, value=value, size=size))
+@@ -3914,4 +3920,19 @@
+         assert word(peer + 16) == dispatched_endpoint
+-
++
++    if observe_network_retry:
++        assert partition == 8 and released_pages
++
++        def network_retry(machine, pc, size, user):
++            name = machine.reg_read(UC_ARM_REG_R7)
++            assert name == 0x1c2e8a8
++            pte = page_descriptor(cpu, (prefix + name) & ~4095)
++            assert pte & 4095 == 0xaae
++            assert cpu.mem_read((pte & ~4095) + name % 4096, 15) == b"NetworkService\0"
++            events.append(dict(event="HEALTH network retry instruction", task=task, pc=pc,
++                               count=machine.reg_read(UC_ARM_REG_R6), name=name,
++                               result=machine.reg_read(UC_ARM_REG_R0)))
++
++        for site in (0x1881864, 0x18818bc):
++            guest.hook_add(UC_HOOK_CODE, network_retry, begin=site, end=site)
+     if partition == 8 and provider_clients is not None:
+         def event_pc(machine, pc, size, user):
+@@ -4170,5 +4191,5 @@
+                 events.append(dict(event="mapped page verified at next request", partition=partition,
+                                    handle=handle, operation=operation, sha256=hashlib.sha256(contents).hexdigest()))
+-                assert contents != first_write
++                assert contents != first_write.expected
+                 if partition in (9, 14, 28, 30):
+                     local=guest.reg_read(UC_ARM_REG_R3)
+@@ -4321,8 +4342,12 @@
+                                                   prefix, (source, handle), 0x6000)
+             if syslog_phase and operation == 21 and (partition == 37 or (
+-                    usb_phase and partition in (4, 36) and word(object_record(handle) + 24) == {4: 0x8000, 36: 0xb000}[partition])):
++                    usb_phase and partition in (4, 36, 47)
++                    and word(object_record(handle) + 24) == {4: 0x8000, 36: 0xb000, 47: 0x5000}[partition])):
+                 from provider_syslog import queue_region, returned
+                 source = guest.reg_read(UC_ARM_REG_R3)
+                 if returned(events, 19, source):
++                    if partition == 47:
++                        assert word(object_record(source) + 52) == word(object_record(handle) + 48) == 0
++                        assert word(object_record(handle) + 60) == 0
+                     region = queue_region(cpu, task, prefix, source, handle, events, dram_base, dram_base + ctypes.sizeof(dram))
+                     dynamic_queue = True
