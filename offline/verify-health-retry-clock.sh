@@ -15,6 +15,11 @@ delivery=false
 event_return=false
 network_wait=false
 peer_queue=false
+eeprom_retry=false
+if [[ ${2:-} == --through-health-eeprom-retry ]]; then
+    eeprom_retry=true
+    set -- "$1" --through-health-peer-queue
+fi
 if [[ ${2:-} == --through-health-peer-queue ]]; then
     peer_queue=true
     set -- "$1" --through-health-network-wait
@@ -189,6 +194,10 @@ if [[ $peer_queue == true ]]; then
     probes+=(health-peer-queue)
     cp offline/region_store.py "$scratch/offline/qualification/"
 fi
+if [[ $eeprom_retry == true ]]; then
+    probes+=(health-eeprom-retry)
+    cp offline/eeprom_reply.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -248,7 +257,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
-    if [[ $peer_queue == true ]]; then
+    if [[ $eeprom_retry == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_retry.py "$log"
+    elif [[ $peer_queue == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_peer_queue.py "$log"
     elif [[ $network_wait == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_health_network_wait.py "$log"

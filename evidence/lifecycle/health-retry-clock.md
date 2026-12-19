@@ -28,6 +28,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-event-return
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-network-wait
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-peer-queue
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-eeprom-retry
 ```
 
 The local HoloShed checkout keeps recurring dependencies in the Git-ignored `.replay-cache/` directory. Use `REPLAY_PYTHON="$PWD/.replay-cache/venv/bin/python"` and `.replay-cache/ilo4_277.bin` there. The original HPE installer `CP046020.scexe` and decoded `app.elf` are retained alongside the image for the separate provenance and lifecycle tests. In the checkout, verify their identities without executing the installer with
@@ -105,3 +106,5 @@ Use `--through-event-delivery` for the four local replies up to the NVDIMM dispa
 Use `--through-health-network-wait` to follow [the SAWBASE binding and two NetworkService retries](health-network-wait.md) after event delivery. This also runs the synthetic transfer checks in `offline/check_event_buffers.py`.
 
 Use `--through-health-peer-queue` for [partition 47 service registration and HEALTH network waits through the eighth wait](health-peer-queue.md). This includes the isolated stock ARM store, sizing and retry checks.
+
+Use `--through-health-eeprom-retry` for the [I²C response, cache retry and STACKVAS callbacks](health-eeprom-retry.md) during HEALTH network waits 8–11.
