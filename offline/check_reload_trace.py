@@ -56,12 +56,21 @@ def verify_scans(rows, retry):
     arms = [r for r in rows if r["event"] == "preempted timer arm"]
     splits = [r for r in rows if r["event"] == "resumed timer operation"]
     assert [r["handle"] for r in arms] == [49, 63, 86, 47]
+    assert len({r["task"] for r in arms}) == 4
+    # Two interrupted timers per delayed reply. Only the first reply spans a prefix change.
+    replies = [i for i, r in enumerate(rows) if r["event"] == "HEALTH received UEFI data"]
+    first, second = replies
+    assert rows.index(splits[1]) < first < rows.index(arms[2]) < rows.index(splits[3]) < second
     for arm, split in zip(arms, splits, strict=True):
         assert arm["duration"] == 1 << 29
         assert (arm["task"], arm["handle"]) == (split["task"], split["handle"])
         assert rows.index(arm) < rows.index(split)
         remaining = rows[rows.index(split) + 1]
-        assert remaining["event"] == WAIT and 0 < remaining["remaining_q32"] < arm["duration"]
+        assert remaining["event"] == WAIT
+        assert (remaining["task"], remaining["handle"]) == (arm["task"], arm["handle"])
+        # The original 125 ms timer has already run for 10 ms, to within one Q32 tick.
+        elapsed = arm["duration"] - remaining["remaining_q32"]
+        assert abs(elapsed - (1 << 32) / 100) <= 1
     assert [r["length"] for r in rows if r["event"] == "UEFI response copied"] == [152] * 3
     assert [(r["query"], r["status"], r["physical"]) for r in rows if r["event"] == "UEFI lookup response"] == [
         (2, 3, 0x22928000), (3, 3, 0x22928000)]
