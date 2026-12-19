@@ -30,6 +30,8 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-peer-queue
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-eeprom-retry
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-split-retries
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-stack-poll
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-log-open
 ```
 
 The local HoloShed checkout keeps recurring dependencies in the Git-ignored `.replay-cache/` directory. Use `REPLAY_PYTHON="$PWD/.replay-cache/venv/bin/python"` and `.replay-cache/ilo4_277.bin` there. The original HPE installer `CP046020.scexe` and decoded `app.elf` are retained alongside the image for the separate provenance and lifecycle tests. In the checkout, verify their identities without executing the installer with
@@ -111,3 +113,5 @@ Use `--through-health-peer-queue` for [partition 47 service registration and HEA
 Use `--through-health-eeprom-retry` for the [I²C response, cache retry and STACKVAS callbacks](health-eeprom-retry.md) during HEALTH network waits 8–11.
 
 Use `--through-health-split-retries` for [HEALTH service lookups interrupted before the timer starts](health-split-retries.md), through wait 23.
+
+Use `--through-health-stack-poll` for the [STACKVAS five-second startup branch](health-stack-poll.md), then `--through-health-log-open` for [all three native log opens and HEALTH wait 30](health-log-open.md). These modes include isolated ARM branch tests.

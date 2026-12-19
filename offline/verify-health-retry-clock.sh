@@ -17,6 +17,16 @@ network_wait=false
 peer_queue=false
 eeprom_retry=false
 split_retries=false
+stack_poll=false
+log_open=false
+if [[ ${2:-} == --through-health-log-open ]]; then
+    log_open=true
+    set -- "$1" --through-health-stack-poll
+fi
+if [[ ${2:-} == --through-health-stack-poll ]]; then
+    stack_poll=true
+    set -- "$1" --through-health-split-retries
+fi
 if [[ ${2:-} == --through-health-split-retries ]]; then
     split_retries=true
     set -- "$1" --through-health-eeprom-retry
@@ -206,9 +216,20 @@ fi
 if [[ $split_retries == true ]]; then
     probes+=(health-split-retries)
 fi
+if [[ $stack_poll == true ]]; then
+    probes+=(health-stack-poll)
+    cp offline/{peer_buffer,provider_logs}.py "$scratch/offline/qualification/"
+fi
+if [[ $log_open == true ]]; then
+    probes+=(health-log-open)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $stack_poll == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_provider_logs "$firmware"
+fi
 if [[ $delivery == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_event_buffers
@@ -265,7 +286,11 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
-    if [[ $split_retries == true ]]; then
+    if [[ $log_open == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_stack_poll.py "$log" --through-log-open
+    elif [[ $stack_poll == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_stack_poll.py "$log"
+    elif [[ $split_retries == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_split_retries.py "$log"
     elif [[ $eeprom_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_retry.py "$log"

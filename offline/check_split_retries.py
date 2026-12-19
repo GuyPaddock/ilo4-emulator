@@ -46,7 +46,7 @@ def check_peer(rows):
     assert positions == sorted(set(positions))
 
 
-def check_dispatch(part, task, attempt, timer, descriptor, counter, resume):
+def check_dispatch(part, task, attempt, timer, descriptor, counter, resume, *, expected_prefixes=None):
     """The switch before the result read occurs before any timer arm for this retry."""
     index = {id(row): i for i, row in enumerate(part)}
     frames = matching(part, RESUME, task=task)
@@ -73,9 +73,14 @@ def check_dispatch(part, task, attempt, timer, descriptor, counter, resume):
         arm, = matching(part, ARM, task=task)
         assert switched["state"] == 0 and switched["resume"] == second["entry"]
         assert switched["next_task"] == part[index[id(lookup)] + 1]["task"] != task
-        assert first["prefix"] == second["prefix"]
+        if expected_prefixes is None:
+            assert first["prefix"] == second["prefix"]
+        else:
+            assert (first["prefix"], second["prefix"]) == expected_prefixes
+        # These physical addresses describe the entry code page, not the reply buffer.
         assert first["physical"] == second["physical"] and first["sha256"] == second["sha256"]
-        assert read["local"] == descriptor + 20 and read["response_word"] == lookup["response_word"]
+        assert read["pc"] == 0x17a3544 and read["local"] == descriptor + 20
+        assert read["response_word"] == lookup["response_word"]
         assert (arm["handle"], arm["record"], arm["remaining_q32"]) == (66, timer, INTERVAL)
         assert arm["board_counter"] == counter
         order = [before, switched, lookup, second, read, after, setup, arm, part[-2]]

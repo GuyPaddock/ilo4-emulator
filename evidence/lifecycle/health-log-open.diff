@@ -1,0 +1,97 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -739,7 +739,2 @@
+         events.extend(turn)
+-        if partition == 2 and network_waits >= 23 and turn[-1]["event"] == "native peer timer wait":
+-            if turn[-1]["remaining_q32"] == 5 << 32:
+-                assert turn[-1]["handle"] == 45 and turn[-1]["task"] == active
+-                assert q32(cpu, 0x200ef3dc) < retry_deadline and read_word(cpu, health + 0x158) == 21
+-                return events
+         if (platform_rpc and (not platform_rpc.released or active == health)
+@@ -939,2 +934,4 @@
+             print("HEALTH_COLD_TIMER", remaining, flush=True)
++            if network_waits == 30:
++                return events
+         for row in turn:
+@@ -2607,3 +2604,3 @@
+         if after_rdp_reply and machine is cpu and ((partition, handle, operation) in (
+-                (17, 84, 66), (20, 64, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
++                (24, 200, 152), (17, 84, 66), (20, 64, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
+                 provider_clients is not None and (partition, handle, operation) == (46, 71, 66)
+@@ -2623,3 +2620,3 @@
+                 assert service_copy is None and ready_tasks is not None
+-                expected = {(17, 84): (17, 20, 4), (20, 64): (20, 17, 4), (46, 71): (46, 17, 152), (17, 115): (17, 46, 292), (25, 172): (25, 9, 1116), (6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
++                expected = {(24, 200): (24, 22, 20), (17, 84): (17, 20, 4), (20, 64): (20, 17, 4), (46, 71): (46, 17, 152), (17, 115): (17, 46, 292), (25, 172): (25, 9, 1116), (6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
+                 if partition == 22:
+@@ -2630,3 +2627,3 @@
+                         client = (word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9) & 0xffffffff
+-                        assert ready_tasks[client] in (5, 9, 23)
++                        assert ready_tasks[client] in (5, 9, 23, 24)
+                         expected = (22, ready_tasks[client], 280)
+@@ -4008,3 +4005,3 @@
+         timer = None
+-        for index in range(256):
++        for index in range(1024 if partition == 24 and reload_timing else 256):
+             resource_lookup: RuntimeLookup | None = None
+@@ -4499,3 +4496,3 @@
+                 if is_ilo_directory_request and header[0] == 12:
+-                    command, path_length, capacity = 12, 0, (18 if header[17] == 18 else 68)
++                    command, path_length, capacity = 12, 0, (header[17] if header[17] in (18, 2048) else 68)
+                 if is_ilo_directory_request and header[0] == 8:
+@@ -6298,3 +6295,3 @@
+                     return events
+-                if (partition, handle, operation) in ((17, 84, 66), (20, 64, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                if (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     copy = next(r for r in reversed(events) if r["event"] == "native single-page service copy")
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -8 +8 @@
+-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
++from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R1, UC_ARM_REG_R0, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R9, UC_ARM_REG_R10
+@@ -54,2 +54,2 @@
+-        assert (kind, done) == (129, 0) and count in (0, 6, 18, 28, 40, 64, 68, 128, 512)
+-        runtime_commands = {0: (4, 6, 8, 9, 13, 14), 6: (12,), 18: (12,), 68: (12,), 28: (18,), 128: (20,)}
++        assert (kind, done) == (129, 0) and count in (0, 6, 18, 28, 40, 64, 68, 128, 512, 2048)
++        runtime_commands = {0: (4, 6, 8, 9, 13, 14), 6: (12,), 18: (12,), 2048: (12,), 68: (12,), 28: (18,), 128: (20,)}
+@@ -164,0 +165,2 @@
++    extra: tuple[int, int, bytes] | None = None
++    extra_seen: bool = False
+@@ -176,0 +179,2 @@
++        extra = None
++        snapshot = worker
+@@ -182 +186 @@
+-            assert length or size in (0, 6, 18, 68)
++            assert length or size in (0, 6, 18, 68, 2048)
+@@ -187 +191,10 @@
+-            assert source // 4096 == receive.descriptor // 4096 and source % 4096 <= 4096 - size
++            assert source // 4096 == receive.descriptor // 4096
++            if source % 4096 + size > 4096:
++                assert index == 5 and size == 2048
++                next_page = (source & ~4095) + 4096
++                prefix = cpu.cpr_read(15, 0, 13, 0, 0, 0, False)
++                pte = page_descriptor(cpu, prefix + next_page)
++                assert pte & 4095 == 0xffe
++                assert pte & ~4095 != receive.physical and pte & ~4095 not in pages
++                extra = next_page, pte & ~4095, bytes(cpu.mem_read(pte & ~4095, 4096))
++                worker = worker + extra[2]
+@@ -200 +213 @@
+-        return cls(receive, worker, pages, length, after_header, header_dest)
++        return cls(receive, snapshot, pages, length, after_header, header_dest, extra=extra)
+@@ -220,0 +234,8 @@
++        if self.extra and address & 0x1ffffff == self.extra[0]:
++            local, physical, prior = self.extra
++            assert pc == 0x200b2fe8 and not self.extra_seen and self.mapped in (3, 4)
++            assert cpu.reg_read(UC_ARM_REG_R1) == address
++            assert page_descriptor(cpu, address) == physical | 0xffe
++            assert cpu.mem_read(physical, 4096) == prior
++            self.extra_seen = True
++            return physical
+@@ -242 +263 @@
+-                    assert client.capacity == self.final_length == 68
++                    assert client.capacity == self.final_length and self.final_length in (68, 2048)
+@@ -263 +284,4 @@
+-        assert self.mapped == 1 + len(touched)
++        assert self.mapped == 1 + len(touched) and bool(self.extra) == self.extra_seen
++        if self.extra:
++            assert cpu.mem_read(self.extra[1], 4096) == self.extra[2]
++            assert cpu.mem_read(receive.physical, 4096) == self.worker_page
