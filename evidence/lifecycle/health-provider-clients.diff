@@ -1,0 +1,287 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -562,6 +562,7 @@
+     pending_sender = 0
+     reached_third_wait = False
+     log_sender = 0
++    provider_clients = None
+     provider_posts = {}
+     provider_endpoint_wait = None
+     # The busy device still executes every poll. Bound the extra four directory cycles.
+@@ -623,7 +624,10 @@
+         if health_wait_reported and active == platform_child:
+             platform_selector = int.from_bytes(cpu.mem_read(0xd1000001, 2), "little")
+         is_exploratory_provider = health_wait_reported and active == provider
++        if provider_clients is not None:
++            provider_clients.observe_posts(provider_posts)
+         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox, reply_pages=reply_pages,
++                                       provider_clients=provider_clients,
+                                        deferred_logs=deferred_logs, provider_posts=provider_posts,
+                                        poll_limit=retry_deadline if partition == 6 else 0,
+                                        ready_tasks=tasks, readings_lookup=cold_mutex_lookup if active == health else None, after_client_retries=True, after_filesystem=True,
+@@ -1113,7 +1117,12 @@
+             assert turn[-1]["event"] == "native peer timer wait" and turn[-1]["handle"] == 196
+             events.append(clock_sample(cpu, pair, ticker, tasks))
+             log_sender = 0
+-        if any(item["event"] == "provider event with endpoint transferred" for item in turn):
++        if provider_clients is None and any(item["event"] == "provider event with endpoint transferred" for item in turn):
++            from provider_clients import ProviderClients
++            events.append(clock_sample(cpu, pair, ticker, tasks))
++            provider_clients = ProviderClients(events)
++        if turn[-1]["event"] == "resumed client BLACKBOX delivery":
++            assert partition == 43 and active not in provider_clients.pending
+             events.append(clock_sample(cpu, pair, ticker, tasks))
+             return events
+         if turn[-1]["event"] == STOP:
+@@ -1966,6 +1975,7 @@
+                             pending_blackbox: set[tuple[int, int]] | None = None,
+                             deferred_logs: dict[int, DeferredLog] | None = None,
+                             poll_limit: int = 0,
++                            provider_clients=None,
+                             provider_posts: dict | None = None,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+                             explore_health_to: HealthStartupBoundary | None = None,
+@@ -2570,6 +2580,17 @@
+                 return True
+         if after_filesystem and partition == 17 and page == prefix + 0x1f14000:
+             pc = machine.reg_read(UC_ARM_REG_PC)
++            if provider_clients is not None and task != platform_task:
++                assert machine is guest and current == task and page_descriptor(cpu, page) == 0xd1000ff2
++                assert access == UC_MEM_READ_UNMAPPED
++                def read_provider_board(machine, offset, width, unused):
++                    pc = machine.reg_read(UC_ARM_REG_PC)
++                    assert width == 1 and (pc, offset) in ((0x17d58, 5), (0x17d60, 0))
++                    sample = cpu.mem_read(0xd1000000 + offset, width)[0]
++                    events.append(dict(event="modeled host board byte", task=task, pc=pc, address=0xd1000000+offset, value=sample))
++                    return sample
++                guest.mmio_map(page, 4096, read_provider_board, None, reject_i2c_write, None)
++                return True
+             worker = platform_task if tcpip_endpoint else word(object_record(56) + 16)
+             assert machine is guest and current == task == worker
+             if is_cold_platform_task and address - page == 0x34:
+@@ -2909,7 +2930,7 @@
+             cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+             return True
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (partition == 5 or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (partition == 5 or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+             owner = (word(rx+32)<<9) & 0xffffffff
+             print("IPC_PEER", hex(rx), hex(tx), hex(owner), bytes(cpu.mem_read(word(owner+0xc4),word(owner+0xc8))), hex(word(rx+36)), hex(word(rx+40)), hex(word(tx+40)), flush=True)
+@@ -2925,7 +2946,7 @@
+                 for kind, ptr, length, done in rows:
+                     if (kind, ptr, length, done) == (4, 1442024, 4164, 0):
+                         bb_buffers.append((address & ~0x1ffffff | ptr, length))
+-            if partition in (8, 25):
++            if partition in (8, 25, 43):
+                 assert ready_tasks[owner] == 34 and len(bb_buffers) == 1
+                 table = prefix + word(tx + 36)
+                 source_page = page_descriptor(cpu, table & ~4095) & ~4095
+@@ -2951,6 +2972,37 @@
+             cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram)+physical-dram_base)
+             kernel_pages.append(page)
+             return True
++        if (provider_clients is not None and machine is cpu and page & ~0x1ffffff != prefix
++                and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8)
++                and (provider_clients.resolve(cpu, task, handle) or task in provider_clients.post
++                     and handle == provider_clients.post[task].handle)):
++            from provider_clients import EventReply, ReferenceCall
++            from provider_receive import EventOffer
++            assert event_copy is None
++            if operation == 66:
++                event_copy = EventReply.capture(cpu, task, provider_clients, prefix, address, access, size,
++                                                dram_base, dram_base + ctypes.sizeof(dram))
++                physical = event_copy.physical
++            elif operation == 59:
++                post = provider_clients.post[task]
++                sender = (word(cpu.reg_read(UC_ARM_REG_R7) + 32) << 9) & 0xffffffff
++                src, dst = cpu.reg_read(UC_ARM_REG_R9), cpu.reg_read(UC_ARM_REG_R10)
++                assert src == address and dst & ~0x1ffffff == prefix
++                assert provider_clients.pending[sender] == cpu.reg_read(UC_ARM_REG_R7)
++                kind = word(service_backing(cpu, src, 48, dram_base, dram_base + ctypes.sizeof(dram)) + 16)
++                capture = {66: EventOffer, 67: ReferenceCall}[kind]
++                event_copy = capture.capture(cpu, sender, {handle: post}, src & ~0x1ffffff, dst, access, size,
++                                                dram_base, dram_base + ctypes.sizeof(dram))
++                physical = event_copy.source & ~4095
++            else:
++                assert operation == 152
++                capture = ReferenceCall if provider_clients.resolve(cpu, task, handle)["name"] == "TM_SVC" else EventOffer
++                event_copy = capture.capture(cpu, task, provider_posts, prefix, address, access, size,
++                                                dram_base, dram_base + ctypes.sizeof(dram))
++                physical = event_copy.physical
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
+         if (after_rdp_reply and machine is cpu and page & ~0x1ffffff != prefix
+                 and (partition, handle, operation) == (43, 56, 152)
+                 and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
+@@ -3314,7 +3366,7 @@
+                 print("GPIO_QUEUE_STORE", hex(region.physical), hex(address-page), size, value, flush=True)
+                 assert 0 <= address-page <= 4092 and (address-page) % 4 == 0
+             else:
+-                assert address == page + {30:28, 5: 0x20c, 9: (0x4c if region.page-prefix==0x9b000 else 0x10 if region.page-prefix in (0x9a000,0x9c000) else 28), 28: 0x10, 6: 28, 10: 0x14, 17: 0x20c, 22: 0x10c, 46: 28}[partition]
++                assert address == page + {30:28, 5: 0x20c, 9: (0x4c if region.page-prefix==0x9b000 else 0x10 if region.page-prefix in (0x9a000,0x9c000) else 28), 28: 0x10, 6: 28, 10: 0x14, 17: (0x40c if provider_clients else 0x20c), 22: 0x10c, 46: 28}[partition]
+             assert machine.reg_read(UC_ARM_REG_PC) == 0x1782b98 and first_write is None
+             region.verify_mapping(cpu)
+             first_write = bytearray(cpu.mem_read(physical, 4096))
+@@ -3469,7 +3521,9 @@
+         nonlocal switched, reached_idle
+         mode = machine.reg_read(UC_ARM_REG_SPSR) & 31
+         if after_rdp_reply and mode == 16 and word(0x203b5b4c) == task and machine.reg_read(UC_ARM_REG_LR) == resume - 4:
+-            assert (partition, handle, operation) in ((12, 1, 185), (25, 140, 91)) and word(task + 28) == resume - 4
++            assert word(task + 28) == resume - 4
++            assert ((partition, handle, operation) in ((12, 1, 185), (25, 140, 91))
++                    or provider_clients is not None and (handle, operation) == (4, 91))
+             print("SAME_TASK_RESTART", partition, operation, hex(word(task + 12)), flush=True)
+             switched = True
+             machine.emu_stop()
+@@ -3772,14 +3826,17 @@
+                     registration_pte=page_descriptor(cpu,prefix+local)
+                     registration_page=bytearray(cpu.mem_read(registration_pte&~4095,4096))
+                 if partition == 17:
+-                    assert attribute_selection.reads == 3
++                    romfuncs = provider_clients is not None and region.page == prefix + 0x6000
++                    if not romfuncs:
++                        assert attribute_selection.reads == 3
+                     local = guest.reg_read(UC_ARM_REG_R3)
+-                    assert local == (0x5b8b8 if is_cold_platform_task else 0x5babc)
++                    assert local == (0x5b8b8 if is_cold_platform_task or romfuncs else 0x5babc)
+                     rows = list(struct.iter_unpack("<4I", guest.mem_read(prefix + local, 80)))
+                     assert [(kind, done) for kind, _, _, done in rows] == [(1, 0), (3, 0), (3, 0), (67, 0), (128, 0)]
+                     queue_region, mutex, ready = (row[1] for row in rows[1:4])
++                    lengths = (4, 23868, 234) if romfuncs else (16, 0x2c3c, 236)
+                     assert rows[-1] == (128, 0, 0, 0) and rows[1:4] == [
+-                        (3, queue_region, 16, 0), (3, mutex, 0x2c3c, 0), (67, ready, 236, 0)]
++                        (3, queue_region, lengths[0], 0), (3, mutex, lengths[1], 0), (67, ready, lengths[2], 0)]
+                     assert region.source == object_record(queue_region)
+                     for operation_id, sync in ((93, mutex), (85, ready)):
+                         assert any(row.get("operation") == operation_id and row.get("r3") == sync
+@@ -3788,9 +3845,9 @@
+                     assert pages[prefix + (local & ~4095)] == registration_pte and registration_pte & 4095 == 0xffe
+                     registration_page = bytearray(cpu.mem_read(registration_pte & ~4095, 4096))
+                     assert registration_page == guest.mem_read(prefix + (local & ~4095), 4096)
+-                    queue_name = "xeplat_service_queue"
+-                    label = "xeplat"
+-                    events.append(dict(event="xeplat queue registration submitted", task=task, name=queue_name,
++                    label = "romfuncs" if romfuncs else "xeplat"
++                    queue_name = f"{label}_service_queue"
++                    events.append(dict(event=f"{label} queue registration submitted", task=task, name=queue_name,
+                                        descriptor=local, source=queue_region, semaphores=f"{mutex} {ready}"))
+                 if partition in (10, 22):
+                     label = "backup" if partition == 10 else "romchf"
+@@ -3825,16 +3882,14 @@
+                                        descriptor=local, source=source, semaphores=f"{source + 2} {source + 3}"))
+
+                 packet_length = 48 if is_cold_uefi_task else 54 if partition in (10, 17, 22) else 50
+-                if partition in (9, 14, 28, 30):
++                if partition in (9, 14, 17, 28, 30):
+                     packet_length=rows[0][2]
+                 if is_vrd_service:
+                     packet_length = 43
+                 sender_packet = SenderPacket.capture(guest, prefix, guest.reg_read(UC_ARM_REG_R3),
+                                               (word(task + 0x1ec), word(task + 0x1f0)), packet_length)
+-                if is_cold_uefi_task or is_vrd_service:
++                if is_cold_uefi_task or is_vrd_service or partition == 17:
+                     assert sender_packet.payload == f"reglink name={queue_name} passwd=MessageQueue\0".encode("ascii")
+-                if partition == 17:
+-                    assert sender_packet.payload == b"reglink name=xeplat_service_queue passwd=MessageQueue\0"
+                 if partition in (10, 22):
+                     assert sender_packet.payload == f"reglink name={queue_name} passwd=MessageQueue\0".encode("ascii")
+                     events.append(dict(event=f"{label} queue registration submitted", descriptor=guest.reg_read(UC_ARM_REG_R3),
+@@ -3884,6 +3939,11 @@
+                 assert guest.reg_read(UC_ARM_REG_R3) == 54
+                 region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(54),
+                                                   object_record(55), prefix, (54, 55), 0x1000)
++            if provider_clients and partition == 17 and operation == 21 and handle == 86:
++                source = guest.reg_read(UC_ARM_REG_R3)
++                assert source == 85
++                region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source), object_record(handle),
++                                                  prefix, (source, handle), 0x6000)
+             cold_queue_binding = is_cold_platform_task and operation == 21 and attribute_selection.reads == 3
+             if ready_tasks is not None and (cold_queue_binding or is_cold_uefi_task and (handle, operation) == (73, 21) or
+                     is_vrd_service and (handle, operation) == (118, 21) or
+@@ -4508,9 +4568,18 @@
+                 prior_depth = word(released + 28)
+                 waiting_on_release = {t for t in ready_tasks if word(t+0x158) == 21
+                                       and word(t+0x124) == word(released+12)} if ready_tasks else set()
++            if (provider_clients and task in provider_clients.post and operation == 66
++                    and handle == provider_clients.post[task].handle):
++                peer_request = word(object_record(handle) + 40)
++                client = (word(peer_request + 32) << 9) & 0xffffffff
++                assert provider_clients.pending[client] == peer_request
++                assert word(client + 0x158) == 21 and not word(client + 0x118)
++                assert word(client + 0x124) == peer_request
+             cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait or xeplat_listen else target, count=200000)
+             if event_copy is not None:
+                 events.append(event_copy.complete(cpu))
++                if events[-1]["event"] == "provider client reply":
++                    assert provider_clients.pending.pop(event_copy.client) == event_copy.rx
+                 event_copy = None
+             if service_copy is not None:
+                 events.append(service_copy.complete(cpu))
+@@ -4687,7 +4756,11 @@
+                     saved = struct.unpack("<4I", cpu.mem_read(task, 16))
+                     assert resume == 0x1780a70 and word(task + 0x158) == 0 and saved[:3] == original[:3]
+                     step = {(25, 140, 91): 12, (5, 129, 91): 8, (12, 1, 185): 128, (2, 4, 91): 7, (49, 4, 91): 7, (49, 4, 94): 30}
+-                    assert saved[3] - original[3] == step[partition, handle, operation]
++                    if provider_clients is not None and (handle, operation) == (4, 91):
++                        assert word(object_record(handle)) == handle << 6 | 1
++                        assert saved[3] - original[3] == 7
++                    else:
++                        assert saved[3] - original[3] == step[partition, handle, operation]
+                     events.append(dict(event="supervisor restart", task=task, operation=operation,
+                                        prior_r3=original[3], next_r3=saved[3], pc=resume - 4))
+                     resume -= 4
+@@ -5002,7 +5075,7 @@
+                     assert word(task) == word(task + 0x158) == 0 and word(object_record(handle)) & 63 == 6
+                     assert word(object_record(handle) + 16) == task
+                     return events
+-                if after_rdp_reply and (partition, handle, operation) == (2, 4, 91):
++                if after_rdp_reply and (handle, operation) == (4, 91) and (partition == 2 or provider_clients is not None):
+                     assert word(task) == word(task + 0x158) == 0 and word(object_record(handle)) & 63 == 1
+                     return events
+                 if after_rdp_reply and (partition, handle, operation) == (12,6,69):
+@@ -5410,6 +5483,9 @@
+                     assert word(task + 0x158) == 21 and word(task + 0x124) == word(endpoint + 12) != 0
+                     events.append(dict(event="provider endpoint wait", task=task, handle=handle, endpoint=endpoint))
+                     return events
++                if provider_clients is not None and operation == 152 and provider_clients.resolve(cpu, task, handle):
++                    events.append(provider_clients.sent(cpu, task, handle, request, ready_tasks))
++                    return events
+                 if after_rdp_reply and (partition, handle, operation) in ((25, 113, 152), (34, 131, 152), (43, 56, 152)):
+                     ref = object_record(handle)
+                     endpoint = word(ref + 32)
+@@ -5521,6 +5597,11 @@
+                             assert dram_base <= backing <= dram_base + ctypes.sizeof(dram) - 4096
+                             result.extend(cpu.mem_read(backing + cursor % 4096, min(length - len(result), 4096 - cursor % 4096)))
+                         assert expected == result and word(table + 28) == length
++                        if partition == 43:
++                            assert provider_clients is not None and handle == 60
++                            events.append(dict(event="resumed client BLACKBOX delivery", task=task, worker=owner,
++                                               length=length, handle=handle, digest=hashlib.sha256(result).hexdigest()))
++                            second_copy = None
+                         if partition == 25:
+                             events.append(dict(event="provider BLACKBOX delivery",task=task,worker=owner,length=length))
+                             second_copy = None
+@@ -5530,7 +5611,7 @@
+                         print("HEALTH_MESSAGE", expected[:64].hex(), [part[:100] for part in expected.split(b"\0") if len(part) >= 4 and part.isascii()][:5], flush=True)
+                         print("HEALTH_REPEAT_DELIVERY", length, hashlib.sha256(result).hexdigest(), hex(selected), ready_tasks[selected], flush=True)
+                     label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
+-                    if partition in (5, 25):
++                    if partition in (5, 25, 43):
+                         assert reply_pages is not None and request not in reply_pages
+                         local_reply = word(request + 36)
+                         assert word(task + 0x1ec) <= local_reply <= word(task + 0x1f0) - 16
+@@ -5758,7 +5839,11 @@
+                     child_name = bytes(cpu.mem_read(word(child + 0xc4), word(child + 0xc8))).decode("ascii")
+                     entry = word(child + 28)
+                     if partition == 17:
+-                        assert (entry, child_name) == (0x1125c, "xeplat_service")
++                        if provider_clients is not None:
++                            assert child_name and entry % 4 == 0 and entry != 0
++                            assert word(child + 0x1ec) <= word(child + 24) < word(child + 0x1f0)
++                        else:
++                            assert (entry, child_name) == (0x1125c, "xeplat_service")
+                         assert tcpip_endpoint or local_handle == 56
+                     elif partition == 3:
+                         expected_child = (65, 0x1dee0, "DHCPv6_ctl") if counter_reads else (57, 0x10130, "DHCPv6_client")

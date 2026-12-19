@@ -30,7 +30,13 @@ checkpoint=${2:-}
 provider_mode_requested=$checkpoint
 provider_tasks=false
 provider_i2c=false
-if [[ $checkpoint == --through-provider-i2c || $checkpoint == --through-provider-receive ]]; then
+provider_receive=false
+receive_mode=exact
+if [[ $checkpoint == --through-provider-receive || $checkpoint == --through-provider-clients ]]; then
+    provider_receive=true
+    if [[ $checkpoint == --through-provider-clients ]]; then receive_mode=prefix; fi
+fi
+if [[ $checkpoint == --through-provider-i2c || $provider_receive == true ]]; then
     provider_i2c=true
 fi
 if [[ $checkpoint == --through-provider-tasks || $provider_i2c == true ]]; then
@@ -68,14 +74,21 @@ if [[ $provider_i2c == true ]]; then
     probes+=(health-provider-i2c)
     cp offline/{check_provider_i2c,provider_i2c}.py "$scratch/offline/qualification/"
 fi
-if [[ ${2:-} == --through-provider-receive ]]; then
+if [[ $provider_receive == true ]]; then
     probes+=(health-provider-receive)
     cp offline/provider_receive.py "$scratch/offline/qualification/"
+fi
+if [[ ${2:-} == --through-provider-clients ]]; then
+    probes+=(health-provider-clients)
+    cp offline/provider_clients.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
-if [[ ${2:-} == --through-provider-receive ]]; then
+if [[ ${2:-} == --through-provider-clients ]]; then
+    PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_clients.py
+fi
+if [[ $provider_receive == true ]]; then
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_receive.py
 fi
 if [[ ${2:-} == --through-deferred-log || ${2:-} == --through-idle-clock || $checkpoint == --through-third-directory* ]]; then
@@ -149,8 +162,16 @@ if [[ $provider_mode_requested == --through-provider-directories ]]; then
     fi
     compare_trace '^(ISOLATED_POLL_LIMIT|LOOKUP_SPLIT|REPORT_RESUMED|VFS_BUDGET|VFS_RETURN|VFS_CALL|PROVIDER_NEXT_PATH|DIRECTORY_HANDOFF|PEER_TRANSFER|THIRD_PATH) ' health-provider-directories "$directory_mode"
 fi
-if [[ ${2:-} == --through-provider-receive ]]; then
-    compare_trace '^(BLACKBOX_SLICE|BLACKBOX_END|PROVIDER_WAIT|PROVIDER_RX) ' health-provider-receive
+if [[ $provider_receive == true ]]; then
+    compare_trace '^(BLACKBOX_SLICE|BLACKBOX_END|PROVIDER_WAIT|PROVIDER_RX) ' health-provider-receive "$receive_mode"
+fi
+if [[ ${2:-} == --through-provider-clients ]]; then
+    earlier=$(grep -c '^PROVIDER_RX ' evidence/lifecycle/health-provider-receive.log)
+    awk -v earlier="$earlier" '
+        /^PROVIDER_RX / {if (++seen > earlier) print}
+        /^SAME_TASK_RESTART 43 91 |^BLACKBOX_SEND_WAIT 0x25d80000 |^BUSY_BOARD_RESULT .*resumed client BLACKBOX delivery$/ {print}
+    ' "$log" > "$scratch/clients"
+    diff -u evidence/lifecycle/health-provider-clients.log "$scratch/clients"
 fi
 # Check the kernel event stream separately from the diagnostic lines above.
 "${REPLAY_PYTHON:-python3}" -B - "$log" "${2:-}" <<'PY'
@@ -160,7 +181,8 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-receive_run = sys.argv[2] == "--through-provider-receive"
+clients_run = sys.argv[2] == "--through-provider-clients"
+receive_run = clients_run or sys.argv[2] == "--through-provider-receive"
 i2c_run = receive_run or sys.argv[2] == "--through-provider-i2c"
 task_run = i2c_run or sys.argv[2] == "--through-provider-tasks"
 directories = task_run or sys.argv[2] == "--through-provider-directories"
@@ -185,6 +207,21 @@ if directories:
         if i2c_run:
             from offline.check_provider_i2c_lifecycle import check_continuation, check_event_history
 
+            if clients_run:
+                from offline.check_provider_clients_trace import check_clients
+
+                start = 168585
+                with open(sys.argv[1], "rb") as source:
+                    events = (line for line in source if line.startswith(b'{"event":'))
+                    prefix = hashlib.sha256()
+                    for line in islice(events, start):
+                        prefix.update(line)
+                assert prefix.hexdigest() == "ee5af9213b7c9b821e9ec7d8c54d5bf9d9f064a2938350b79575b382843a2a74"
+                check_clients(rows[161974:start], rows[start:])
+                with gzip.open("evidence/lifecycle/health-provider-clients.ndjson.gz", "rt") as expected:
+                    assert rows[start:] == [json.loads(line) for line in expected]
+                print("Verified 19 queued event clients, four replies and the resumed client's BLACKBOX delivery.")
+                rows = rows[:start]
             if receive_run:
                 from offline.check_provider_receive_trace import check_receives
 
