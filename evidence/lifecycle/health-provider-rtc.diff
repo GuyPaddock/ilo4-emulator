@@ -1,0 +1,185 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -37,6 +37,7 @@
+     check_retry_deadline, deliver_clock_interrupt, q32, queue_application_clock,
+     queue_next_clock_deadline, resume_from_idle, run_platform_retry_clock,
+ )
++from provider_rtc import RTC_SAMPLE
+ from runtime_lookup import CLIENT_SERVICE, RuntimeLookup, launch_filenames
+ from runtime_retry_bound import RetryWitness
+ from check_busy_poll import check_poll_predicate, map_busy_board, sample_idle_clock
+@@ -566,7 +567,7 @@
+     provider_clients = None
+     from provider_usb import UsbControl
+     usb_control = UsbControl()
+-    syslog_phase = usb_phase = False
++    syslog_phase = usb_phase = rtc_phase = False
+     check_backlog = None
+     provider_posts = {}
+     provider_endpoint_wait = None
+@@ -630,7 +631,7 @@
+             platform_selector = int.from_bytes(cpu.mem_read(0xd1000001, 2), "little")
+         is_exploratory_provider = health_wait_reported and active == provider
+         if syslog_phase:
+-            print("USB_DISPATCH" if usb_phase else "SYSLOG_DISPATCH", partition, hex(active), hex(cpu.reg_read(UC_ARM_REG_PC)),
++            print("RTC_DISPATCH" if rtc_phase else "USB_DISPATCH" if usb_phase else "SYSLOG_DISPATCH", partition, hex(active), hex(cpu.reg_read(UC_ARM_REG_PC)),
+                   int.from_bytes(cpu.mem_read(0xc0000098, 8), "little"), flush=True)
+         if provider_clients is not None:
+             provider_clients.observe_posts(provider_posts)
+@@ -640,6 +641,7 @@
+                 check_backlog = False
+         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox, reply_pages=reply_pages,
+                                        provider_clients=provider_clients, syslog_phase=syslog_phase, usb_phase=usb_phase, usb_control=usb_control,
++                                       rtc_checkpoint=(lambda: (usb_control.verify_wait(cpu), clock_sample(cpu, pair, ticker, tasks))) if usb_phase and partition == 4 else None,
+                                        usb_clock=(lambda: clock_sample(cpu, pair, ticker, tasks)) if syslog_phase and partition == 15 else None,
+                                        deferred_logs=deferred_logs, provider_posts=provider_posts,
+                                        poll_limit=retry_deadline if partition == 6 else 0,
+@@ -692,8 +694,12 @@
+                 print("SPLIT_WAIT", partition, item["handle"], arm["duration"], item["remaining_q32"], flush=True)
+                 resumed_wait = True
+         events.extend(turn)
+-        if usb_phase and turn[-1]["event"] == "RTC register read pending":
+-            assert active == turn[-1]["task"] and partition == 4
++        if any(r["event"] == "modeled RTC selector" for r in turn):
++            assert partition == 4 and not rtc_phase
++            rtc_phase = True
++        if (rtc_phase and partition == 40 and turn[-1]["event"] == "runtime resource lookup reply"
++                and turn[-1]["name"] == "NetworkService"):
++            assert turn[-1]["response_word"] == 138
+             events.append(usb_control.verify_wait(cpu))
+             events.append(clock_sample(cpu, pair, ticker, tasks))
+             return events
+@@ -2014,7 +2020,7 @@
+                             pending_blackbox: set[tuple[int, int]] | None = None,
+                             deferred_logs: dict[int, DeferredLog] | None = None,
+                             poll_limit: int = 0,
+-                            provider_clients=None, syslog_phase=False, usb_phase=False, usb_clock=None, usb_control=None,
++                            provider_clients=None, syslog_phase=False, usb_phase=False, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+                             provider_posts: dict | None = None,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+                             explore_health_to: HealthStartupBoundary | None = None,
+@@ -2053,6 +2059,9 @@
+     assert not is_cold_platform_task or tcpip_endpoint and task == platform_task
+     prefix = cpu.cpr_read(15, 0, 13, 0, 0, 0, False)
+     assert prefix == word(0x200c2ec0) and prefix and prefix & 0x1ffffff == 0
++    if partition == 8:
++        from health_route import observe_route
++        observe_route(guest, task, prefix)
+     entry = guest.reg_read(UC_ARM_REG_PC)
+     is_cold_uefi_task = after_health_platform_reply and partition == 46 and entry == UEFI_API_ENTRY
+     is_vsp_service = provider_clients is not None and partition == 16 and entry == 0x12528
+@@ -2358,7 +2367,7 @@
+             assert (pc, offset, size) == (0x112e4, 8, 1)
+             value = i2c_inputs[1]
+         else:
+-            assert physical == 0xc0000000 and (pc, offset, size) == (0x112ec, 0xa0, 4)
++            assert physical == 0xc0000000 and (pc, offset, size) in ((0x112ec, 0xa0, 4), (0x1bc00, 0xa0, 4))
+             value = word(physical + offset)
+         events.append(dict(event="synthetic xeplat register read", task=task, pc=pc,
+                            physical=physical + offset, size=size, value=value))
+@@ -2412,6 +2421,13 @@
+         nonlocal peer_payload, reply_span, health_payload, reply_bytes, uefi_transfer, second_copy, repeat_reply, health_reply_size
+         page = address & ~4095
+         current = word(0x203b5b4c)
++        if (usb_phase and partition == 20 and machine is guest and current == task
++                and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x21230):
++            assert address == prefix + 0x1f02070 and size == 4
++            assert page_descriptor(cpu, page) == 0x80200ff2
++            from provider_rtc import bind_selector
++            bind_selector(guest, page, prefix, task, events, RTC_SAMPLE, partition=20)
++            return True
+         if (usb_phase and partition == 4 and machine is guest and current == task
+                 and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x11704):
+             assert address == prefix + 0x1f02070 and size == 4
+@@ -2419,7 +2435,10 @@
+             assert descriptor == 0x80200ff2
+             events.append(dict(event="RTC register read pending", task=task, pc=0x11704, local=address - prefix,
+                                pte=descriptor, physical=(descriptor & ~4095) + address % 4096, size=size))
+-            return False
++            events.extend(rtc_checkpoint())
++            from provider_rtc import bind_selector
++            bind_selector(guest, page, prefix, task, events, RTC_SAMPLE)
++            return True
+         if (usb_phase and partition == 15 and machine is guest and page == prefix + 0x1f13000):
+             assert access == UC_MEM_READ_UNMAPPED and address == page + 0x14 and size == 4
+             usb_control.bind(cpu, guest, page, task, events)
+@@ -2439,7 +2458,7 @@
+             usb.bind(cpu, guest, page)
+             return True
+         if after_rdp_reply and machine is cpu and ((partition, handle, operation) in (
+-                (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
++                (17, 84, 66), (20, 64, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
+                 provider_clients is not None and (partition, handle, operation) == (46, 71, 66)
+                 and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8)) or (
+                 (partition, handle, operation) == (6, 55, 153) and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8))):
+@@ -2455,7 +2474,7 @@
+                 assert address & 0x1ffffff == word(cpu.reg_read(UC_ARM_REG_R7) + 36)
+             else:
+                 assert service_copy is None and ready_tasks is not None
+-                expected = {(46, 71): (46, 17, 152), (17, 115): (17, 46, 292), (25, 172): (25, 9, 1116), (6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
++                expected = {(17, 84): (17, 20, 4), (20, 64): (20, 17, 4), (46, 71): (46, 17, 152), (17, 115): (17, 46, 292), (25, 172): (25, 9, 1116), (6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
+                 if partition == 22:
+                     assert object_record(handle) in (cpu.reg_read(UC_ARM_REG_R6), cpu.reg_read(UC_ARM_REG_R7))
+                     if operation == 59:
+@@ -2692,6 +2711,13 @@
+             events.append(dict(event="xeplat board input pending", task=task, pc=pc, local=address - prefix,
+                                physical=0xd1000002, size=size, board_counter=runtime_counter))
+             return False
++        if (usb_phase and partition == 17 and machine is guest and current == task
++                and guest.reg_read(UC_ARM_REG_PC) == 0x1bc00):
++            assert access == UC_MEM_READ_UNMAPPED and address == prefix + 0x1f100a0
++            assert page_descriptor(cpu, page) == 0xc0000ff2
++            assert cpu.mem_read(word(task + 0xc4), word(task + 0xc8)) == b"romfuncs_service"
++            guest.mmio_map(page, 4096, read_xeplat_peer, 0xc0000000, reject_i2c_write, 0)
++            return True
+         if after_filesystem and partition == 17 and xeplat_selector is not None and machine is guest and (
+                 address in (prefix + 0x1f01008, prefix + 0x1f100a0)):
+             physical = 0x800f0000 if address - page == 8 else 0xc0000000
+@@ -4498,6 +4524,9 @@
+                                                             health_service=HEALTH_ILO_SERVICE if lookup_health_service else None,
+                                                             tcpip_endpoint=tcpip_endpoint,
+                                                             observe_cold_absence=after_health_platform_reply)
++                    if partition == 8 and resource_lookup.name == HEALTH_ILO_SERVICE:
++                        from health_route import record_lookup
++                        record_lookup(cpu, guest, task, prefix)
+                     if after_rdp_reply and partition == 49 and resource_lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV"):
+                         queue_slots = {h for h, item in namespace_slots(cpu, word(task + 0x78)) if word(item) == h << 6}
+                     if partition == 23 and not tcpip_endpoint and resource_lookup.name == "MRC0000":
+@@ -5843,7 +5872,7 @@
+                                        peer=pair.peer, selected=selected, local=pair.local, size=len(pair.payload),
+                                        sha256=hashlib.sha256(pair.payload).hexdigest()))
+                     return events
+-                if (partition, handle, operation) in ((17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                if (partition, handle, operation) in ((17, 84, 66), (20, 64, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     copy = next(r for r in reversed(events) if r["event"] == "native single-page service copy")
+                     assert copy["task"] == task
+                     if operation == 152:
+@@ -5967,7 +5996,7 @@
+                             events.append(check_queue_reply(cpu, task, request, partition, resource_lookup, queue_slots))
+                         else:
+                             events.append(resource_lookup.complete(cpu, task, request, partition,
+-                                          include_physical_reference=bool(tcpip_endpoint and partition in (8, 17, 25))))
++                                          include_physical_reference=bool(tcpip_endpoint and (partition in (8, 17, 25) or resource_lookup.name == "MR80108"))))
+                 if reply is not None:
+                     assert cpu.reg_read(UC_ARM_REG_SP) == word(selected + 24)
+                     if not pending_pjfs:
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -20,7 +20,7 @@
+     EXPANSION_BUS: 0x200ef934,
+     **{name: 0x200f0098 + channel * 0x184 for channel, name in enumerate(I2C_REGISTERED_NAMES)},
+ }
+-PHYSICAL_RESOURCES = {"MRDOWNLOAD": (11, 0x607bc000, 0x621bc000),
++PHYSICAL_RESOURCES = {"MR80108": (32, 0x80108000, 0x8010bfff), "MRDOWNLOAD": (11, 0x607bc000, 0x621bc000),
+                       "MRFYIRAM": (19, 0x67ff0000, 0x67ff3fff), "MR800F0": (30, 0x800f0000, 0x800f0fff),
+                       "MRD1000": (122, 0xd1000000, 0xd1000fff), "MRC0000": (88, 0xc0000000, 0xc0000fff),
+                       "MRC0014": (103, 0xc0014000, 0xc0017fff),
+@@ -157,7 +157,7 @@
+         assert (linked or length <= 64 and (name in allowed or observe_cold_absence))
+         free_handles = ()
+         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+-        provider_service = name in ("iLOEvents", "TM_SVC") or (partition == 25 and name == "I2CService")
++        provider_service = name in ("iLOEvents", "TM_SVC", "romfuncs_service") or (partition == 25 and name == "I2CService")
+         if observe_cold_absence and (provider_service or name in ("romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
+             directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))
+             key = name.encode("ascii") + bytes(1)

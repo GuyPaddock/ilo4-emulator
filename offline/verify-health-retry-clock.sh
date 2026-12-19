@@ -35,7 +35,11 @@ receive_mode=exact
 provider_clients=false
 provider_queue=false
 provider_syslog=false
-if [[ $checkpoint == --through-provider-syslog || $checkpoint == --through-provider-usb ]]; then
+provider_usb=false
+if [[ $checkpoint == --through-provider-usb || $checkpoint == --through-provider-rtc ]]; then
+    provider_usb=true
+fi
+if [[ $checkpoint == --through-provider-syslog || $provider_usb == true ]]; then
     provider_syslog=true
 fi
 if [[ $checkpoint == --through-provider-queue || $provider_syslog == true ]]; then
@@ -102,14 +106,32 @@ if [[ $provider_syslog == true ]]; then
     probes+=(health-provider-syslog)
     cp offline/provider_syslog.py "$scratch/offline/qualification/"
 fi
-if [[ ${2:-} == --through-provider-usb ]]; then
+if [[ $provider_usb == true ]]; then
     probes+=(health-provider-usb)
     cp offline/provider_usb.py "$scratch/offline/qualification/"
+fi
+if [[ ${2:-} == --through-provider-rtc ]]; then
+    export REPLAY_RTC_BIT24=${REPLAY_RTC_BIT24-0}
+    case $REPLAY_RTC_BIT24 in
+        0|1) ;;
+        *) echo 'REPLAY_RTC_BIT24 must be 0 or 1' >&2; exit 2 ;;
+    esac
+    probes+=(health-provider-rtc)
+    cp offline/{health_route,provider_rtc}.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
-if [[ ${2:-} == --through-provider-usb ]]; then
+if [[ ${2:-} == --through-provider-rtc ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_health_route.py "$firmware"
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_rtc_followup.py "$firmware"
+    PYTHONPATH="$scratch/offline/qualification:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_provider_rtc
+    "${REPLAY_PYTHON:-python3}" -B offline/check_provider_rtc_trace.py
+fi
+if [[ $provider_usb == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_provider_usb "$firmware"
 fi
@@ -158,7 +180,11 @@ compare_trace() {
     fi
 }
 full_log=$log
-if [[ ${2:-} == --through-provider-usb ]]; then
+if [[ ${2:-} == --through-provider-rtc ]]; then
+    compare_trace '^RTC_DISPATCH ' "health-provider-rtc-$REPLAY_RTC_BIT24"
+    compare_trace '^HEALTH_(ROUTE|SERVICE_ARGUMENTS|LOOKUP_FRAMES) ' health-fan-route
+fi
+if [[ $provider_usb == true ]]; then
     compare_trace '^USB_DISPATCH ' health-provider-usb
 fi
 if [[ $provider_syslog == true ]]; then
@@ -239,7 +265,8 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-usb_run = sys.argv[2] == "--through-provider-usb"
+rtc_run = sys.argv[2] == "--through-provider-rtc"
+usb_run = rtc_run or sys.argv[2] == "--through-provider-usb"
 syslog_run = usb_run or sys.argv[2] == "--through-provider-syslog"
 queue_run = syslog_run or sys.argv[2] == "--through-provider-queue"
 clients_run = queue_run or sys.argv[2] == "--through-provider-clients"
@@ -268,6 +295,29 @@ if directories:
         if i2c_run:
             from offline.check_provider_i2c_lifecycle import check_continuation, check_event_history
 
+            if rtc_run:
+                import os
+                from offline.check_health_route_trace import check_route
+                from offline.check_provider_rtc_trace import check_continuation as check_rtc, read_trace
+
+                bit = int(os.environ["REPLAY_RTC_BIT24"])
+                start = 174900
+                with open(sys.argv[1], "rb") as source:
+                    events = (line for line in source if line.startswith(b'{"event":'))
+                    prefix = hashlib.sha256()
+                    for line in islice(events, start):
+                        prefix.update(line)
+                assert prefix.hexdigest() == "c13b56b584b9fa0a15f27b79ce41bb5a258f87e6ae5fb15220e674af2d7b45d8"
+                with open(sys.argv[1]) as source:
+                    owner, attempts = check_route(line for line in source if line.startswith((
+                        "HEALTH_ROUTE ", "HEALTH_SERVICE_ARGUMENTS ", "HEALTH_LOOKUP_FRAMES ")))
+                lookups = [r for r in rows if r["event"] == "runtime resource lookup reply"
+                           and r.get("partition") == 8 and r["name"] == "iLOService"]
+                assert len(lookups) == attempts == 200
+                assert all(r["task"] == owner and r["response_word"] == 138 for r in lookups)
+                assert rows[start:] == read_trace(f"rtc-{bit}")
+                check_rtc(rows[171279:start], rows[start:], bit)
+                rows = rows[:start]
             if usb_run:
                 from offline.check_provider_usb_trace import check_usb_continuation
 

@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 199 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. [Four native replies](#queued-event-clients-and-replies) let the first two event senders and the monitor client continue. [Nine more event replies](#concurrent-event-and-filesystem-queues) let additional clients start, including VSP and DVI. The [next 101 dispatches](#rsyslog-registration-and-usb-startup) pass rsyslog registration and five PJFS replies before the USB interrupt worker attempts its first register store. [Another 405 dispatches](#usb-driver-wait-and-health-retry-199) reach the first RTC read. HEALTH is waiting again and the original EEPROM read is still pending. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 199 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. [Four native replies](#queued-event-clients-and-replies) let the first two event senders and the monitor client continue. [Nine more event replies](#concurrent-event-and-filesystem-queues) let additional clients start, including VSP and DVI. The [next 101 dispatches](#rsyslog-registration-and-usb-startup) pass rsyslog registration and five PJFS replies before the USB interrupt worker attempts its first register store. [Another 405 dispatches](#usb-driver-wait-and-health-retry-199) reach the first RTC read. [Both simulated RTC inputs](#two-rtc-inputs-and-a-shared-register) reach the next NetworkService lookup. [HEALTH takes the ordinary platform path](#can-platform-configuration-skip-fan-startup) and waits inside its first platform-record request, before fan semaphore creation. The original EEPROM read is also pending. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -73,12 +73,14 @@ flowchart TD
     deviceWait --> clients[Event and filesystem replies]
     clients --> retry199[HEALTH lookup 199 returns 138 and rearms timer]
     retry199 --> rtc[RTC event worker reaches pending read]
-    rtc -.-> next[Model RTC input and follow task selection]
+    rtc --> state[Partition 4 and 20 sample the same modeled bit]
+    state --> networkWait[RTC service published and partition 40 queries NetworkService]
     wait -.-> replyNeeded[Pending I²C reply or error path]
     replyNeeded -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
     publication -.-> acquired
-    acquired -.-> init[Continuous fan configuration and semaphore initialization]
+    acquired -.-> record[Pending platform record read at index 32]
+    record -.-> init[Continuous fan configuration and semaphore initialization]
     init --> fan[Fan child creation and scheduling]
     table[Populated board thermal table] --> pwm[First native PWM dispatch]
     fan --> pwm
@@ -317,11 +319,51 @@ The fresh cold run preserved the previous 170,334 lines byte for byte. All 171,2
 
 **Next dependency.** After `rtc_service_queue` registration, `rtc_evt` starts at `0x11bd4`. At PC `0x11704` it attempts to read local `0x1f02070`. Descriptor `0x80200ff2` maps the read to `0x80200070`. Execution stops before the read.
 
-**Isolated RTC probe.** Partition 4 tests bit 24 at `0x11708`. Four synthetic words (zero, bit 24 alone, its complement, and all ones) exercise both branches. When set, the first helper ORs mask 1 into local `0x20a08`. When clear, it ORs mask 2. A separate probe of the corresponding second call site clears the opposite mask. Each slice stops before logging. This establishes a bit selector, with no evidence that the input is a calendar value. The actual board value, the meaning of these flags and behavior across the logger call remain unknown. Next, compare both selector states in exploratory continuations without using host wall time.
+**Isolated RTC probe.** Partition 4 tests bit 24 at `0x11708`. Four synthetic words (zero, bit 24 alone, its complement, and all ones) exercise both branches. When set, the first helper ORs mask 1 into local `0x20a08`. When clear, it ORs mask 2. A separate probe of the corresponding second call site clears the opposite mask. Each slice stops before logging. This establishes a bit selector, with no evidence that the input is a calendar value. The actual board value, the meaning of these flags and behavior across the logger call remain unknown. The two continuations below use explicit inputs and no host wall time.
 
 **Verification.** The [trace checker](offline/check_provider_usb_trace.py) joins the preceding checkpoint to this one, checks the dispatch log, reconstructs queue depth and follows both outstanding waits. The [13 tests](offline/check_provider_usb.py) include synthetic inputs and deliberately inconsistent traces.
 
 A fresh cold run reproduced the first 171,279 event lines and the entire 3,621-line continuation byte for byte. SHA-256 of all 174,900 event lines including line feeds is `c13b56b584b9fa0a15f27b79ce41bb5a258f87e6ae5fb15220e674af2d7b45d8`. The extracted replay archive reconstructed the same emulator sources and passed the comparison against that run. All 31 staged comparisons, 28 offline tests and nine recovery tests passed separately.
+
+## Two RTC inputs and a shared register
+
+**Exploratory inputs.** The [model](offline/provider_rtc.py) supplies either zero or only bit 24 set at physical address `0x80200070`. Both the RTC event worker in partition 4 and the reader in partition 20 see the same word, at local PCs `0x11704` and `0x21230` respectively. The model rejects other access widths, register offsets, reader PCs and writes. It generates no hardware interrupts. HoloShed’s register value is unknown. The label “RTC” identifies the first reader, without establishing that the shared register is a clock.
+
+| Guest observation | [Bit clear](evidence/lifecycle/health-provider-rtc-0.ndjson.gz) | [Bit set](evidence/lifecycle/health-provider-rtc-1.ndjson.gz) |
+| --- | --- | --- |
+| RTC worker flag stores at local `0x20a08` | 2, 2, 2, 6 | 1, 1 |
+| RTC event worker | Sends a message to `iLOEvents` | Gets 138 for `iLOService`, waits on timer 90 for 125 ms |
+| Partition 20 | Looks up `romfuncs_service`, exchanges a four-byte request and reply with partition 17, obtains `MR80108` as handle 65 | Obtains the same region as handle 64 without that exchange |
+| Additional application dispatches | [35](evidence/lifecycle/health-provider-rtc-0.log) | [26](evidence/lifecycle/health-provider-rtc-1.log) |
+| Additional event lines | 221 | 166 |
+
+**Common result.** A separate worker registers `rtc_service` on both paths. The emulator verifies region table row 32 and the returned object's range, `0x80108000–0x8010bfff`. The bit-clear exchange uses the existing simulated board word at `0xc00000a0`. The [trace check](offline/check_provider_rtc_trace.py) distinguishes five PJFS continuations on the same task from scheduled task switches. Both checkpoints end when partition 40 receives status 138 for `NetworkService`, 5,935 modeled microseconds after the RTC read. The same USB request is linked. The I²C pair, HEALTH deadline and both sampled clocks agree between runs. HEALTH does not run during this interval. No dependency between network readiness and fan startup follows from that stopping point.
+
+**Next dependency.** Beyond this shared comparison, the bit-clear exploration reached an unmodeled word read at PC `0x1350c` in partition 47 (physical `0x8000011c`). The bit-set exploration reached a PJFS transfer across a page that the model had not bound for the copy. Those exploratory stops are outside the archived checkpoint. Follow the guest memory ownership on the PJFS path and keep the two paths separate until their prerequisites agree.
+
+**Isolated next input.** In [eight partition 47 probes](offline/check_rtc_followup.py) a nonzero local word at `0x2da48` selects a read of `0x1f0011c`. Otherwise the code uses its cached word. The guest sets bit 8 in the first word, reads `0x1f000fc`, writes the second word with bit 8 cleared, then writes the original first word back. The probe observes the stores without effects and stops at `0x13550`. It validates both cached values in guest memory. The nearby task name is `nvdimm_adr_mon_task`. Neither physical register semantics nor installed NVDIMM status can be inferred from that label. Only the first physical address was observed in the exploratory continuation.
+
+**Verification.** Two fresh startups preserve the full 174,900-line USB prefix byte for byte. SHA-256 over JSON event lines including line feeds is `869e263a764c0fc2129e06b6cd247b5519b3fbf43ccfb0e78bbd73d53fd09f91` for the 175,121-line bit-clear run and `bbc6c97966cfeb2b94cb4fd06aad92ef99a60c4b800363b6220c7ea54d7f750b` for the 175,066-line bit-set run. Both runs match their archived continuations and the same HEALTH branch and frame trace. Eight focused tests, 31 staged lifecycle comparisons, 28 offline tests and nine recovery tests passed.
+
+### Can platform configuration skip fan startup?
+
+**The emulated startup has not skipped the fans.** In both cold runs the [initial task](evidence/lifecycle/health-fan-route.log) enters at `0x15444`, tests feature 96 and receives zero at `0x15484`. It takes the branch to `0x15574`, calls the device-readings initializer and reaches one service call with initial words 7 and 32. The kernel returns 138 for all 200 service lookups (one initial attempt and 199 retries). The [observer](offline/health_route.py) walks the active task’s stack at each request using its current page translations. The return chain includes `0x7faa8 → 0x6be18 → 0x6bec4 → 0x15580`. The last address is a saved return address. The task has yet to execute that instruction. This distinguishes a wait inside configuration retrieval from a decision to suppress fan startup.
+
+**Physical comparison.** The [archived thermal inventory](evidence/approved-ilo-reset/post-thermal.json) reports fans 1–6 enabled and healthy. The [PWM snapshot](evidence/approved-ilo-reset/fan-info-p.txt) shows six nonzero outputs on register indices 16–21. These observations establish what the simulated board should eventually expose. They do not supply the missing platform record or prove which firmware input enabled the six channels.
+
+The stock application has an early reduced startup path. The first test concerns the platform family. It does not count installed fans. The [isolated ARM checks](offline/check_health_route.py) establish the following with HEALTH-local addresses.
+
+| Site | Observed behavior | Scope |
+| --- | --- | --- |
+| `0x15480` | Calls `0x7dab8` with index 96. The native label table names this Moonshot. The predicate tests bit 0 of byte `0xd893c` after feature initialization. | The probe runs the label assignments separately, then exercises both branches with synthetic initialized bytes 0, 1, 254 and 255. |
+| `0x15488` | Clear selects `0x15574`. Set falls through to `0x1548c`, where the reduced path contains two child creation sites and an intentional-exit diagnostic followed by a call at `0x15570`. | The call takes argument zero. The probe does not establish that this call can never return. |
+| `0x15578–0x15580` | The device-readings initializer precedes a call into `0x6bea8`. From there the guest reaches `0x6be00`, then `0x7fa68`, then the shared service client at `0x188223c` with a 268-byte request to `iLOService`. The next instruction in the outer caller is the synchronization initializer call at `0x15580`. | The isolated probe runs from `0x1557c` through argument construction and stops at client entry. It supplies no successful lookup or service reply. |
+| `0x155ec` | A second feature-96 test either includes `0x15798` or prints a drive-temperature diagnostic and skips that call. Both branches lead toward `0x1579c` before the fan call at `0x157a8`. | The call sites are verified separately. Return from every intervening initializer is still required. |
+| `0x3efe4` | Both tested task API selectors request the same fan child, entry `0x390d0`, priority 127, stack argument 8,192 and handle slot `0xc8ac4`. | The selector determines the creation API. The test stops at the two API entries. It makes no claim about later fan enablement, hardware detection or PWM writes. |
+
+**What the lookup is for.** The [isolated probe](offline/check_health_route.py) reaches the shared client with command 7 and index 32. Three call sites request indices 32, 33 and 34. Injecting only the three comparison operands at `0x6be30` shows that the bytes `APM` lead to a fourth read at index 35. Changing any one byte instead leads to the companion routine at `0x7fab8` with index 32 and byte `A`. The probe stops at routine entry. Embedded diagnostics in the caller identify Platdef NVRAM flags for ON and ONCE. This is evidence of platform configuration retrieval, with no demonstrated “fans present” bit. The checks neither supply an RPC result nor write a record. No assumption about HoloShed’s actual values follows from the modeled configuration SRAM.
+
+**Verification boundary.** On return from `0x6bea8`, the outer caller invokes `0x64408`. The argument at `0x64460` is slot `0xc8a6c`, independently associated with the fan semaphore by the diagnostic at `0x64468` and the staged constructor. A startup that gets past the current service wait still has to create that semaphore, complete other initializers, call the constructor and have the scheduler select the child. Future traces should check those steps separately from fan presence and channel enablement.
 
 ## Startup boundary
 
@@ -576,6 +618,8 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists earlier stopping points and the timing comparison.
 
 ```sh
+REPLAY_RTC_BIT24=0 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-rtc
+REPLAY_RTC_BIT24=1 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-rtc
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-usb
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-syslog
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-queue
