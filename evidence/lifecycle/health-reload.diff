@@ -1,0 +1,146 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -578,9 +578,9 @@
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+         partition = tasks[active]
+         if active == health and bmc_bound and platform_rpc is None:
+-            from platform_rpc import branch_cases
++            from platform_data import start_reload
+             assert asm_sram is not None
+-            platform_rpc = branch_cases(image, health, asm_sram, events)
++            platform_rpc = start_reload(image, health, asm_sram, events)
+         if events and events[-1]["event"] == "I2C request at provider tick wait":
+             from provider_i2c import clock_sample
+             ticker = events[-2]["task"]
+@@ -604,6 +604,17 @@
+             assert cpu.reg_read(UC_ARM_REG_R0) == 0
+         # Advance once per scheduling round, at the first repeated application task.
+         # Intervening tasks run without injecting an interrupt at every system call.
++        if platform_rpc and platform_rpc.deadline:
++            assert not retry_deadline
++            if active in dispatched_since_tick:
++                dispatched_since_tick.clear()
++                counter, deadline = queue_application_clock(cpu)
++                assert deadline <= platform_rpc.deadline
++                events.append(dict(event="clock during UEFI wait", task=active, counter=counter,
++                                   deadline=deadline, target=platform_rpc.deadline))
++                if deadline == platform_rpc.deadline:
++                    platform_rpc.deadline = 0
++            dispatched_since_tick.add(active)
+         deliver_tick = bool(retry_deadline and active in dispatched_since_tick)
+         if deliver_tick:
+             dispatched_since_tick.clear()
+@@ -648,6 +659,7 @@
+         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox, reply_pages=reply_pages,
+                                        provider_clients=provider_clients, syslog_phase=syslog_phase, usb_phase=usb_phase, usb_control=usb_control,
+                                        platform_rpc=platform_rpc if active == health or partition == 46 else None,
++                                       reload_timing=bool(platform_rpc), split_arm=interrupted_timers.get(active),
+                                        rtc_checkpoint=(lambda: (usb_control.verify_wait(cpu), clock_sample(cpu, pair, ticker, tasks))) if usb_phase and partition == 4 else None,
+                                        usb_clock=(lambda: clock_sample(cpu, pair, ticker, tasks)) if syslog_phase and partition == 15 else None,
+                                        deferred_logs=deferred_logs, provider_posts=provider_posts,
+@@ -701,7 +713,7 @@
+                 print("SPLIT_WAIT", partition, item["handle"], arm["duration"], item["remaining_q32"], flush=True)
+                 resumed_wait = True
+         events.extend(turn)
+-        if platform_rpc and platform_rpc.checkpoint(cpu, events, partition):
++        if platform_rpc and platform_rpc.after_turn(cpu, turn, events, active, partition, dispatched_since_tick):
+             return events
+         if any(r["event"] == "modeled RTC selector" for r in turn):
+             assert partition == 4 and not rtc_phase
+@@ -2030,7 +2042,7 @@
+                             pending_pjfs: list[ServiceReply] | None = None,
+                             pending_blackbox: set[tuple[int, int]] | None = None,
+                             deferred_logs: dict[int, DeferredLog] | None = None,
+-                            poll_limit: int = 0,
++                            reload_timing=False, split_arm=None, poll_limit: int = 0,
+                             provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+                             provider_posts: dict | None = None,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+@@ -3222,7 +3234,10 @@
+                     print("REPLY_REBIND", hex(remote), hex(remote_prefix), hex(alias), hex(local_reply), hex(expected_pte), flush=True)
+                     remote_prefix = alias
+             else:
+-                remote_prefix = {8: 0x18000000, 18: 0xa000000}[ready_tasks[remote]]
++                if partition == 46 and platform_rpc and remote == platform_rpc.health:
++                    remote_prefix = platform_rpc.reply_page(cpu, rx, address, page_descriptor(cpu, page))
++                else:
++                    remote_prefix = {8: 0x18000000, 18: 0xa000000}[ready_tasks[remote]]
+             assert current == task == (word(tx + 32) << 9) & 0xffffffff
+             assert word(remote + 0x124) == rx and word(rx + 40) == tx and word(tx + 40) == rx
+             assert access == UC_MEM_READ_UNMAPPED and size == 4
+@@ -3271,6 +3286,8 @@
+                 assert word(rx + 40) == tx and word(tx + 40) == rx
+                 assert count == reply_bytes and 0 < count <= capacity
+                 uc.mem_write(physical + offset, count.to_bytes(width, "little"))
++                if partition == 46 and platform_rpc and remote == platform_rpc.health:
++                    platform_rpc.observe_reply(cpu, physical, pointer, count, events)
+                 print("BLACKBOX_RECORDED_COUNT", hex(rx), hex(tx), hex(page + offset),
+                       word(physical + offset), flush=True)
+
+@@ -3552,13 +3569,9 @@
+             protection = 3
+             events.append(dict(event="first region store", address=address, value=value, size=size))
+         elif platform_rpc and partition == 8 and machine is guest and descriptor & 4095 == 0xff2:
+-            assert machine.reg_read(UC_ARM_REG_PC) == 0x9e080 and access == UC_MEM_READ_UNMAPPED
+-            assert address == prefix + 0x190f50 and size == 2
++            assert access == UC_MEM_READ_UNMAPPED
+             assert int.from_bytes(guest.mem_read(prefix + 0xd63f4, 4), "little") == 0x18f000
+-            platform_rpc.check_locks(cpu, True)
+-            events.append(dict(event="HEALTH locked platform read", task=task, local=address-prefix,
+-                               physical=physical, value=int.from_bytes(cpu.mem_read(physical + 0xf50, 2), "little")))
+-            protection = 1
++            protection = platform_rpc.map_platform(cpu, guest, prefix, address, physical, size, events)
+         else:
+             protection = {0xaae: 5, 0xffe: 3}[descriptor & 4095]
+         machine.mem_map_ptr(page, 4096, protection, ctypes.addressof(dram) + physical - dram_base)
+@@ -3690,7 +3703,7 @@
+         guest.hook_add(UC_HOOK_CODE, map_health_readings, begin=0x6ece0, end=0x6ece0)
+
+     if platform_rpc is not None:
+-        platform_rpc.bind(guest, prefix, task, events, image)
++        platform_rpc.bind(guest, prefix, task, events, image, cpu)
+         if partition == 8:
+             platform_rpc.observe_locks(guest, prefix, cpu, task, events)
+     guest.hook_add(UC_HOOK_MEM_UNMAPPED, trace_startup_mapping)
+@@ -5353,13 +5366,16 @@
+                                    pc=entry, sp=cpu.reg_read(UC_ARM_REG_SP), pages=len(pages)))
+                 if retry_svc:
+                     return events
+-                if after_rdp_reply and operation == 70 and partition in (2, 22, 25):
++                reload_timer = reload_timing and (partition, handle) in ((34, 63), (26, 86), (41, 47))
++                if after_rdp_reply and operation == 70 and (partition in (2, 22, 25) or reload_timer):
+                     timer = object_record(handle)
+-                    assert (partition, handle) in ((2, 45), (22, 78), (25, 49))
++                    assert reload_timer or (partition, handle) in ((2, 45), (22, 78), (25, 49))
+                     assert word(timer) == handle << 6 | 7 and word(task) == word(task + 0x158) == 0
+                     assert word(timer + 48) == 0x200ef33c
+                     # The ROM daemon can consume its lookup one turn before it starts a new delay.
+-                    assert reply_address or partition == 22
++                    assert reply_address or partition == 22 or reload_timer
++                    if reload_timer:
++                        interval_q32 = 1 << 29
+                     packet = guest.reg_read(UC_ARM_REG_R3)
+                     assert word(task + 0x1ec) <= packet <= word(task + 0x1f0) - 32
+                     seconds, fraction = struct.unpack("<2I", guest.mem_read(prefix + packet, 8))
+@@ -5649,10 +5665,11 @@
+                     return events
+                 if after_rdp_reply and operation == 153 and (partition in (5, 14, 29) or (partition, handle) == (25, 173) or word(object_record(handle))==handle<<6|7 and not reply_address):
+                     wait = peer_wait(cpu, task, handle, object_record(handle))
+-                    if (wait["event"] == "native peer timer wait" and partition in (2, 22, 25)
++                    if (wait["event"] == "native peer timer wait"
++                            and (partition in (2, 22, 25) or reload_timer and split_arm and split_arm["handle"] == handle)
+                             and not any(r.get("operation") == 70 and r.get("handle") == handle and r.get("status") == 0
+                                         for r in events)):
+-                        assert (partition, handle) in ((2, 45), (22, 78), (25, 49))
++                        assert reload_timer or (partition, handle) in ((2, 45), (22, 78), (25, 49))
+                         events.append(dict(event="resumed timer operation", task=task, handle=handle))
+                     elif wait["event"] == "native peer timer wait":
+                         assert any(row.get("operation") == 70 and row.get("handle") == handle and row.get("status") == 0
+@@ -5981,6 +5998,7 @@
+                         assert word(table + 28) == len(expected) and cpu.mem_read(buffer, len(expected)) == expected
+                         if platform_rpc:
+                             platform_rpc.pending = (tx, rx)
++                            platform_rpc.submitted(cpu, tx, prefix, pages, expected)
+                             events.append(dict(event="HEALTH UEFI delivery", task=task, handle=handle, request=tx, digest=hashlib.sha256(expected).hexdigest()))
+                         print("UEFI_DELIVERED", len(expected), hashlib.sha256(expected).hexdigest(), hex(selected), ready_tasks[selected], flush=True)
+                         return events

@@ -8,6 +8,11 @@ if [[ $(sha256sum < "$firmware" | cut -d ' ' -f1) != 17d8fd850806f8bd6bc288920e3
 fi
 unset PYTHONOPTIMIZE
 platform_record=false
+reload=false
+if [[ ${2:-} == --through-health-reload ]]; then
+    reload=true
+    set -- "$1" --through-health-platform
+fi
 if [[ ${2:-} == --through-health-platform ]]; then
     platform_record=true
     export REPLAY_RTC_BIT24=0
@@ -129,6 +134,10 @@ if [[ $platform_record == true ]]; then
     probes+=(health-platform-record)
     cp offline/platform_rpc.py "$scratch/offline/qualification/"
 fi
+if [[ $reload == true ]]; then
+    probes+=(health-reload)
+    cp offline/platform_data.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -176,9 +185,15 @@ log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
     grep -E '^(VFS_CALL|VFS_RETURN|VFS_BUDGET|HEALTH_RETRY_REPLY|PROVIDER_NEXT_PATH|THIRD_PATH|DIRECTORY_HANDOFF) ' "$log" | tail -8 >&2 || true
-    tail -12 "$log" >&2
+    tail -12 "$log" | cut -c1-500 >&2
     exit 1
 }
+if [[ $reload == true ]]; then
+    "${REPLAY_PYTHON:-python3}" -B offline/check_reload_trace.py "$log"
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_platform_data.py "$firmware"
+    exit 0
+fi
 if [[ $platform_record == true ]]; then
     "${REPLAY_PYTHON:-python3}" -B offline/check_platform_trace.py "$log"
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
