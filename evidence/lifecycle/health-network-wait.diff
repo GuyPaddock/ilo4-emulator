@@ -1,0 +1,165 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -553,4 +553,5 @@
+     retry_ready = False
+     retry_count = 0
++    network_waits = 0
+     deferred_repost: tuple[WaitingReceive, int] | None = None
+     pending_pjfs: list[ServiceReply] = []
+@@ -733,8 +734,4 @@
+                 resumed_wait = True
+         events.extend(turn)
+-        if turn[-1]["event"] == "SAWBASE registration reply":
+-            assert active == health and retry_count == 5 and not retry_deadline and not retry_ready
+-            assert read_word(cpu, 0x203b5b4c) == health and read_word(cpu, health + 0x158) == 0
+-            return events
+         if (platform_rpc and (not platform_rpc.released or active == health)
+                 and platform_rpc.after_turn(cpu, turn, events, active, partition, dispatched_since_tick)):
+@@ -786,19 +783,35 @@
+         if active == health and idle_clocks and platform_rpc and platform_rpc.released:
+             # With no other runnable client the lookup, timer arm and sleep can share one dispatch.
+-            assert retry_ready and not retry_deadline and prior is None
+-            inline_event, = (r for r in turn if r["event"] == "runtime resource lookup reply")
+-            assert inline_event["task"] == health and inline_event["name"] == "iLOEvents"
+-            assert inline_event["response_word"] == 138
+-            retry_count += 1
++            assert not retry_deadline and prior is None
++            initial = any(r["event"] == "SAWBASE registration reply" for r in turn)
++            if network_waits or initial:
++                assert retry_count == 5
++                service = "NetworkService"
++                assert initial == (network_waits == 0) and retry_ready != initial
++                network_waits += 1
++                attempt = network_waits
++                label = "network"
++            else:
++                assert retry_ready
++                service = "iLOEvents"
++                retry_count += 1
++                attempt = retry_count + 1
++                label = "event"
++            inline_event, = (r for r in turn if r["event"] == "runtime resource lookup reply" and r["name"] == service)
++            assert inline_event["task"] == health and inline_event["response_word"] == 138
+             retry_ready = False
+             wait, = [r for r in turn if r["event"] == "timer blocked into idle"]
+-            assert wait["record"] == health_retry_timer and wait["handle"] == 66 and wait["remaining_q32"] == 5 << 32
++            assert wait["record"] == health_retry_timer and wait["handle"] == 66
++            assert wait["remaining_q32"] == retry_intervals[service]
+             saved_frame = struct.unpack("<2I", cpu.mem_read(health + 24, 8))
+             assert wait["resume"] == saved_frame[1]
+             retry_deadline = wait["deadline"]
+             platform_rpc.check_locks(cpu, False)
+-            events.append(dict(event="HEALTH event timer pending", task=health, timer=health_retry_timer,
++            events.append(dict(event=f"HEALTH {label} timer pending", task=health, timer=health_retry_timer,
+                                deadline=retry_deadline, now=retry_deadline - wait["remaining_q32"],
+-                               frame=list(saved_frame), descriptor=inline_event["descriptor"], attempt=retry_count+1))
++                               frame=list(saved_frame), descriptor=inline_event["descriptor"], attempt=attempt))
++            if network_waits == 3:
++                assert read_word(cpu, health + 0x158) == 21 and q32(cpu, 0x200ef3dc) < retry_deadline
++                return events
+         if retry_deadline and idle_clocks:
+             dispatched_since_tick.clear()
+@@ -853,7 +866,8 @@
+                         print("PROVIDER_PJFS_WAIT", hex(provider), hex(blocked), retry_count, flush=True)
+                 print("HEALTH_RETRY_READY", hex(health), counter, deadline, flush=True)
+-                events.append(dict(event="HEALTH event timer elapsed", task=health, timer=health_retry_timer,
++                timer_name = "network" if network_waits else "event"
++                events.append(dict(event=f"HEALTH {timer_name} timer elapsed", task=health, timer=health_retry_timer,
+                                    deadline=retry_deadline, now=q32(cpu, 0x200ef3dc), counter=counter,
+-                                   frame=list(saved_frame), attempt=retry_count+1))
++                                   frame=list(saved_frame), attempt=network_waits or retry_count + 1))
+                 retry_ready = True
+                 retry_deadline = 0
+@@ -4334,4 +4348,5 @@
+                     26: ({3: 47, 9: 50, 22: 51, 23: 50}[partition], 0x1f10000, 0xc0000000, "MRC0000"),
+                 }[handle] if not health_platform else {
++                    36: (0, 0x600000, 0x81000000, "MR81000"),
+                     13: (68, 0x1f00000, 0x80000000, "MR80000"),
+                     33: (69, 0x1f14000, 0xd1000000, "MRD1000"),
+@@ -4348,6 +4363,11 @@
+                 assert word(device_region) & 63 == word(device_view) & 63 == 4
+                 assert word(device_view + 20) == word(task + 0x78)
+-                assert struct.unpack("<2I", cpu.mem_read(device_region + 24, 8)) == (device_physical, device_physical + 4095)
+-                assert struct.unpack("<2I", cpu.mem_read(device_view + 24, 8)) == (device_local, device_local + 4095)
++                extent = 0xffffff if device_name == "MR81000" else 4095
++                if device_name == "MR81000":
++                    source, = (r for r in events if r["event"] == "runtime resource lookup reply" and r["name"] == device_name)
++                    assert source["task"] == task and source["handle"] == source_handle
++                    assert source["target"] == device_region and source["reference"] == object_record(source_handle)
++                assert struct.unpack("<2I", cpu.mem_read(device_region + 24, 8)) == (device_physical, device_physical + extent)
++                assert struct.unpack("<2I", cpu.mem_read(device_view + 24, 8)) == (device_local, device_local + extent)
+                 assert word(device_view + 48) == word(device_view + 60) == 0
+             is_rom_directory_request = partition == 22 and handle == 48
+@@ -5031,5 +5051,5 @@
+             usb_large_map = usb_phase and (partition, handle, operation) == (15, 33, 21)
+             cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait or xeplat_listen else target,
+-                          count=2000000 if usb_large_map else 200000)
++                          count=2000000 if usb_large_map or (is_device_binding and extent > 4095) else 200000)
+             if local_reply is not None:
+                 events.append(local_reply.complete(cpu))
+@@ -6396,11 +6416,24 @@
+                     if partition == 8:
+                         assert registration_name == "SAWBASE"
++                        directory = bytes(cpu.mem_read(word(0x20009c00), 1024 * 100))
++                        offset, = [i for i in range(0, len(directory), 100) if directory.startswith(b"SAWBASE\0", i)]
++                        link, = struct.unpack_from("<I", directory, offset + 88)
++                        assert word(link) & 63 == 3
++                        broker = word(link + 4)
++                        assert word(broker) & 63 == 9
++                        readings_lookup = ("SAWBASE", broker, 21)
+                         assert word(object_record(registration_handle)) == registration_handle << 6
+                         events.append(dict(event="SAWBASE registration reply", task=task, handle=registration_handle,
+                                            response_word=0, transferred=1, cursor=local + 32,
+                                            resume=cpu.reg_read(UC_ARM_REG_PC)))
++                        events.append(dict(event="SAWBASE directory link", task=task, index=offset // 100,
++                                           link=link, semaphore=broker))
+                         cpu.hook_del(copy_hook)
+                         copy_hook = None
+-                        return events
++                        sender_packet = None
++                        copy_destination = 0
++                        copied = False
++                        guest.context_restore(cpu.context_save())
++                        continue
+                     endpoint = word(server + 16)
+                     assert endpoint != peer and word(peer) == registration_handle << 6
+@@ -6417,6 +6450,10 @@
+             if (health_platform or is_reporter or (after_filesystem and partition in (1, 3, 16, 17, 23, 44))) and (handle, operation) == (5, 152):
+                 assert result == 0 and word(0x203b5b4c) == task
+-                events.append(resource_lookup.complete(cpu, task, request, partition))
+-                if resource_lookup.linked_semaphore or (partition == 1 and resource_lookup.name == "MRFYIRAM"):
++                events.append(resource_lookup.complete(cpu, task, request, partition,
++                                                       include_physical_reference=resource_lookup.name == "MR81000"))
++                if resource_lookup.name == "SAWBASE":
++                    assert resource_lookup.linked_semaphore and readings_lookup[1] == resource_lookup.linked_semaphore
++                    readings_lookup = None
++                elif resource_lookup.linked_semaphore or (partition == 1 and resource_lookup.name == "MRFYIRAM"):
+                     return events
+             if armed_handle and operation == 153:
+@@ -6536,9 +6573,15 @@
+                 events.append(dict(event="PJFS FYI reference returned", handle=acquired, name=name))
+             if is_device_binding and after_filesystem:
+-                assert result == 0 and word(device_view + 48) == device_region and word(device_view + 60) == 1
+-                assert page_descriptor(cpu, prefix + device_local) == device_physical | 0xff2
++                assert result == 0 and word(device_view + 48) == device_region
++                assert word(device_view + 60) == (extent + 1) // 4096
++                for delta in range(0, extent + 1, 4096):
++                    assert page_descriptor(cpu, prefix + device_local + delta) == (device_physical + delta) | 0xff2
+                 owner_name = {8: "HEALTH", 9: "i2c", 22: "romchf", 23: "FUM", 3: "DHCPv6", 24: "BMC",
+                               7: "embmedia", 25: "svcsILO", 40: "webserv"}[partition]
+-                events.append(dict(event=f"{owner_name} {device_name} mapping", local=device_local, physical=device_physical, pages=1))
++                mapping = dict(event=f"{owner_name} {device_name} mapping", local=device_local,
++                               physical=device_physical, pages=(extent + 1) // 4096)
++                if device_name == "MR81000":
++                    mapping.update(task=task, source=source_handle, target=device_region, view=handle)
++                events.append(mapping)
+             if fyi_remap:
+                 assert fyi is not None and result == 37
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -27,4 +27,5 @@
+                       "MR80400": (44, 0x80400000, 0x80400fff),
+                       "MR804F0": (54, 0x804f0000, 0x804f0fff),
++                      "MR81000": (82, 0x81000000, 0x81ffffff),
+                       "MR83000": (84, 0x83000000, 0x83ffffff),
+                       "MRC0008": (95, 0xc0008000, 0xc0008fff),

@@ -24,7 +24,7 @@ The scheduler advances the modeled board clock to the next native deadline when 
 
 **Return transfer.** On the first delayed reply HEALTH's address-space prefix has changed from `0x18000000` to `0x04000000`. The receive descriptor retains its local address and translated page. The emulator checks the original page translation, request pairing and transfer count. HEALTH sees the identical 152 bytes after resuming. Both delayed responses begin with status 3. At HEALTH-local `0x69658` the platform load routine returns zero. This return alone cannot prove a usable platform table.
 
-The ARM926 Fast Context Switch Extension (FCSE) gives low application addresses a prefix before page translation. Here the emulator combines that prefix with HEALTH's local address. Both versions map to the same simulated physical page, `0x22928000`. Continuing to use the old prefix after HEALTH resumes could direct a reply to the wrong task.
+The ARM926 Fast Context Switch Extension (FCSE) gives low application addresses a prefix before page translation. Here the emulator combines that prefix with HEALTH's local address. Both versions map to the same simulated physical page, `0x22928000`. At HEALTH-local `0x99ff8` the observer reads 152 bytes at the resumed stack pointer plus 12 and compares them with the saved service reply. The two delayed replies have the same recorded digest in all three runs. No payload relocation was observed. Continuing to use the old prefix after HEALTH resumes could direct a reply to the wrong task.
 
 | UEFI query | Timers started by other tasks before the reply | HEALTH prefix at send and resume |
 | --- | --- | --- |

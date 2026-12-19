@@ -72,8 +72,10 @@ def verify_scans(rows, retry):
         elapsed = arm["duration"] - remaining["remaining_q32"]
         assert abs(elapsed - (1 << 32) / 100) <= 1
     assert [r["length"] for r in rows if r["event"] == "UEFI response copied"] == [152] * 3
-    assert [(r["query"], r["status"], r["physical"]) for r in rows if r["event"] == "UEFI lookup response"] == [
+    responses = [r for r in rows if r["event"] == "UEFI lookup response"]
+    assert [(r["query"], r["status"], r["physical"]) for r in responses] == [
         (2, 3, 0x22928000), (3, 3, 0x22928000)]
+    assert responses[0]["digest"] == responses[1]["digest"]
     assert [(r["query"], r["status"], r["sender_prefix"], r["resumed_prefix"])
             for r in rows if r["event"] == "HEALTH received UEFI data"] == [
                 (2, 3, 0x18000000, 0x4000000), (3, 3, 0x4000000, 0x4000000)]

@@ -13,6 +13,11 @@ events=false
 publication=false
 delivery=false
 event_return=false
+network_wait=false
+if [[ ${2:-} == --through-health-network-wait ]]; then
+    network_wait=true
+    set -- "$1" --through-health-event-return
+fi
 if [[ ${2:-} == --through-health-event-return ]]; then
     event_return=true
     set -- "$1" --through-event-delivery
@@ -172,9 +177,16 @@ if [[ $event_return == true ]]; then
     probes+=(health-event-return)
     cp offline/nvdimm_inputs.py "$scratch/offline/qualification/"
 fi
+if [[ $network_wait == true ]]; then
+    probes+=(health-network-wait)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $delivery == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_event_buffers
+fi
 if [[ ${2:-} == --through-provider-rtc ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_health_route.py "$firmware"
@@ -223,7 +235,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
-    if [[ $event_return == true ]]; then
+    if [[ $network_wait == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_health_network_wait.py "$log"
+    elif [[ $event_return == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_event_return.py "$log"
     elif [[ $delivery == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_event_delivery.py "$log"

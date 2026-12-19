@@ -26,6 +26,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-event-publication
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-event-delivery
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-event-return
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-network-wait
 ```
 
 The local HoloShed checkout keeps recurring dependencies in the Git-ignored `.replay-cache/` directory. Use `REPLAY_PYTHON="$PWD/.replay-cache/venv/bin/python"` and `.replay-cache/ilo4_277.bin` there. The original HPE installer `CP046020.scexe` and decoded `app.elf` are retained alongside the image for the separate provenance and lifecycle tests. In the checkout, verify their identities without executing the installer with
@@ -99,3 +100,5 @@ Use `--through-health-events` for the [event retry continuation](health-events.m
 Use `--through-event-publication` for [service registration during HEALTH’s fifth wait](health-event-publication.md). This continues the same boot through the first paired feeder request and separately exercises the HEALTH event client with synthetic handles. The cold replay supplies no handle to HEALTH.
 
 Use `--through-event-delivery` for the four local replies up to the NVDIMM dispatch. Use `--through-health-event-return` to include the subsequent [HEALTH wake, event transfers and semaphore registration](health-event-return.md). The latter checks both continuations from one cold run.
+
+Use `--through-health-network-wait` to follow [the SAWBASE binding and two NetworkService retries](health-network-wait.md) after event delivery. This also runs the synthetic transfer checks in `offline/check_event_buffers.py`.
