@@ -9,6 +9,11 @@ fi
 unset PYTHONOPTIMIZE
 platform_record=false
 reload=false
+events=false
+if [[ ${2:-} == --through-health-events ]]; then
+    events=true
+    set -- "$1" --through-health-reload
+fi
 if [[ ${2:-} == --through-health-reload ]]; then
     reload=true
     set -- "$1" --through-health-platform
@@ -138,6 +143,9 @@ if [[ $reload == true ]]; then
     probes+=(health-reload)
     cp offline/platform_data.py "$scratch/offline/qualification/"
 fi
+if [[ $events == true ]]; then
+    probes+=(health-events)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -188,6 +196,10 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     tail -12 "$log" | cut -c1-500 >&2
     exit 1
 }
+if [[ $events == true ]]; then
+    "${REPLAY_PYTHON:-python3}" -B offline/check_health_events.py "$log"
+    exit 0
+fi
 if [[ $reload == true ]]; then
     "${REPLAY_PYTHON:-python3}" -B offline/check_reload_trace.py "$log"
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
