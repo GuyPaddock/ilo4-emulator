@@ -28,7 +28,9 @@ limit=320
 third_mode=exact
 checkpoint=${2:-}
 provider_mode_requested=$checkpoint
-if [[ $checkpoint == --through-provider-tasks ]]; then
+provider_tasks=false
+if [[ $checkpoint == --through-provider-tasks || $checkpoint == --through-provider-i2c ]]; then
+    provider_tasks=true
     provider_mode_requested=--through-provider-directories
 fi
 if [[ $provider_mode_requested == --through-provider-directories ]]; then
@@ -53,10 +55,14 @@ if [[ $provider_mode_requested == --through-provider-directories ]]; then
     cp offline/provider_progress.py "$scratch/offline/qualification/"
     "${REPLAY_PYTHON:-python3}" -B offline/test_provider_progress.py
 fi
-if [[ ${2:-} == --through-provider-tasks ]]; then
+if [[ $provider_tasks == true ]]; then
     probes+=(health-provider-tasks)
     "${REPLAY_PYTHON:-python3}" -B offline/check_provider_lifecycle.py
     cp offline/{check_provider_tasks,provider_tasks}.py "$scratch/offline/qualification/"
+fi
+if [[ ${2:-} == --through-provider-i2c ]]; then
+    probes+=(health-provider-i2c)
+    cp offline/{check_provider_i2c,provider_i2c}.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
@@ -67,8 +73,13 @@ fi
 if [[ $provider_mode_requested == --through-provider-directories ]]; then
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_split_lookup.py
 fi
-if [[ ${2:-} == --through-provider-tasks ]]; then
+if [[ $provider_tasks == true ]]; then
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_replies.py
+fi
+if [[ ${2:-} == --through-provider-i2c ]]; then
+    PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_i2c_transfer.py
+    PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_i2c_lines.py "$firmware"
+    PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_i2c_lifecycle.py --kernel "$firmware"
 fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
@@ -118,8 +129,11 @@ else
 fi
 if [[ $provider_mode_requested == --through-provider-directories ]]; then
     directory_mode=exact
-    if [[ ${2:-} == --through-provider-tasks ]]; then
+    if [[ $provider_tasks == true ]]; then
         directory_mode=prefix
+        if [[ ${2:-} == --through-provider-i2c ]]; then
+            compare_trace '^(EEPROM_CALL|EEPROM_COPY|LINE_BRANCH|LINE_DELAY|TICK_ARM|TICK_WAIT) ' health-provider-i2c
+        fi
         compare_trace '^(ISOLATED_MONITOR|PROVIDER_LIFECYCLE|PROVIDER_ACTIVATE|PROVIDER_OBJECT|TASK_LINK|I2C_LAYOUT|I2C_STORE|I2C_DATA_READ|PJFS_WORKER_COPY|OUTSTANDING) ' health-provider-tasks
     fi
     compare_trace '^(ISOLATED_POLL_LIMIT|LOOKUP_SPLIT|REPORT_RESUMED|VFS_BUDGET|VFS_RETURN|VFS_CALL|PROVIDER_NEXT_PATH|DIRECTORY_HANDOFF|PEER_TRANSFER|THIRD_PATH) ' health-provider-directories "$directory_mode"
@@ -132,7 +146,8 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-task_run = sys.argv[2] == "--through-provider-tasks"
+i2c_run = sys.argv[2] == "--through-provider-i2c"
+task_run = i2c_run or sys.argv[2] == "--through-provider-tasks"
 directories = task_run or sys.argv[2] == "--through-provider-directories"
 third = directories or sys.argv[2].startswith("--through-third-directory")
 if directories:
@@ -152,6 +167,16 @@ if directories:
             for line in islice(lines, end + 1):
                 digest.update(line)
         assert digest.hexdigest() == "fa322c66d8effb09d91f86a2f767b11b93b80ee554c1566b3434aa833541ee54"
+        if i2c_run:
+            from offline.check_provider_i2c_lifecycle import check_continuation, check_event_history
+
+            last, = [i for i, row in enumerate(rows) if row["event"] == "I2C request at provider tick wait"]
+            check_event_history(rows[end:])
+            check_continuation(rows[last:])
+            with gzip.open("evidence/lifecycle/health-provider-i2c.ndjson.gz", "rt") as expected:
+                assert rows[last:] == [json.loads(line) for line in expected]
+            print("Verified the EEPROM cache request, two pending clocks, nested iLOEvents reply and original sender resumption.")
+            rows = rows[:last+1]
         check_lifecycle(rows[end:])
         with gzip.open("evidence/lifecycle/health-provider-tasks.ndjson.gz", "rt") as expected:
             assert rows[end:] == [json.loads(line) for line in expected]

@@ -1,0 +1,191 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -561,10 +561,15 @@
+     vfs_round = 0
+     pending_sender = 0
+     reached_third_wait = False
++    log_sender = 0
+     # The busy device still executes every poll. Bound the extra four directory cycles.
+     for _ in range((1024 if svcsilo_board_word is not None else 16) * len(tasks)):
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+         partition = tasks[active]
++        if events and events[-1]["event"] == "I2C request at provider tick wait":
++            from provider_i2c import clock_sample
++            ticker = events[-2]["task"]
++            events.append(clock_sample(cpu, pair, ticker, tasks))
+         provider_file_worker = (after_rdp_reply and partition == 25 and active != provider
+                       and any(r["event"] == "provider activation request" and r["child"] == active
+                               and r["task"] == provider and r["name"] in ("LogMsgSvcTask", "LicenseTicker") for r in reversed(events)))
+@@ -1051,6 +1056,25 @@
+                         request=peek(tx["task"]+0x124), peer=peek(tx["tx"]+40), reverse=peek(tx["rx"]+40))
+             print("OUTSTANDING", pair, flush=True)
+             events.append(pair)
++            from check_provider_i2c import check_lines, check_request
++            check_request(image)
++            check_lines(image)
++        if any(item["event"] == "nested event delivery" for item in turn):
++            events.append(clock_sample(cpu, pair, ticker, tasks))
++        if any(item["event"] == "nested event reply" for item in turn):
++            nested, = [item for item in turn if item["event"] == "nested event reply"]
++            log_sender = reply_pages[nested["log"]][0]
++        if log_sender and active == nested["receiver"]:
++            assert not reply_pages and peek(nested["log"] + 40) == 0
++            assert peek(log_sender + 0x118) == nested["log"] and peek(log_sender + 0x158) == 0
++            assert peek(0x203b5b4c) == log_sender and cpu.reg_read(UC_ARM_REG_PC) == 0x1780a28
++            assert peek(nested["peer"] + 40) == 127
++            events.append(dict(event="original log sender selected", task=log_sender, request=nested["log"],
++                               worker=active, receive=nested["peer"], resume=cpu.reg_read(UC_ARM_REG_PC)))
++        if active == log_sender:
++            assert peek(active + 0x118) == 0 and peek(active + 0x158) == 21
++            assert turn[-1]["event"] == "native peer timer wait" and turn[-1]["handle"] == 196
++            events.append(clock_sample(cpu, pair, ticker, tasks))
+             return events
+         if turn[-1]["event"] == STOP:
+             assert partition == 25 and int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little") == active
+@@ -2088,6 +2112,7 @@
+             first_verified = True
+             events.append(dict(event="first region store completed", pc=pc, physical=region.physical))
+
++    event_copy = None
+     service_copy: ServiceCopy | None = None
+     bb_buffers = []
+     deferred_pages: dict[int, int] = {}
+@@ -2287,7 +2312,7 @@
+
+     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
+         """Expose an observed small-page translation using the constructor's physical DRAM."""
+-        nonlocal service_copy, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
++        nonlocal event_copy, service_copy, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+         nonlocal deferred_copy, repost_client, repost_path
+         nonlocal peer_payload, reply_span, health_payload, reply_bytes, uefi_transfer, second_copy, repeat_reply, health_reply_size
+         page = address & ~4095
+@@ -2885,6 +2910,16 @@
+             cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram)+physical-dram_base)
+             kernel_pages.append(page)
+             return True
++        if (after_rdp_reply and machine is cpu and page & ~0x1ffffff != prefix
++                and (partition, handle, operation) in ((34, 131, 152), (25, 110, 66))
++                and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
++            from provider_i2c import EventCopy
++            assert event_copy is None and ready_tasks and reply_pages
++            event_copy = EventCopy.capture(cpu, task, ready_tasks, prefix, address, access, size, operation == 66,
++                                           reply_pages, dram_base, dram_base + ctypes.sizeof(dram))
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + event_copy.physical - dram_base)
++            kernel_pages.append(page)
++            return True
+         if (after_rdp_reply and partition in (34, 46) and machine is cpu and page & ~0x1ffffff != prefix
+                 and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+@@ -2897,7 +2932,9 @@
+             remote = (word(rx + 32) << 9) & 0xffffffff
+             assert ready_tasks is not None and ready_tasks[remote] in ((5, 8, 25) if partition == 34 else (18,))
+             if ready_tasks[remote] in (5, 25):
+-                assert reply_pages is not None
++                assert reply_pages is not None and rx in reply_pages
++                if ready_tasks[remote] == 25:
++                    assert operation == 66
+                 sender, remote_prefix, local_reply, expected_pte = reply_pages.pop(rx)
+                 assert remote == sender and word(rx + 36) == local_reply
+                 assert page_descriptor(cpu, page) == expected_pte
+@@ -4371,6 +4408,11 @@
+                     assert [r[1] for r in frame_rows[:6]] == [40, 15, 13, 11, 14, 5]
+                     assert all(r[3] == 0 for r in frame_rows)
+                     target = frame_rows[1][2]
++            if after_rdp_reply and (partition, handle, operation) == (25, 192, 70):
++                packet = guest.reg_read(UC_ARM_REG_R3)
++                assert word(task + 0x1ec) <= packet <= word(task + 0x1f0) - 32
++                fields = struct.unpack("<8I", guest.mem_read(prefix + packet, 32))
++                print("TICK_ARM", hex(task), hex(packet), fields, q32(cpu, 0x200ef3dc), flush=True)
+             timeout_packet = None
+             if ((partition == 16 and vsp_timeout) or (retry_witness is not None and len(retry_witness.attempts) == 80)) and (handle, operation) == (4, 162):
+                 packet = guest.reg_read(UC_ARM_REG_R3)
+@@ -4410,6 +4452,9 @@
+                 waiting_on_release = {t for t in ready_tasks if word(t+0x158) == 21
+                                       and word(t+0x124) == word(released+12)} if ready_tasks else set()
+             cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait or xeplat_listen else target, count=200000)
++            if event_copy is not None:
++                events.append(event_copy.complete(cpu))
++                event_copy = None
+             if service_copy is not None:
+                 events.append(service_copy.complete(cpu))
+                 service_copy = None
+@@ -4507,7 +4552,17 @@
+             if reached_idle:
+                 idle = word(0x203b5b4c)
+                 assert word(idle + 28) == cpu.reg_read(UC_ARM_REG_LR) == 0x200b72fc
+-                assert word(task + 0x158) == 21 and ((handle, operation) == (1, 56) or operation == 153)
++                if (partition, handle, operation) == (25, 195, 152):
++                    target = word(object_record(handle) + 32)
++                    server = word(target + 16)
++                    assert word(target) & 63 == word(server) & 63 == 2 and word(server + 16) == target
++                    assert word(task + 0x158) == 21 and word(task + 0x124) == request
++                    assert word(server + 12) == request and word(request + 60) & ~3 == server + 12
++                    assert word(request + 40) == word(task + 0x90) == 1
++                    events.append(dict(event="provider IdleTask queued before kernel idle", task=task,
++                                       request=request, endpoint=target, handle=handle, priority=1))
++                else:
++                    assert word(task + 0x158) == 21 and ((handle, operation) == (1, 56) or operation == 153)
+                 cpu.hook_del(dispatch_hook)
+                 dispatch_hook = None
+                 cpu.emu_start(0x200b0b0c, 0x200b72fc, count=1)
+@@ -4745,6 +4800,9 @@
+                             events.append(dict(event="scheduled PJFS reporter after timer wait", task=selected,
+                                                pc=entry, handle=87, counter=dispatch_counter, priority=word(selected + 0x90)))
+                             print("REPORT_RESUMED", hex(selected), hex(entry), hex(task), dispatch_counter, flush=True)
++                    if ready_tasks.get(selected) == 25 and cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)) == b"IdleTask":
++                        assert word(selected + 0x98) == 1
++                        expected_priority = 1
+                     priority = word(selected + 0x90)
+                     assert word(selected + 0x158) == 0
+                     if priority != expected_priority:
+@@ -5034,6 +5092,8 @@
+                     for row in posted:
+                         record = object_record(int(row["handle"]))
+                         assert (word(record + 32) << 9) & 0xffffffff == task
++                    if reply_span and reply_span[1] == 2120 and selected in ready_tasks and ready_tasks[selected] == 25:
++                        assert reply_bytes == 4
+                     if deferred_logs and task in deferred_logs:
+                         pair = deferred_logs.pop(task)
+                         assert reply_pages is not None and pair.request not in reply_pages
+@@ -5100,6 +5160,8 @@
+                     tick = word(object_record(3) + 48)
+                     assert tick == 0x203b65b4 == word(record + 48) and word(record) == handle << 6 | 7
+                     assert word(task + 0x158) == 21 and word(record + 12) == word(task + 0x124) != 0
++                    print("TICK_WAIT", hex(task), hex(record), hex(tick), q32(cpu, record + 32),
++                          q32(cpu, 0x200ef3dc), int.from_bytes(cpu.mem_read(0xc0000098, 8), "little"), flush=True)
+                     events.append(dict(event="provider standard tick wait", task=task, handle=handle, clock=tick,
+                                        deadline=q32(cpu, record + 32), selected=selected))
+                     return events
+@@ -5285,7 +5347,7 @@
+                     assert word(task + 0x158) == 21 and word(task + 0x124) == word(endpoint + 12) != 0
+                     events.append(dict(event="provider endpoint wait", task=task, handle=handle, endpoint=endpoint))
+                     return events
+-                if after_rdp_reply and partition == 25 and (handle, operation) == (113, 152):
++                if after_rdp_reply and (partition, handle, operation) in ((25, 113, 152), (34, 131, 152)):
+                     ref = object_record(handle)
+                     endpoint = word(ref + 32)
+                     peer = word(endpoint + 16)
+--- a/offline/qualification/single_page_service.py
++++ b/offline/qualification/single_page_service.py
+@@ -81,6 +81,10 @@
+         assert word(cpu, self.table + advance - 4) == length
+         assert cpu.mem_read(self.output, length) == self.payload
+         if self.output_page is not None:
++            from check_provider_i2c import check_payload
++
++            check_payload(self.payload)
++            print("EEPROM_COPY", hex(self.sender), hex(self.receiver), length, hex(self.output), flush=True)
+             expected = bytearray(self.output_page)
+             expected[self.output % 4096:self.output % 4096 + length] = self.payload
+             assert cpu.mem_read(self.output & ~4095, 4096) == expected
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -146,7 +146,7 @@
+         assert (linked or length <= 64 and (name in allowed or observe_cold_absence))
+         free_handles = ()
+         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+-        provider_service = partition == 25 and name in ("iLOEvents", "I2CService")
++        provider_service = (partition in (25, 34) and name == "iLOEvents") or (partition == 25 and name == "I2CService")
+         if observe_cold_absence and (provider_service or name in ("romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
+             directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))
+             key = name.encode("ascii") + bytes(1)
