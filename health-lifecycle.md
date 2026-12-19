@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 198 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. [Four native replies](#queued-event-clients-and-replies) let the first two event senders and the monitor client continue. [Nine more event replies](#concurrent-event-and-filesystem-queues) let additional clients start, including VSP and DVI. HEALTH and the EEPROM requester are still waiting. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 198 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. [Four native replies](#queued-event-clients-and-replies) let the first two event senders and the monitor client continue. [Nine more event replies](#concurrent-event-and-filesystem-queues) let additional clients start, including VSP and DVI. The [next 101 dispatches](#rsyslog-registration-and-usb-startup) pass rsyslog registration and five PJFS replies before the USB interrupt worker attempts its first unmodeled register store. HEALTH and the EEPROM requester are still waiting. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -65,7 +65,11 @@ flowchart TD
     queued --> board[Three native platform exchanges]
     queued --> files[PJFS pairs with FSS while three other clients queue]
     files --> logWait[SyslogTask waits on its new semaphore]
-    logWait -.-> logChild[rsyslog service selected]
+    logWait --> logChild[rsyslog queue and service registered]
+    logChild --> fsReplies[Five PJFS replies and more event traffic]
+    fsReplies --> usb[USB Main and EP0 wait on separate semaphores]
+    usb --> irq[USB Interrupt reaches first pending MMIO store]
+    irq -.-> deviceWait[Model USB stores and identify operation 153 object]
     wait -.-> replyNeeded[Pending I²C reply or error path]
     replyNeeded -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
@@ -270,7 +274,28 @@ The first wait follows 100 `kbbx` log deliveries. The second follows 197 and ent
 
 **Reproduction.** The fresh run preserved the 168,912-event prefix and reproduced every byte of the 1,422 new lines. All 170,334 event lines including line feeds have SHA-256 `f1639072c2cf37b9d093fbc134887641aaa62fda79c97f8cdcb680721aaf983f`. The archive reconstructs the same emulator tree. Nine new tests passed along with all 31 staged lifecycle comparisons, 28 existing offline tests and nine recovery tests.
 
-**Next dependency.** The modeled counter advances 7,445 µs. The last sample leaves 117.453 ms until the HEALTH wait and 769.895 ms until the I²C wait expires. Neither deadline has fired. `SyslogTask` blocks on newly allocated semaphore 89 and the kernel selects `rsyslog_svc_task`. Continue with its queue region and pending PJFS requests. The service task’s first region store is outside this checkpoint. No evidence yet establishes that an EEPROM response is sufficient to publish `iLOService`.
+**Next dependency.** The modeled counter advances 7,445 µs. The last sample leaves 117.453 ms until the HEALTH wait and 769.895 ms until the I²C wait expires. Neither deadline has fired. `SyslogTask` blocks on newly allocated semaphore 89 and the kernel selects `rsyslog_svc_task`. The following checkpoint includes its first region store and the pending PJFS requests. No evidence yet establishes that an EEPROM response is sufficient to publish `iLOService`.
+
+## rsyslog registration and USB startup
+
+**Continuous execution under the exploratory board model.** The [101 dispatches](evidence/lifecycle/health-provider-syslog.log) add [945 events](evidence/lifecycle/health-provider-syslog.ndjson.gz). The counter advances 9,996 µs. HEALTH has 107.457 ms left on the current retry timer. The I²C wait has 759.899 ms left. Its original request and receive still point to each other. There is no additional HEALTH retry, service acquisition, fan creation or PWM output in this interval.
+
+| Observed path | Evidence |
+| --- | --- |
+| rsyslog | The previously selected worker maps its own allocation 91 through view 92 at local address `0xb000`. Its first store clears the word at offset 44. The registration names that allocation and synchronization handles 93 and 94. The queue reply advances 64 bytes. A later registration of `rsyslog_svc` transfers an endpoint. |
+| PJFS | The initial FSS transaction finishes. The worker accepts requests from the configuration task, DVI, BMC and FSS. Four new requests enter the pending tree while no transfer is active. At the end three records have the same addresses as at the previous checkpoint. These are subsequent submissions, so an address alone cannot identify a request. |
+| iLOEvents | Three ordinary replies and a separate monitor reply complete. A different transfer copies a single 40-byte descriptor from PJFS, clears both peer links and makes the sender runnable with saved R0 equal to 58. Its meaning is unqualified. The same sender queues another event with that record. The observer checks both complete pages, both cursor advances and the waiting tree while the event worker is between receives. |
+| Other workers | The kernel selects `netlink` at `0x13710`. This establishes no IP assignment. Embedded media registers its address space and offers a semaphore. The USB parent delivers three notices to its own address-space handler. USB Main and EP0 wait on semaphores 83 and 80 respectively. The kernel selects USB Interrupt at priority 199. |
+
+**First unsupported access.** The interrupt worker starts at `0x1a5a0`. Operations 79 and 78 on handle 136 both return status zero. At `0x1a5e8` the guest attempts a four-byte store of `0x1ff` to local `0x1f13004`. Descriptor `0xc0010ff2` resolves this to `0xc0010004`. The continuous replay records the fault and stops before the store. No register effect or interrupt is supplied. The name of the handler alone gives no evidence of an actual hardware failure.
+
+**Isolated follow-up.** A [separate test](offline/check_provider_syslog.py) executes partition 15 from `0x1a5e0` on a fresh mapping. A write observer records offsets 4 and 12 with values `0x1ff` and `0xffff01ff`. No device read occurs before the next supervisor instruction at `0x1780a24`. A sentinel at local `0x74c68` reaches R0 and R1 is 153. The test stops before that operation. It does not establish the dynamic handle, the register semantics, or whether a pending interrupt would wake the worker.
+
+**Next dependency.** In a separate exploratory continuation, observe the two stores without claiming any hardware effect. Resolve the dynamic handle through the USB task’s own object table and follow the native wait and resulting task selection. Keep an explicit no-interrupt assumption separate from qualification. USB is on this scheduler path. No evidence ties USB readiness directly to `iLOService` publication.
+
+**Verification.** The [trace checker](offline/check_provider_syslog_trace.py) joins the previous wait to the selected worker and follows the queue, file, event, USB and timer records. The [emulator checks](offline/provider_syslog.py) validate mappings against guest memory during execution. The existing simulated busy peripheral, board revision four, configuration SRAM and 1,000 µs schedule remain in use. Neither replay requires a host USB or network device.
+
+The fresh cold run preserved the previous 170,334 lines byte for byte. All 171,279 event lines including line feeds have SHA-256 `106545b20d04a13649d96e9bbf851ec869e876da4c2dbe57dcdcfa3469de6200`. The only event difference between two cold runs was the corrected queue reply label. The standalone archive reconstructs the same emulator tree. Ten new tests, the isolated USB slice, all 31 staged lifecycle comparisons, 28 offline tests and nine recovery tests passed.
 
 ## Startup boundary
 
@@ -525,6 +550,7 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists earlier stopping points and the timing comparison.
 
 ```sh
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-syslog
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-queue
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-clients
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-receive

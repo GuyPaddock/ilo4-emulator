@@ -33,7 +33,11 @@ provider_i2c=false
 provider_receive=false
 receive_mode=exact
 provider_clients=false
-if [[ $checkpoint == --through-provider-clients || $checkpoint == --through-provider-queue ]]; then
+provider_queue=false
+if [[ $checkpoint == --through-provider-queue || $checkpoint == --through-provider-syslog ]]; then
+    provider_queue=true
+fi
+if [[ $checkpoint == --through-provider-clients || $provider_queue == true ]]; then
     provider_clients=true
     receive_mode=prefix
 fi
@@ -86,14 +90,22 @@ if [[ $provider_clients == true ]]; then
     probes+=(health-provider-clients)
     cp offline/provider_clients.py "$scratch/offline/qualification/"
 fi
-if [[ ${2:-} == --through-provider-queue ]]; then
+if [[ $provider_queue == true ]]; then
     probes+=(health-provider-queue)
     cp offline/provider_queue.py "$scratch/offline/qualification/"
+fi
+if [[ ${2:-} == --through-provider-syslog ]]; then
+    probes+=(health-provider-syslog)
+    cp offline/provider_syslog.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
-if [[ ${2:-} == --through-provider-queue ]]; then
+if [[ ${2:-} == --through-provider-syslog ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_provider_syslog "$firmware"
+fi
+if [[ $provider_queue == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$PWD/offline" "${REPLAY_PYTHON:-python3}" -B -m check_provider_queue
 fi
 if [[ $provider_clients == true ]]; then
@@ -133,6 +145,13 @@ compare_trace() {
         diff -u "$scratch/expected" "$scratch/actual"
     fi
 }
+full_log=$log
+if [[ ${2:-} == --through-provider-syslog ]]; then
+    compare_trace '^SYSLOG_DISPATCH ' health-provider-syslog
+    # Keep earlier diagnostic comparisons exact even if new workers use the same services.
+    awk '/^SYSLOG_DISPATCH / {exit} {print}' "$full_log" > "$scratch/through-queue"
+    log=$scratch/through-queue
+fi
 compare_trace '^HEALTH_(MESSAGE|COPY_MATCH|REPEAT_DELIVERY|REPLY_WAKE|REPEAT_WAKE) ' health-longer-window
 compare_trace '^HEALTH_(READINGS_INITIALIZED|MUTEX_REGISTERED|MUTEX_ACQUIRED) ' health-cold-semaphores
 clock_pattern='^(COLD_RESOURCE|HEALTH_WAIT_TARGET|HEALTH_COLD_TIMER|BUSY_BOARD_CLOCK|BUSY_BOARD_RESULT|CLOCK_RELEASE|CLOCK_TRANSFER|HEALTH_RETRY_READY|HEALTH_RETRY_REPLY|RETRY_DISPATCH|REPLY_MAPPING|PJFS_BEFORE_REPOST) '
@@ -182,7 +201,7 @@ if [[ $provider_clients == true ]]; then
         /^PROVIDER_RX / {if (++seen > earlier) print}
         /^SAME_TASK_RESTART 43 91 |^BLACKBOX_SEND_WAIT 0x25d80000 |^BUSY_BOARD_RESULT .*resumed client BLACKBOX delivery$/ {print}
     ' "$log" > "$scratch/clients"
-    if [[ ${2:-} == --through-provider-queue ]]; then
+    if [[ $provider_queue == true ]]; then
         count=$(wc -l < evidence/lifecycle/health-provider-clients.log)
         head -n "$count" "$scratch/clients" > "$scratch/clients-prefix"
         diff -u evidence/lifecycle/health-provider-clients.log "$scratch/clients-prefix"
@@ -196,6 +215,7 @@ if [[ $provider_clients == true ]]; then
         diff -u evidence/lifecycle/health-provider-clients.log "$scratch/clients"
     fi
 fi
+log=$full_log
 # Check the kernel event stream separately from the diagnostic lines above.
 "${REPLAY_PYTHON:-python3}" -B - "$log" "${2:-}" <<'PY'
 import json
@@ -204,7 +224,8 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-queue_run = sys.argv[2] == "--through-provider-queue"
+syslog_run = sys.argv[2] == "--through-provider-syslog"
+queue_run = syslog_run or sys.argv[2] == "--through-provider-queue"
 clients_run = queue_run or sys.argv[2] == "--through-provider-clients"
 receive_run = clients_run or sys.argv[2] == "--through-provider-receive"
 i2c_run = receive_run or sys.argv[2] == "--through-provider-i2c"
@@ -231,6 +252,20 @@ if directories:
         if i2c_run:
             from offline.check_provider_i2c_lifecycle import check_continuation, check_event_history
 
+            if syslog_run:
+                from offline.check_provider_syslog_trace import check_syslog
+
+                start = 170334
+                with open(sys.argv[1], "rb") as source:
+                    events = (line for line in source if line.startswith(b'{"event":'))
+                    prefix = hashlib.sha256()
+                    for line in islice(events, start):
+                        prefix.update(line)
+                assert prefix.hexdigest() == "f1639072c2cf37b9d093fbc134887641aaa62fda79c97f8cdcb680721aaf983f"
+                check_syslog(rows[168912:start], rows[start:])
+                with gzip.open("evidence/lifecycle/health-provider-syslog.ndjson.gz", "rt") as expected:
+                    assert rows[start:] == [json.loads(line) for line in expected]
+                rows = rows[:start]
             if queue_run:
                 from offline.check_provider_queue_trace import check_queue
 
