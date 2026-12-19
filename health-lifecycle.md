@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 196 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes a nested event exchange while the read remains pending. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 198 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -55,6 +55,10 @@ flowchart TD
     channel --> wait[Modeled low clock line leads to recovery and timer 47]
     wait --> work[BLACKBOX calls iLOEvents while holding an earlier log request]
     work --> resumed[Event reply releases BLACKBOX and the original log sender resumes]
+    resumed --> receive[Reposted event request verified across switches]
+    receive --> bindings[20 iLOEvents clients and one TM_SVC client acquire references]
+    bindings --> transfer[First event from partition 43 carries an endpoint]
+    transfer -.-> eventReply[Pending event reply and remaining client dispatches]
     wait -.-> replyNeeded[Pending I²C reply or error path]
     replyNeeded -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
@@ -201,7 +205,29 @@ In the [early kernel replay](offline/check_provider_i2c_lines.py), stock stores 
 
 **Reproduction.** A cold run from cleanly extracted replay sources matched all 161,974 structured events in the development run byte for byte. The SHA-256 of the event lines including their final newlines is `353ddb44db420cb02de3d0085c660b797ca29ee039d2dff369b820d5ec922c55`.
 
-**Open path.** The [continuation](evidence/lifecycle/health-provider-i2c.ndjson.gz) adds 234 events and 30 task switches. At the boundary the request is still paired with 988.893 ms remaining. A longer exploratory run reached a receive wait whose outstanding requests did not match the observer's two-object assumption. The next step is to track posted receives by task and request identity across turns, then compare continued recovery with an explicitly modeled released bus. No continuous run has reached successful `iLOService` acquisition, fan creation or PWM.
+**Open path.** The [continuation](evidence/lifecycle/health-provider-i2c.ndjson.gz) adds 234 events and 30 task switches. At the boundary the request is still paired with 988.893 ms remaining. The next checkpoint follows those same workers through two more HEALTH deadlines.
+
+### Provider receives and client bindings
+
+**Observed in the exploratory cold replay.** The [new trace](evidence/lifecycle/health-provider-receive.ndjson.gz) adds 6,611 events and 926 application dispatches. The earlier assertion failed because it treated every request owned by a task as an active receive. At both observed waits for `EventServiceTask`, the kernel records distinguish three objects.
+
+| Handle | Evidence at the wait |
+|---|---|
+| 90 | The task's companion pointer at offset `0x124` names this object. It has no peer or queue links. |
+| 110 | Endpoint 108 points at this request. Its backlink names the same queue head and the priority field holds 127. |
+| 180 | The callback request is still allocated to the task. The peer and queue links are zero. |
+
+The [observer](offline/provider_receive.py) records task, namespace, handle, request and endpoint addresses at successful operation 59 returns. It rechecks them against the live namespace and queue when the task waits and when clients acquire references. Operations 64 and 66 retire a tracked post on success, and a new allocation under the same handle invalidates the old identity. A repeat post replaces the last observation. These checks establish which receive is queued at the sampled waits. They do not explain every intervening change of state. They cover a single queued receive per waiting task and fail on unexpected additional links.
+
+The [return samples](evidence/lifecycle/health-provider-receive.log) show why subtraction failed. On the fourth successful post to 110, the word at request offset 40 was zero. On the fifth it was `0x23fbb300`. On the seventh it was 127 and the backlink named the queue for 108. The fourth snapshot does not by itself establish which code disposed of the earlier pairing.
+
+The first wait follows 100 `kbbx` log deliveries. The second follows 197 and enters kernel Idle. In between, six nested transactions complete. On the first return, the original sender is runnable while the kernel selects partition 6. On the next five, the sender runs immediately. All six send again with the same paired records. Five BLACKBOX execution slices exhausted the old 200,000-instruction limit. A [bounded continuation](evidence/lifecycle/health-provider-receive.log) from each live PC reaches a supervisor trap without setting guest return registers or advancing the modeled clock between slices.
+
+**Progress toward HEALTH.** The provider parent remains queued on endpoint 186 across both HEALTH deadlines. The kernel delivers two more status-138 replies for `iLOService` and a separate one to the PJFS reporter. The [trace checks](offline/check_provider_receive_trace.py) link 20 successful `iLOEvents` lookups to receive 110 and a `TM_SVC` lookup to `tmon_service` receive 107. These are distinct services. The first new event sender, partition 43 (`restdirectory.elf`), uses handle 56. Stock code pairs its request with 110, copies 40 bytes and moves its offered endpoint from slot 55 to previously free provider slot 205. The observer checks both descriptor cursors, both full pages, the released sender slot and the retained peer’s reciprocal link. The sender is still blocked at the boundary.
+
+**Reproduction.** The full 168,585 structured event lines have SHA-256 `ee5af9213b7c9b821e9ec7d8c54d5bf9d9f064a2938350b79575b382843a2a74` including line feeds. The 161,974-event prefix and 6,611-event continuation each matched their earlier runs byte for byte. The separate lifecycle suite also matched both 25-pass worker traces and the scheduled and receive scenarios. Those tests still use staged thermal data.
+
+**Modeled and unresolved.** The same board and interrupt model advances 211,451 µs during this continuation. Timer 47 has 777.442 ms left. The endpoint transfer leaves the EEPROM transaction paired. There is no evidence yet that the EEPROM result gates `iLOService` publication. Next, follow the receiver’s reply and queued clients, then the I²C timeout or an independently modeled released bus. No continuous fan creation or PWM output has been observed.
 
 ## Startup boundary
 
@@ -456,6 +482,7 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists earlier stopping points and the timing comparison.
 
 ```sh
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-receive
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-i2c
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-tasks
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-directories

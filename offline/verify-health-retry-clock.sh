@@ -29,7 +29,11 @@ third_mode=exact
 checkpoint=${2:-}
 provider_mode_requested=$checkpoint
 provider_tasks=false
-if [[ $checkpoint == --through-provider-tasks || $checkpoint == --through-provider-i2c ]]; then
+provider_i2c=false
+if [[ $checkpoint == --through-provider-i2c || $checkpoint == --through-provider-receive ]]; then
+    provider_i2c=true
+fi
+if [[ $checkpoint == --through-provider-tasks || $provider_i2c == true ]]; then
     provider_tasks=true
     provider_mode_requested=--through-provider-directories
 fi
@@ -60,13 +64,20 @@ if [[ $provider_tasks == true ]]; then
     "${REPLAY_PYTHON:-python3}" -B offline/check_provider_lifecycle.py
     cp offline/{check_provider_tasks,provider_tasks}.py "$scratch/offline/qualification/"
 fi
-if [[ ${2:-} == --through-provider-i2c ]]; then
+if [[ $provider_i2c == true ]]; then
     probes+=(health-provider-i2c)
     cp offline/{check_provider_i2c,provider_i2c}.py "$scratch/offline/qualification/"
+fi
+if [[ ${2:-} == --through-provider-receive ]]; then
+    probes+=(health-provider-receive)
+    cp offline/provider_receive.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ ${2:-} == --through-provider-receive ]]; then
+    PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_receive.py
+fi
 if [[ ${2:-} == --through-deferred-log || ${2:-} == --through-idle-clock || $checkpoint == --through-third-directory* ]]; then
     "${REPLAY_PYTHON:-python3}" -B "$scratch/offline/qualification/check_deferred_log.py"
 fi
@@ -76,7 +87,7 @@ fi
 if [[ $provider_tasks == true ]]; then
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_replies.py
 fi
-if [[ ${2:-} == --through-provider-i2c ]]; then
+if [[ $provider_i2c == true ]]; then
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_i2c_transfer.py
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_i2c_lines.py "$firmware"
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_i2c_lifecycle.py --kernel "$firmware"
@@ -131,12 +142,15 @@ if [[ $provider_mode_requested == --through-provider-directories ]]; then
     directory_mode=exact
     if [[ $provider_tasks == true ]]; then
         directory_mode=prefix
-        if [[ ${2:-} == --through-provider-i2c ]]; then
+        if [[ $provider_i2c == true ]]; then
             compare_trace '^(EEPROM_CALL|EEPROM_COPY|LINE_BRANCH|LINE_DELAY|TICK_ARM|TICK_WAIT) ' health-provider-i2c
         fi
         compare_trace '^(ISOLATED_MONITOR|PROVIDER_LIFECYCLE|PROVIDER_ACTIVATE|PROVIDER_OBJECT|TASK_LINK|I2C_LAYOUT|I2C_STORE|I2C_DATA_READ|PJFS_WORKER_COPY|OUTSTANDING) ' health-provider-tasks
     fi
     compare_trace '^(ISOLATED_POLL_LIMIT|LOOKUP_SPLIT|REPORT_RESUMED|VFS_BUDGET|VFS_RETURN|VFS_CALL|PROVIDER_NEXT_PATH|DIRECTORY_HANDOFF|PEER_TRANSFER|THIRD_PATH) ' health-provider-directories "$directory_mode"
+fi
+if [[ ${2:-} == --through-provider-receive ]]; then
+    compare_trace '^(BLACKBOX_SLICE|BLACKBOX_END|PROVIDER_WAIT|PROVIDER_RX) ' health-provider-receive
 fi
 # Check the kernel event stream separately from the diagnostic lines above.
 "${REPLAY_PYTHON:-python3}" -B - "$log" "${2:-}" <<'PY'
@@ -146,7 +160,8 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-i2c_run = sys.argv[2] == "--through-provider-i2c"
+receive_run = sys.argv[2] == "--through-provider-receive"
+i2c_run = receive_run or sys.argv[2] == "--through-provider-i2c"
 task_run = i2c_run or sys.argv[2] == "--through-provider-tasks"
 directories = task_run or sys.argv[2] == "--through-provider-directories"
 third = directories or sys.argv[2].startswith("--through-third-directory")
@@ -170,6 +185,20 @@ if directories:
         if i2c_run:
             from offline.check_provider_i2c_lifecycle import check_continuation, check_event_history
 
+            if receive_run:
+                from offline.check_provider_receive_trace import check_receives
+
+                start = 161974
+                with open(sys.argv[1], "rb") as source:
+                    events = (line for line in source if line.startswith(b'{"event":'))
+                    prefix = hashlib.sha256()
+                    for line in islice(events, start):
+                        prefix.update(line)
+                assert prefix.hexdigest() == "353ddb44db420cb02de3d0085c660b797ca29ee039d2dff369b820d5ec922c55"
+                check_receives(rows[end:start], rows[start:])
+                with gzip.open("evidence/lifecycle/health-provider-receive.ndjson.gz", "rt") as expected:
+                    assert rows[start:] == [json.loads(line) for line in expected]
+                rows = rows[:start]
             last, = [i for i, row in enumerate(rows) if row["event"] == "I2C request at provider tick wait"]
             check_event_history(rows[end:])
             check_continuation(rows[last:])

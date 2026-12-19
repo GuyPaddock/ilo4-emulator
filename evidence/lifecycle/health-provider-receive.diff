@@ -1,0 +1,208 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -562,6 +562,8 @@
+     pending_sender = 0
+     reached_third_wait = False
+     log_sender = 0
++    provider_posts = {}
++    provider_endpoint_wait = None
+     # The busy device still executes every poll. Bound the extra four directory cycles.
+     for _ in range((1024 if svcsilo_board_word is not None else 16) * len(tasks)):
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+@@ -622,7 +624,7 @@
+             platform_selector = int.from_bytes(cpu.mem_read(0xd1000001, 2), "little")
+         is_exploratory_provider = health_wait_reported and active == provider
+         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox, reply_pages=reply_pages,
+-                                       deferred_logs=deferred_logs,
++                                       deferred_logs=deferred_logs, provider_posts=provider_posts,
+                                        poll_limit=retry_deadline if partition == 6 else 0,
+                                        ready_tasks=tasks, readings_lookup=cold_mutex_lookup if active == health else None, after_client_retries=True, after_filesystem=True,
+                                        filename=filenames[partition], has_shared_boot_fyi=True, pjfs_parent=pjfs_parent,
+@@ -673,6 +675,8 @@
+                 print("SPLIT_WAIT", partition, item["handle"], arm["duration"], item["remaining_q32"], flush=True)
+                 resumed_wait = True
+         events.extend(turn)
++        if active == provider:
++            provider_endpoint_wait = next((r for r in turn if r["event"] == "provider endpoint wait"), None)
+         if (vfs_round == 2 and retry_count == 62 and partition == 5 and turn[-1].get("name") == "BLACKBOX"
+                 and tasks[int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")] == 6):
+             assert not (pending_pjfs or interrupted_timers or restarts or ownership or deferred_repost)
+@@ -744,7 +748,16 @@
+                     namespace = int.from_bytes(cpu.mem_read(provider + 0x78, 4), "little")
+                     timer = local_slot(cpu, namespace, 49)
+                     head = int.from_bytes(cpu.mem_read(timer + 12, 4), "little")
+-                    if head == blocked:
++                    if provider_endpoint_wait:
++                        wait = provider_endpoint_wait
++                        endpoint = local_slot(cpu, namespace, wait["handle"])
++                        assert endpoint == wait["endpoint"] and peek(endpoint) == wait["handle"] << 6 | 2
++                        assert peek(peek(endpoint + 16) + 16) == endpoint
++                        assert blocked == peek(endpoint + 12) != 0 and peek(blocked + 60) & ~3 == endpoint + 12
++                        assert peek(blocked + 32) << 9 & 0xffffffff == provider
++                        events.append(dict(event="provider endpoint queued at HEALTH deadline", task=provider,
++                                           request=blocked, handle=wait["handle"], endpoint=endpoint, deadline=deadline))
++                    elif head == blocked:
+                         wait = peer_wait(cpu, provider, 49, timer)
+                         link = int.from_bytes(cpu.mem_read(blocked + 60, 4), "little")
+                         print("PROVIDER_TIMER_WAIT", hex(timer), hex(head), hex(blocked), hex(link), wait["remaining_q32"], flush=True)
+@@ -976,6 +989,14 @@
+                 assert (active == provider or provider_file_worker) and name == "__ghs_VFSClientConnection" and status == 138
+                 assert any(r["event"] in ("svcsILO VFS sleep", "svcsILO VFS exhausted") for r in turn)
+                 continue
++            if retry_count > 196 and name in ("iLOEvents", "TM_SVC") and status == 0:
++                service = peek(row["target"] + 16)
++                post, = [p for p in provider_posts.values() if p.endpoint == service]
++                post.queued(cpu)
++                assert peek(service + 16) == row["target"]
++                events.append(dict(event="client bound to queued provider receive", task=active, name=name,
++                                   handle=row["handle"], endpoint=row["target"], server=service,
++                                   worker=post.task, receive=post.record, request_handle=post.handle))
+             if name in retry_intervals and status == 138 and (active != platform_child or row is turn[-1]):
+                 pending_retries[active] = row
+             if active in targets and name == CLIENT_SERVICE:
+@@ -1067,14 +1088,33 @@
+         if log_sender and active == nested["receiver"]:
+             assert not reply_pages and peek(nested["log"] + 40) == 0
+             assert peek(log_sender + 0x118) == nested["log"] and peek(log_sender + 0x158) == 0
+-            assert peek(0x203b5b4c) == log_sender and cpu.reg_read(UC_ARM_REG_PC) == 0x1780a28
++            selected = peek(0x203b5b4c)
++            assert peek(log_sender + 28) == 0x1780a28
+             assert peek(nested["peer"] + 40) == 127
+-            events.append(dict(event="original log sender selected", task=log_sender, request=nested["log"],
+-                               worker=active, receive=nested["peer"], resume=cpu.reg_read(UC_ARM_REG_PC)))
++            if selected == log_sender:
++                assert cpu.reg_read(UC_ARM_REG_PC) == 0x1780a28
++                events.append(dict(event="original log sender selected", task=log_sender, request=nested["log"],
++                                   worker=active, receive=nested["peer"], resume=cpu.reg_read(UC_ARM_REG_PC)))
++            else:
++                events.append(dict(event="log sender ready behind peer", task=log_sender, request=nested["log"],
++                                   worker=active, receive=nested["peer"], selected=selected, resume=peek(log_sender + 28)))
+         if active == log_sender:
++            if turn[-1]["event"] != "native peer timer wait":
++                assert turn[0]["entry"] == 0x1780a28 and turn[-1]["event"] == "provider BLACKBOX delivery"
++                assert turn[-1]["task"] == active and turn[-1]["worker"] == nested["receiver"]
++                assert peek(active + 0x124) == nested["log"] and peek(active + 0x158) == 21
++                assert peek(nested["log"] + 40) == nested["peer"] and peek(nested["peer"] + 40) == nested["log"]
++                events.append(dict(event="log sender paired again", task=active, request=nested["log"],
++                                   worker=turn[-1]["worker"], receive=nested["peer"]))
++                events.append(clock_sample(cpu, pair, ticker, tasks))
++                log_sender = 0
++                continue
+             assert peek(active + 0x118) == 0 and peek(active + 0x158) == 21
+             assert turn[-1]["event"] == "native peer timer wait" and turn[-1]["handle"] == 196
+             events.append(clock_sample(cpu, pair, ticker, tasks))
++            log_sender = 0
++        if any(item["event"] == "provider event with endpoint transferred" for item in turn):
++            events.append(clock_sample(cpu, pair, ticker, tasks))
+             return events
+         if turn[-1]["event"] == STOP:
+             assert partition == 25 and int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little") == active
+@@ -1926,6 +1966,7 @@
+                             pending_blackbox: set[tuple[int, int]] | None = None,
+                             deferred_logs: dict[int, DeferredLog] | None = None,
+                             poll_limit: int = 0,
++                            provider_posts: dict | None = None,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+                             explore_health_to: HealthStartupBoundary | None = None,
+                             readings_lookup: tuple[str, int, int] | None = None,
+@@ -2911,6 +2952,16 @@
+             kernel_pages.append(page)
+             return True
+         if (after_rdp_reply and machine is cpu and page & ~0x1ffffff != prefix
++                and (partition, handle, operation) == (43, 56, 152)
++                and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
++            from provider_receive import EventOffer
++            assert event_copy is None and not reply_pages
++            event_copy = EventOffer.capture(cpu, task, provider_posts, prefix, address, access, size,
++                                            dram_base, dram_base + ctypes.sizeof(dram))
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + event_copy.physical - dram_base)
++            kernel_pages.append(page)
++            return True
++        if (after_rdp_reply and machine is cpu and page & ~0x1ffffff != prefix
+                 and (partition, handle, operation) in ((34, 131, 152), (25, 110, 66))
+                 and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
+             from provider_i2c import EventCopy
+@@ -3509,6 +3560,12 @@
+                     assert not traps
+                     return events
+                 readings_probe.initialization_done = False
++            # Allow one bounded continuation of the running BLACKBOX code, with no synthetic trap.
++            if not traps and after_rdp_reply and partition == 34:
++                assert guest.reg_read(UC_ARM_REG_PC) != 0
++                print("BLACKBOX_SLICE", hex(task), index, hex(guest.reg_read(UC_ARM_REG_PC)), flush=True)
++                guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=4000000)
++                print("BLACKBOX_END", hex(task), index, hex(guest.reg_read(UC_ARM_REG_PC)), traps, flush=True)
+             assert traps == [2]
+             traps.clear()
+             handle = guest.reg_read(UC_ARM_REG_R0)
+@@ -4552,6 +4609,9 @@
+             if reached_idle:
+                 idle = word(0x203b5b4c)
+                 assert word(idle + 28) == cpu.reg_read(UC_ARM_REG_LR) == 0x200b72fc
++                if after_rdp_reply and (partition, handle, operation) == (25, 1, 56):
++                    from provider_receive import waiting_receive
++                    events.append(waiting_receive(cpu, provider_posts, task, idle))
+                 if (partition, handle, operation) == (25, 195, 152):
+                     target = word(object_record(handle) + 32)
+                     server = word(target + 16)
+@@ -4828,6 +4888,9 @@
+                                 assert not configuration_startup.fyi_reference
+                                 configuration_startup.fyi_reference = int(acquired["handle"])
+                             events.append(acquired)
++                        elif after_rdp_reply and name == "iLOEvents" and resource_lookup.service_endpoint:
++                            assert reply_word == 0 and resource_lookup.name == name
++                            assert struct.unpack("<4I", cpu.mem_read(response, 16)) == (0, 0, 1024, 1)
+                         elif sram_read and name == "iLOEvents":
+                             assert struct.unpack("<4I", cpu.mem_read(response, 16)) == (0, 138, 1024, 1)
+                             events.append(dict(event="PJFS resource lookup", name=name, descriptor=local, response_word=138))
+@@ -5347,7 +5410,7 @@
+                     assert word(task + 0x158) == 21 and word(task + 0x124) == word(endpoint + 12) != 0
+                     events.append(dict(event="provider endpoint wait", task=task, handle=handle, endpoint=endpoint))
+                     return events
+-                if after_rdp_reply and (partition, handle, operation) in ((25, 113, 152), (34, 131, 152)):
++                if after_rdp_reply and (partition, handle, operation) in ((25, 113, 152), (34, 131, 152), (43, 56, 152)):
+                     ref = object_record(handle)
+                     endpoint = word(ref + 32)
+                     peer = word(endpoint + 16)
+@@ -5395,12 +5458,8 @@
+                     posted = [e for e in events if e.get("operation") == 59 and e["status"] == 0]
+                     print("RECEIVE_STATE", partition, hex(task), hex(selected), events[-8:], flush=True)
+                     if not posted and partition == 25:
+-                        outstanding = [h for h, r in namespace_slots(cpu, word(task + 0x78))
+-                                       if word(r) == h << 6 | 5 and (word(r + 32) << 9) & 0xffffffff == task]
+-                        assert selected != task and len(outstanding) == 2
+-                        assert word(task + 0x124) == object_record(outstanding[0])
+-                        assert word(object_record(outstanding[1]) + 40) == 127
+-                        events.append(dict(event="provider wait after earlier receive", task=task, handles=outstanding))
++                        from provider_receive import waiting_receive
++                        events.append(waiting_receive(cpu, provider_posts, task, selected))
+                         return events
+                     assert posted and selected != task
+                     for event in posted:
+@@ -5816,6 +5875,9 @@
+             if frame_rows is None:
+                 events.append(dict(event="initial task supervisor reply", partition=partition, handle=handle,
+                                    operation=operation, resume=resume, status=result, r3=output))
++            if provider_posts is not None and partition == 25 and after_rdp_reply and frame_rows is None and result == 0:
++                from provider_receive import observe_result
++                observe_result(cpu, provider_posts, task, operation, handle, output)
+             if readings_probe is not None and (handle, operation) == (12, 7):
+                 assert result == 0 and not readings_probe.mapped_pages
+                 readings_probe.map_readings(cpu, guest, word(object_record(12) + 32), output, dram_base, dram, pages)
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -146,12 +146,12 @@
+         assert (linked or length <= 64 and (name in allowed or observe_cold_absence))
+         free_handles = ()
+         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+-        provider_service = (partition in (25, 34) and name == "iLOEvents") or (partition == 25 and name == "I2CService")
++        provider_service = name in ("iLOEvents", "TM_SVC") or (partition == 25 and name == "I2CService")
+         if observe_cold_absence and (provider_service or name in ("romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
+             directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))
+             key = name.encode("ascii") + bytes(1)
+             matches = [offset for offset in range(0, len(directory), 100) if directory.startswith(key, offset)]
+-            assert len(matches) <= 1 and (name in ("BLACKBOX", "uefi_api", "iLOEvents") or matches)
++            assert len(matches) <= 1 and (name in ("BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)
+             if matches:
+                 registration, = struct.unpack_from("<I", directory, matches[0] + 88)
+                 assert word(cpu, registration) & 63 == 3
