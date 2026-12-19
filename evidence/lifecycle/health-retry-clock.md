@@ -15,6 +15,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-i2c
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-receive
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-clients
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-queue
 ```
 
 The local HoloShed checkout keeps recurring dependencies in the Git-ignored `.replay-cache/` directory. Use `REPLAY_PYTHON="$PWD/.replay-cache/venv/bin/python"` and `.replay-cache/ilo4_277.bin` there. The original HPE installer `CP046020.scexe` and decoded `app.elf` are retained alongside the image for the separate provenance and lifecycle tests. In the checkout, verify their identities without executing the installer with
@@ -54,6 +55,10 @@ The eleventh command follows another 926 application dispatches through the firs
 The twelfth command verifies the SHA-256 of the preceding 168,585 event lines, then compares [327 more events](health-provider-clients.ndjson.gz) and [receive and dispatch diagnostics](health-provider-clients.log). It follows two event replies, two separate monitor replies and the first event sender’s BLACKBOX delivery. There are still 18 unanswered event requests. The board bytes read by svcsHost are modeled. Neither the EEPROM result nor a successful HEALTH lookup has been supplied.
 
 Run `python3 -B offline/check_provider_clients_trace.py` without firmware or Unicorn to check the client lifecycles against the archived receive records. The full command adds synthetic tests for queue membership, aliases, reference ownership, reply timing and altered traces. The new checkpoint keeps the earlier stopping points available.
+
+The thirteenth command checks the SHA-256 of the first 168,912 event lines, the [next 1,422 events](health-provider-queue.ndjson.gz) and [reply and repost diagnostics](health-provider-queue.log). It uses the same 1,000 µs busy-device sampling grid. The continuation ends at a native semaphore wait with 14 unanswered event calls and three queued filesystem clients. It preserves the outstanding EEPROM transaction and both high-resolution deadlines. The board byte model accepts the observed zero-to-zero UID store only.
+
+For a firmware-free check of the new trace run `python3 -B offline/check_provider_queue_trace.py`. The full replay also runs nine tests covering reference and request reuse, shared pages, blocked senders, log replies and inconsistent traces. These checks depend on the patched emulator sources assembled in the temporary replay directory. No firmware edits are involved.
 
 For a quick check without firmware or Unicorn, run `python3 -B offline/test_provider_progress.py` from the extracted root. It checks the archived call sites and all 198 attempts in order, plus synthetic event sequences with incomplete and inconsistent records. The full command also tests lookup replies on nonadjacent synthetic pages. The continuous replay checks the native replies to three cross-page lookups. A separate ARM probe checks the peripheral loop branch on either side of 130,000,000 iterations. The continuous run stays well below that threshold.
 

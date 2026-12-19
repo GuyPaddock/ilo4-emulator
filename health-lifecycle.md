@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 198 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. [Four native replies](#queued-event-clients-and-replies) let the first two event senders and the monitor client continue. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 198 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. All 12 start executing. The messaging task requests an [EEPROM cache read](#pending-eeprom-read-and-nested-event-traffic). The kernel processes nested event exchanges and [transfers an endpoint to the event worker](#provider-receives-and-client-bindings) while the read remains pending. [Four native replies](#queued-event-clients-and-replies) let the first two event senders and the monitor client continue. [Nine more event replies](#concurrent-event-and-filesystem-queues) let additional clients start, including VSP and DVI. HEALTH and the EEPROM requester are still waiting. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -61,7 +61,11 @@ flowchart TD
     transfer --> clients[19 more event clients queue while a monitor call pairs separately]
     clients --> eventReply[Two event replies and two monitor replies]
     eventReply --> blackbox[First event sender delivers 4164 bytes to BLACKBOX]
-    blackbox -.-> queued[18 event requests remain outstanding]
+    blackbox --> queued[Three BLACKBOX replies and nine more event replies]
+    queued --> board[Three native platform exchanges]
+    queued --> files[PJFS pairs with FSS while three other clients queue]
+    files --> logWait[SyslogTask waits on its new semaphore]
+    logWait -.-> logChild[rsyslog service selected]
     wait -.-> replyNeeded[Pending I²C reply or error path]
     replyNeeded -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
@@ -246,7 +250,27 @@ The first wait follows 100 `kbbx` log deliveries. The second follows 197 and ent
 
 **Reproduction.** A fresh cold run matched the 168,585-event prefix and all 327 continuation records byte for byte. The complete 168,912 event lines including line feeds have SHA-256 `dd93b93799b7dccadcbe37272f3ccde3ce61f3746281b6c6792771882b68f3c0`. The [standalone checks](offline/check_provider_clients.py) exercise broken request trees, changed aliases, corrupted reference copies and early completion. The separate worker and fault regressions still match their original traces.
 
-**Modeled and unresolved.** The kernel chooses the next task. The emulator supplies the prior board model’s zero bytes at offsets 5 and 0 during svcsHost startup. Its three new children are `romfuncs_service`, `uid` and `uid_events`. Only the first is observed running here. The modeled counter advances 102 ticks. HEALTH and I²C deadlines remain pending. DHCPv6 subsequently receives status 138 for `NetworkService`. No network connection or lease is simulated. The next step is to follow the queued service replies and timer progress toward the provider’s EEPROM result and HEALTH retry. The role of the EEPROM result in publication remains open.
+**Modeled and unresolved.** The kernel chooses the next task. The emulator supplies the prior board model’s zero bytes at offsets 5 and 0 during svcsHost startup. Its three new children are `romfuncs_service`, `uid` and `uid_events`. Only the first is observed running here. The modeled counter advances 102 ticks. HEALTH and I²C deadlines remain pending. DHCPv6 subsequently receives status 138 for `NetworkService`. No network connection or lease is simulated. The role of the EEPROM result in publication remains open.
+
+### Concurrent event and filesystem queues
+
+**Executed in the exploratory cold replay.** The [next 1,422 events](evidence/lifecycle/health-provider-queue.ndjson.gz) cover 137 application dispatches. The first REST directory client receives a native eight-byte BLACKBOX reply and then two four-byte replies to subsequent requests. The observer checks each return against the sender’s payload and checks both the count and the destination pages. The [diagnostic log](evidence/lifecycle/health-provider-queue.log) records the three counts.
+
+| Service | What the trace establishes |
+| --- | --- |
+| iLOEvents | Starting with 18 unanswered calls, five new sends and nine replies leave one paired request and 13 queued. The highest observed waiting count is 19. |
+| TM_SVC | Two replies return word zero. A client reuses its earlier event request record for these calls. The receive record identifies which service owns the current call. |
+| svcsHost and UEFI | The ROM service registers after its queue. A separate 292-byte service request and 152-byte reply use the same pair of request records in opposite directions. |
+| xeplat | VSP, BMC and rsyslog each get a 40-byte native reply. The three request payloads differ. |
+| PJFS | FSS takes the posted receive after its command 13 waits in the queue. The configuration task, DVI and BMC subsequently wait behind FSS. DVI submits command 18 for `i:/vol0/cfg`. This path alone gives no evidence about remote console functionality. |
+
+**Memory and queue checks.** The first idle xeplat receive shares a page with other state. The previous check treated the whole page as immutable across dispatches. Here 221 bytes outside the 48-byte posted descriptor and 52-byte request and reply buffer differ. The [observer](offline/provider_queue.py) checks the original owned ranges and receive links, then snapshots the full page immediately before the transfer. The existing transfer check compares the entire resulting page. This does not identify the writers of all 221 bytes. The [trace verifier](offline/check_provider_queue_trace.py) independently counts sends and replies. Live replay also follows the queue links, resolves aliases and compares each waiting PJFS stack page to that sender’s most recent submission.
+
+**Modeled inputs and limitations.** The UID task reads the existing zero board bytes, then issues a byte store of zero to an already zero modeled register. The observer accepts only that unchanged value at the observed store instruction. The board revision sample remains four. The emulator executes no host device I/O. Two `NetworkService` lookups still return 138. All filesystem activity uses the existing simulated storage. Some older PJFS diagnostic labels describe a request shape, so identify the caller by its task and preceding filesystem request.
+
+**Reproduction.** The fresh run preserved the 168,912-event prefix and reproduced every byte of the 1,422 new lines. All 170,334 event lines including line feeds have SHA-256 `f1639072c2cf37b9d093fbc134887641aaa62fda79c97f8cdcb680721aaf983f`. The archive reconstructs the same emulator tree. Nine new tests passed along with all 31 staged lifecycle comparisons, 28 existing offline tests and nine recovery tests.
+
+**Next dependency.** The modeled counter advances 7,445 µs. The last sample leaves 117.453 ms until the HEALTH wait and 769.895 ms until the I²C wait expires. Neither deadline has fired. `SyslogTask` blocks on newly allocated semaphore 89 and the kernel selects `rsyslog_svc_task`. Continue with its queue region and pending PJFS requests. The service task’s first region store is outside this checkpoint. No evidence yet establishes that an EEPROM response is sufficient to publish `iLOService`.
 
 ## Startup boundary
 
@@ -501,6 +525,7 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists earlier stopping points and the timing comparison.
 
 ```sh
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-queue
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-clients
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-receive
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-i2c
