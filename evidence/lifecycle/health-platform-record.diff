@@ -1,0 +1,180 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -567,6 +567,8 @@
+     provider_clients = None
+     from provider_usb import UsbControl
+     usb_control = UsbControl()
++    platform_rpc = None
++    bmc_bound = False
+     syslog_phase = usb_phase = rtc_phase = False
+     check_backlog = None
+     provider_posts = {}
+@@ -575,6 +577,10 @@
+     for _ in range((1024 if svcsilo_board_word is not None else 16) * len(tasks)):
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+         partition = tasks[active]
++        if active == health and bmc_bound and platform_rpc is None:
++            from platform_rpc import branch_cases
++            assert asm_sram is not None
++            platform_rpc = branch_cases(image, health, asm_sram, events)
+         if events and events[-1]["event"] == "I2C request at provider tick wait":
+             from provider_i2c import clock_sample
+             ticker = events[-2]["task"]
+@@ -641,6 +647,7 @@
+                 check_backlog = False
+         turn = check_initial_partition(cpu, image, partitions, partition, dram_base, dram, pending, resumed=True, pending_blackbox=pending_blackbox, reply_pages=reply_pages,
+                                        provider_clients=provider_clients, syslog_phase=syslog_phase, usb_phase=usb_phase, usb_control=usb_control,
++                                       platform_rpc=platform_rpc if active == health or partition == 46 else None,
+                                        rtc_checkpoint=(lambda: (usb_control.verify_wait(cpu), clock_sample(cpu, pair, ticker, tasks))) if usb_phase and partition == 4 else None,
+                                        usb_clock=(lambda: clock_sample(cpu, pair, ticker, tasks)) if syslog_phase and partition == 15 else None,
+                                        deferred_logs=deferred_logs, provider_posts=provider_posts,
+@@ -694,6 +701,8 @@
+                 print("SPLIT_WAIT", partition, item["handle"], arm["duration"], item["remaining_q32"], flush=True)
+                 resumed_wait = True
+         events.extend(turn)
++        if platform_rpc and platform_rpc.checkpoint(cpu, events, partition):
++            return events
+         if any(r["event"] == "modeled RTC selector" for r in turn):
+             assert partition == 4 and not rtc_phase
+             rtc_phase = True
+@@ -850,6 +859,8 @@
+                 cold_mutex_lookup = (READINGS_BMC_SEMAPHORE, int(row["broker_record"]), 71)
+             if cold_mutex_lookup and row.get("name") == cold_mutex_lookup[0] and "target" in row:
+                 assert active == health and row["target"] == cold_mutex_lookup[1]
++                if row["name"] == READINGS_BMC_SEMAPHORE:
++                    bmc_bound = True
+                 print("HEALTH_MUTEX_ACQUIRED", row, flush=True)
+                 cold_mutex_lookup = None
+             if event == "svcsHost child activated" and row["name"] == "xeplat_service":
+@@ -2020,7 +2031,7 @@
+                             pending_blackbox: set[tuple[int, int]] | None = None,
+                             deferred_logs: dict[int, DeferredLog] | None = None,
+                             poll_limit: int = 0,
+-                            provider_clients=None, syslog_phase=False, usb_phase=False, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+                             provider_posts: dict | None = None,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+                             explore_health_to: HealthStartupBoundary | None = None,
+@@ -2421,12 +2432,13 @@
+         nonlocal peer_payload, reply_span, health_payload, reply_bytes, uefi_transfer, second_copy, repeat_reply, health_reply_size
+         page = address & ~4095
+         current = word(0x203b5b4c)
+-        if (usb_phase and partition == 20 and machine is guest and current == task
+-                and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x21230):
++        if ((usb_phase and partition == 20 or platform_rpc and partition == 46)
++                and machine is guest and current == task and access == UC_MEM_READ_UNMAPPED
++                and guest.reg_read(UC_ARM_REG_PC) == {20: 0x21230, 46: 0x23338}[partition]):
+             assert address == prefix + 0x1f02070 and size == 4
+             assert page_descriptor(cpu, page) == 0x80200ff2
+             from provider_rtc import bind_selector
+-            bind_selector(guest, page, prefix, task, events, RTC_SAMPLE, partition=20)
++            bind_selector(guest, page, prefix, task, events, RTC_SAMPLE, partition=partition)
+             return True
+         if (usb_phase and partition == 4 and machine is guest and current == task
+                 and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x11704):
+@@ -2804,6 +2816,18 @@
+                     return False
+                 guest.mmio_map(page, 4096, read_dhcp_counter, None, reject_i2c_write, None)
+                 return True
++            if platform_rpc is not None and pc == 0x9b848:
++                assert partition == 8 and machine is guest and current == task
++                assert access == UC_MEM_READ_UNMAPPED and address == page + 0x98 and size == 4
++                assert page_descriptor(cpu, page) == 0xc0000ff2
++                def sample_counter(machine, offset, size, data):
++                    here = machine.reg_read(UC_ARM_REG_PC)
++                    assert (here, offset, size) in ((0x9b848, 0x98, 4), (0x9b84c, 0x9c, 4)), (hex(here), offset, size)
++                    value = word(0xc0000000 + offset)
++                    events.append(dict(event="HEALTH counter word", pc=here, task=task, value=value))
++                    return value
++                guest.mmio_map(page, 4096, sample_counter, None, reject_i2c_write, 0)
++                return True
+             assert machine is guest and current == task and pc == {8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640, 3: 0x30e1c}[partition]
+             assert access == UC_MEM_READ_UNMAPPED and size == 2 and address == page + 12
+             assert machine.reg_read(UC_ARM_REG_R5) == address - prefix
+@@ -3174,7 +3198,11 @@
+             print("BLACKBOX_COPY_READ", hex(task), hex(address), size,
+                   hex(machine.reg_read(UC_ARM_REG_R10)), hex(page_descriptor(cpu, page)), flush=True)
+             remote = (word(rx + 32) << 9) & 0xffffffff
+-            assert ready_tasks is not None and ready_tasks[remote] in ((5, 8, 25, 26, 43) if partition == 34 else (18,))
++            clients = (5, 8, 25, 26, 43) if partition == 34 else (18,)
++            if platform_rpc and partition == 46 and remote == platform_rpc.health:
++                assert platform_rpc.pending == (rx, tx)
++                clients = (8,)
++            assert ready_tasks is not None and ready_tasks[remote] in clients
+             if ready_tasks[remote] in (5, 25, 26, 43):
+                 assert reply_pages is not None and rx in reply_pages
+                 if ready_tasks[remote] in (25, 26, 43):
+@@ -3351,7 +3379,9 @@
+                 kernel_pages.append(page)
+                 print("HEALTH_PAYLOAD_PAGE", hex(address), hex(physical), size, flush=True)
+                 return True
+-        if after_rdp_reply and partition == 18 and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix:
++        if (after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8
++                and page & ~0x1ffffff != prefix
++                and (partition == 18 or (platform_rpc and partition == 8 and handle == platform_rpc.uefi_handle))):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+             owner = (word(rx + 32) << 9) & 0xffffffff
+             name = bytes(cpu.mem_read(word(owner + 0xc4), word(owner + 0xc8)))
+@@ -3521,6 +3551,14 @@
+             struct.pack_into("<I", first_write, address - page, value)
+             protection = 3
+             events.append(dict(event="first region store", address=address, value=value, size=size))
++        elif platform_rpc and partition == 8 and machine is guest and descriptor & 4095 == 0xff2:
++            assert machine.reg_read(UC_ARM_REG_PC) == 0x9e080 and access == UC_MEM_READ_UNMAPPED
++            assert address == prefix + 0x190f50 and size == 2
++            assert int.from_bytes(guest.mem_read(prefix + 0xd63f4, 4), "little") == 0x18f000
++            platform_rpc.check_locks(cpu, True)
++            events.append(dict(event="HEALTH locked platform read", task=task, local=address-prefix,
++                               physical=physical, value=int.from_bytes(cpu.mem_read(physical + 0xf50, 2), "little")))
++            protection = 1
+         else:
+             protection = {0xaae: 5, 0xffe: 3}[descriptor & 4095]
+         machine.mem_map_ptr(page, 4096, protection, ctypes.addressof(dram) + physical - dram_base)
+@@ -3651,6 +3689,10 @@
+             readings_probe.map_readings(cpu, guest, word(object_record(12) + 32), 0xbd000, dram_base, dram, pages)
+         guest.hook_add(UC_HOOK_CODE, map_health_readings, begin=0x6ece0, end=0x6ece0)
+
++    if platform_rpc is not None:
++        platform_rpc.bind(guest, prefix, task, events, image)
++        if partition == 8:
++            platform_rpc.observe_locks(guest, prefix, cpu, task, events)
+     guest.hook_add(UC_HOOK_MEM_UNMAPPED, trace_startup_mapping)
+     guest.hook_add(UC_HOOK_INTR, supervisor_call)
+     def observe_protection(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
+@@ -5761,6 +5803,8 @@
+                     if any(e["event"] == "native single-page service copy" and e["task"] == task for e in events):
+                         assert (71, 80) in pairs and all(pair in ((71, 80), (79, 75)) for pair in pairs)
+                     elif reply_span and reply_bytes == reply_span[1]:
++                        if platform_rpc and platform_rpc.pending:
++                            events.append(dict(event="UEFI response copied", task=task, length=reply_bytes))
+                         print("UEFI_REPOST", pairs, hex(selected), ready_tasks.get(selected), flush=True)
+                         assert pairs and all(pair in ((71, 80), (79, 75)) for pair in pairs)
+                     else:
+@@ -5929,11 +5973,15 @@
+                     return events
+                 if after_filesystem and reply is None and (not reply_address or (
+                         (svcsilo_board_word is not None or is_cold_platform_task) and (handle, operation) == (5, 152))):
+-                    if uefi_transfer and partition == 18 and (handle, operation) == (48, 152):
++                    if uefi_transfer and operation == 152 and (
++                            (partition, handle) == (18, 48) or platform_rpc and handle == platform_rpc.uefi_handle):
+                         rx, tx, table, buffer, expected = uefi_transfer
+                         assert word(task + 0x158) == 21 and word(task + 0x124) == tx
+                         assert word(rx + 40) == tx and word(tx + 40) == rx
+                         assert word(table + 28) == len(expected) and cpu.mem_read(buffer, len(expected)) == expected
++                        if platform_rpc:
++                            platform_rpc.pending = (tx, rx)
++                            events.append(dict(event="HEALTH UEFI delivery", task=task, handle=handle, request=tx, digest=hashlib.sha256(expected).hexdigest()))
+                         print("UEFI_DELIVERED", len(expected), hashlib.sha256(expected).hexdigest(), hex(selected), ready_tasks[selected], flush=True)
+                         return events
+                     if (handle,operation)!=(5,152):
+--- a/offline/qualification/provider_rtc.py
++++ b/offline/qualification/provider_rtc.py
+@@ -15,7 +15,7 @@
+     def read(machine, offset, size, data):
+         nonlocal consumed
+         pc = machine.reg_read(UC_ARM_REG_PC)
+-        assert (pc, offset, size) == ({4: 0x11704, 20: 0x21230}[partition], 0x70, 4) and not consumed, (pc, offset, size)
++        assert (pc, offset, size) == ({4: 0x11704, 20: 0x21230, 46: 0x23338}[partition], 0x70, 4) and not consumed, (pc, offset, size)
+         consumed = True
+         events.append(dict(event="modeled RTC selector" if partition == 4 else "shared selector read", task=task, pc=pc,
+                            physical=0x80200070, value=sample))

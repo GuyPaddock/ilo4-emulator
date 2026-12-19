@@ -20,6 +20,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-usb
 REPLAY_RTC_BIT24=0 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-rtc
 REPLAY_RTC_BIT24=1 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-rtc
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-platform
 ```
 
 The local HoloShed checkout keeps recurring dependencies in the Git-ignored `.replay-cache/` directory. Use `REPLAY_PYTHON="$PWD/.replay-cache/venv/bin/python"` and `.replay-cache/ilo4_277.bin` there. The original HPE installer `CP046020.scexe` and decoded `app.elf` are retained alongside the image for the separate provenance and lifecycle tests. In the checkout, verify their identities without executing the installer with
@@ -73,6 +74,12 @@ The fifteenth command preserves the 171,279 preceding event lines and checks [40
 The last two commands compare two explicit values for the shared register at `0x80200070`. The default is bit 24 clear. Both preserve the previous 174,900 event lines. [Bit clear](health-provider-rtc-0.ndjson.gz) adds 221 events and [bit set](health-provider-rtc-1.ndjson.gz) adds 166. The common endpoint is a status-138 NetworkService lookup by partition 40. Neither run models the register's hardware source.
 
 The [HEALTH trace](health-fan-route.log) records the startup branch, the platform record request and return addresses at every service lookup. Run `python3 -B offline/check_health_route_trace.py` and `python3 -B offline/check_provider_rtc_trace.py` against the extracted archive without firmware or Unicorn. The full commands also execute the stock branch probes in isolation, exercise page translation and input guards, and correlate every captured HEALTH lookup with the cold kernel replies. A saved return PC at `0x15580` establishes the continuation after a pending call. The guest has not reached that synchronization call yet.
+
+The final command takes a separate exploratory branch at the first HEALTH resumption after the BMC semaphore lookup. It uses the 1,000 µs clock grid and selector zero. Allow Linux process creation for sequential copy-on-write cases. The [design and assumptions](health-platform-record.md) describe the simulated synchronous calls. The [trace](health-platform-record.ndjson.gz) stores a digest of the 15,907 common events followed by 259 ordered arrays of continuation events. Run `python3 -B offline/check_platform_trace.py` to check the stored observations without firmware. The full command also compares the cold prefix and every event against the archive.
+
+All 256 flag bytes at index 35 led to three successful semaphore allocations. When either bit 2 or 3 was set, HEALTH obtained another resource handle before initialization. The additional PMCI and UEFI continuations are confined to zero flags or a blank record. Even there the fan task has yet to start. The normal service-publication problem remains open.
+
+The final command also runs a separate stock ARM test of the descriptor read and first UEFI query. Zero and a synthetic nonzero descriptor both lead to the load routine. With an empty query cache, bit 1 of the first flag result skips only the first UEFI query at this decision point. The test stops before the next flag read.
 
 For a quick check without firmware or Unicorn, run `python3 -B offline/test_provider_progress.py` from the extracted root. It checks the archived call sites and the first 198 attempts in order, plus synthetic event sequences with incomplete and inconsistent records. The full command also tests lookup replies on nonadjacent synthetic pages. The continuous replay checks the native replies to three cross-page lookups. A separate ARM probe checks the peripheral loop branch on either side of 130,000,000 iterations. The continuous run stays well below that threshold.
 

@@ -7,6 +7,12 @@ if [[ $(sha256sum < "$firmware" | cut -d ' ' -f1) != 17d8fd850806f8bd6bc288920e3
     exit 1
 fi
 unset PYTHONOPTIMIZE
+platform_record=false
+if [[ ${2:-} == --through-health-platform ]]; then
+    platform_record=true
+    export REPLAY_RTC_BIT24=0
+    set -- "$1" --through-provider-rtc
+fi
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -119,6 +125,10 @@ if [[ ${2:-} == --through-provider-rtc ]]; then
     probes+=(health-provider-rtc)
     cp offline/{health_route,provider_rtc}.py "$scratch/offline/qualification/"
 fi
+if [[ $platform_record == true ]]; then
+    probes+=(health-platform-record)
+    cp offline/platform_rpc.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -169,6 +179,12 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     tail -12 "$log" >&2
     exit 1
 }
+if [[ $platform_record == true ]]; then
+    "${REPLAY_PYTHON:-python3}" -B offline/check_platform_trace.py "$log"
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_platform_descriptor.py "$firmware"
+    exit 0
+fi
 compare_trace() {
     grep -E "$1" "evidence/lifecycle/$2.log" > "$scratch/expected"
     grep -E "$1" "$log" > "$scratch/actual"
