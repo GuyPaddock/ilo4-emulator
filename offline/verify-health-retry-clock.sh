@@ -27,7 +27,11 @@ probes=(
 limit=320
 third_mode=exact
 checkpoint=${2:-}
-if [[ $checkpoint == --through-provider-directories ]]; then
+provider_mode_requested=$checkpoint
+if [[ $checkpoint == --through-provider-tasks ]]; then
+    provider_mode_requested=--through-provider-directories
+fi
+if [[ $provider_mode_requested == --through-provider-directories ]]; then
     checkpoint=--through-third-directory
     third_mode=prefix
     limit=720
@@ -44,10 +48,15 @@ case $checkpoint in
         if [[ $2 == --through-third-directory-500us ]]; then export REPLAY_BUSY_GRID_US=500; fi ;;
     *) echo 'Unknown replay checkpoint' >&2; exit 2 ;;
 esac
-if [[ ${2:-} == --through-provider-directories ]]; then
+if [[ $provider_mode_requested == --through-provider-directories ]]; then
     probes+=(health-provider-directories)
     cp offline/provider_progress.py "$scratch/offline/qualification/"
     "${REPLAY_PYTHON:-python3}" -B offline/test_provider_progress.py
+fi
+if [[ ${2:-} == --through-provider-tasks ]]; then
+    probes+=(health-provider-tasks)
+    "${REPLAY_PYTHON:-python3}" -B offline/check_provider_lifecycle.py
+    cp offline/{check_provider_tasks,provider_tasks}.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
@@ -55,8 +64,11 @@ done
 if [[ ${2:-} == --through-deferred-log || ${2:-} == --through-idle-clock || $checkpoint == --through-third-directory* ]]; then
     "${REPLAY_PYTHON:-python3}" -B "$scratch/offline/qualification/check_deferred_log.py"
 fi
-if [[ ${2:-} == --through-provider-directories ]]; then
+if [[ $provider_mode_requested == --through-provider-directories ]]; then
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_split_lookup.py
+fi
+if [[ ${2:-} == --through-provider-tasks ]]; then
+    PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_replies.py
 fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
@@ -104,8 +116,13 @@ if [[ -n ${2:-} ]]; then
 else
     compare_trace "$clock_pattern" health-retry-clock
 fi
-if [[ ${2:-} == --through-provider-directories ]]; then
-    compare_trace '^(ISOLATED_POLL_LIMIT|LOOKUP_SPLIT|REPORT_RESUMED|VFS_BUDGET|VFS_RETURN|VFS_CALL|PROVIDER_NEXT_PATH|DIRECTORY_HANDOFF|PEER_TRANSFER|THIRD_PATH) ' health-provider-directories
+if [[ $provider_mode_requested == --through-provider-directories ]]; then
+    directory_mode=exact
+    if [[ ${2:-} == --through-provider-tasks ]]; then
+        directory_mode=prefix
+        compare_trace '^(ISOLATED_MONITOR|PROVIDER_LIFECYCLE|PROVIDER_ACTIVATE|PROVIDER_OBJECT|TASK_LINK|I2C_LAYOUT|I2C_STORE|I2C_DATA_READ|PJFS_WORKER_COPY|OUTSTANDING) ' health-provider-tasks
+    fi
+    compare_trace '^(ISOLATED_POLL_LIMIT|LOOKUP_SPLIT|REPORT_RESUMED|VFS_BUDGET|VFS_RETURN|VFS_CALL|PROVIDER_NEXT_PATH|DIRECTORY_HANDOFF|PEER_TRANSFER|THIRD_PATH) ' health-provider-directories "$directory_mode"
 fi
 # Check the kernel event stream separately from the diagnostic lines above.
 "${REPLAY_PYTHON:-python3}" -B - "$log" "${2:-}" <<'PY'
@@ -115,10 +132,30 @@ import sys
 with open(sys.argv[1]) as trace:
     rows = [json.loads(line) for line in trace if line.startswith('{"event":')]
 extended = bool(sys.argv[2])
-directories = sys.argv[2] == "--through-provider-directories"
+task_run = sys.argv[2] == "--through-provider-tasks"
+directories = task_run or sys.argv[2] == "--through-provider-directories"
 third = directories or sys.argv[2].startswith("--through-third-directory")
 if directories:
-    from offline.provider_progress import CHECKPOINT, check_provider
+    from offline.provider_progress import CHECKPOINT, HANDOFF, check_provider
+    if task_run:
+        from offline.provider_tasks import check_lifecycle
+
+        import gzip
+        import hashlib
+        from itertools import islice
+
+        end, = [i for i, row in enumerate(rows) if row["event"] == HANDOFF]
+        assert end + 1 == 160718
+        digest = hashlib.sha256()
+        with open(sys.argv[1], "rb") as source:
+            lines = (line for line in source if line.startswith(b'{"event":'))
+            for line in islice(lines, end + 1):
+                digest.update(line)
+        assert digest.hexdigest() == "fa322c66d8effb09d91f86a2f767b11b93b80ee554c1566b3434aa833541ee54"
+        check_lifecycle(rows[end:])
+        with gzip.open("evidence/lifecycle/health-provider-tasks.ndjson.gz", "rt") as expected:
+            assert rows[end:] == [json.loads(line) for line in expected]
+        rows = rows[:end+1]
 
     boundary, = [i for i, row in enumerate(rows) if row["event"] == CHECKPOINT]
     provider_id = rows[boundary]["task"]

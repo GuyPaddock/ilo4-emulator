@@ -1,6 +1,6 @@
 # HEALTH application emulation, stock CP046020
 
-**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 196 retries. Its provider has [returned from all six directory calls](#after-all-six-directory-calls) and entered the next routine at `0x1f10c`. Each directory's VFS lookup timed out. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
+**Current continuous-boot coverage.** In the exploratory cold replay, stock HEALTH obtains the BLACKBOX endpoint, exchanges 32 messages, registers and looks up both device-readings semaphores, then repeatedly requests `iLOService`. HEALTH has completed 196 retries. After [six directory timeouts](#after-all-six-directory-calls), the provider activates 12 children. Eleven start executing. The [messaging task](#messaging-task-and-outstanding-i²c-request) sends a request to I²C and is still waiting when the replay stops. The model supplies board inputs, configuration SRAM, a busy peripheral and clock samples. [Two timing schedules](#third-directory-and-same-task-restarts) reach the same third-directory wait. Only the 1,000 µs schedule has run through all six. Continuous startup has yet to reach fan creation or PWM output. The staged constructor reaches the fan child’s first wait, and the persistent worker uses a separately populated thermal table. [Cold retry evidence](#cold-retry-after-device-readings-initialization) · [Reproduction commands](#reproduction)
 
 ### Dependencies for the first PWM dispatch
 
@@ -49,9 +49,12 @@ flowchart TD
     timeout2 --> kerberos[Two PJFS exchanges and third VFS cycle]
     kerberos --> rest[Three more directory calls and sixth VFS timeout]
     rest --> nextCall[Provider enters 0x1f10c]
-    nextCall -.-> constructors[Return and three further calls before the task constructor]
-    constructors -.-> child[Pending VascomMsgSvcIlo launch]
-    child -.-> publication[Pending svcsILO service publication]
+    nextCall --> constructors[Four returns and entry to 0x13768]
+    constructors --> child[VascomMsgSvcIlo starts at 0x136b0]
+    child --> channel[I2CService request paired and 1116 bytes copied]
+    channel --> wait[I²C service waiting on timer 47]
+    wait -.-> replyNeeded[Pending I²C reply or error path]
+    replyNeeded -.-> publication[Pending svcsILO service publication]
     wake -.-> acquired[Pending successful iLOService lookup]
     publication -.-> acquired
     acquired -.-> init[Continuous fan configuration and semaphore initialization]
@@ -140,7 +143,7 @@ For the first 51 polls the existing clock rules apply. From index 51 onward, onl
 
 In the [extended replay](evidence/lifecycle/health-provider-directories.log), the same provider task enters `0x10070` six times with the independently observed arguments and return addresses. On each path PJFS processes commands 6 and 4, then the VFS helper makes 33 unsuccessful lookups separated by 32 sleep requests. The six helper returns are all 209. These calls establish the timeout path. They give no evidence of directory creation or underlying storage health.
 
-After the sixth timeout the provider returns to `0x110a4` and enters `0x1f10c` with the same stack pointer and LR `0x110a8`. Execution stops before the first instruction of that callee. The [observer](offline/provider_progress.py) checks the ordered events and the [emulator changes](evidence/lifecycle/health-provider-directories.diff) check the current task. No helper result or service endpoint is supplied to reach the boundary.
+After the sixth timeout the provider returns to `0x110a4` and enters `0x1f10c` with the same stack pointer and LR `0x110a8`. The directory-only replay stops before the first instruction of that callee. The [observer](offline/provider_progress.py) checks the ordered events and the [emulator changes](evidence/lifecycle/health-provider-directories.diff) check the current task. No helper result or service endpoint is supplied to reach the boundary.
 
 | Observation | Third-directory checkpoint | Entry at `0x1f10c` |
 |---|---:|---:|
@@ -155,9 +158,27 @@ After the sixth timeout the provider returns to `0x110a4` and enters `0x1f10c` w
 
 **Reproduction.** A fresh cold replay from the packaged sources matched the checkpointed development run across all 160,718 structured events. The SHA-256 of the fresh trace's JSON event lines, each followed by LF, was `fa322c66d8effb09d91f86a2f767b11b93b80ee554c1566b3434aa833541ee54`. The verifier rejected ten individual changes to copies of the late events, covering the return address, directory pointer, reporter reply, priority and timer, clock delay, poll index, declared transfer length, timeout status and cross-page cursor. These checks establish reproducibility under the chosen inputs. Physical timing and the meaning of the 276-byte field remain open.
 
-**Separate constructor probes.** In a fresh mapping, single-instruction probes check the calls at `0x110a0` through `0x110b4`. After the directory routine, four call sites target `0x1f10c`, `0x1d230`, `0x16f54` and `0x19af8` before the call to `0x13768`. With synthetic selector values zero and one, this last routine reaches different constructor entry points with identical task arguments. The name is `VascomMsgSvcIlo`, entry `0x136b0`, priority 127 and stack size 4,352 bytes. A separate probe within that child checks the later `iLOService` call with handler `0x13178`, 16 KiB stack and 268-byte request and response sizes. The next step is to follow the first callee from the continuous entry. None of the four returns, the constructor or service publication is established by the cold replay.
+**Separate constructor probes.** In a fresh mapping, single-instruction probes check the calls at `0x110a0` through `0x110b4`. After the directory routine, four call sites target `0x1f10c`, `0x1d230`, `0x16f54` and `0x19af8` before the call to `0x13768`. With synthetic selector values zero and one, this last routine reaches different constructor entry points with identical task arguments. The name is `VascomMsgSvcIlo`, entry `0x136b0`, priority 127 and stack size 4,352 bytes. A separate probe within that child checks the later `iLOService` call with handler `0x13178`, 16 KiB stack and 268-byte request and response sizes. The continuous run below now confirms the returns and constructor selection. The service arguments still come only from the separate probe.
 
 **Verifier checks.** Five temporary copies of the full trace were altered individually. The verifier rejected a missing VFS sleep, an incorrect helper result, a wrong timer duration, a missing supervisor restart and an incorrect directory path. The archived evidence contains the original observations.
+
+### Messaging task and outstanding I²C request
+
+**Observed in the cold replay.** The [task observer](offline/provider_tasks.py) follows the same partition 25 parent through all four returns at `0x110a8` to `0x110b4` with its original SP. It enters `0x13768` and calls the constructor at `0x17a5c90`. The [trace](evidence/lifecycle/health-provider-tasks.log) separates task creation (operation 24), activation (54), and first dispatch. The replay records 82 additional task switches, 12 distinct child activations and 11 initial dispatches. The priority-1 `IdleTask` has no observed dispatch in this window.
+
+| Child | Handle | Entry | Priority | Requested stack | First selection |
+|---|---:|---|---:|---:|---|
+| TASK_MONITOR | 75 | `0x1e888` | 190 | 4,096 B | During activation |
+| tmon_service | 83 | `0x1edd8` | 127 | 4,096 B | Later dispatch |
+| VascomMsgSvcIlo | 134 | `0x136b0` | 127 | 4,352 B | Later dispatch |
+
+The monitor looks up `IODKCFG` and requests a 30-second timer. The service and event workers register `TM_SVC` and `iLOEvents`. One event send pairs immediately and four enter the pending tree. Five callbacks reach `0x17a3f04` and return through operation 168 to `0x1780a28` with the saved SP restored. A list insertion at `0x17a68d0` updates a word above a blocked PJFS caller's stack. The observer checks the neighbors and compares the entire page with only that word changed.
+
+**Reproduction.** A clean cold run matched all 161,740 JSON event lines from development byte for byte, including the previous 160,718-event prefix. Full SHA-256 with LF endings was `90945913c174a9891da0270dfd5437e8f54399076b258580b6291e651696d865`. The [small fixture](evidence/lifecycle/health-provider-tasks.ndjson.gz) retains the handoff and 1,022 subsequent events. The [checks](offline/check_provider_lifecycle.py) rejected 14 individual mutations. Replaying from startup caught an overly restrictive reply check in the emulator. The [PJFS tests](offline/check_provider_replies.py) now cover client copies before and after resumption and the observed 68-byte worker copy with both request links intact.
+
+**Current dependency.** The messaging child obtains `I2CService` handle 172. Its `BB_VCOM_MSG_Q` lookup returns 138. The kernel pairs the I²C request with the partition 9 worker, advances both descriptor cursors by 32 bytes and copies 1,116 bytes. The [emulator](evidence/lifecycle/health-provider-tasks.diff) checks the separate destination page. Both tasks are still in state 21 with matching request links when `LicenseTicker` waits on timer 192. HEALTH is also waiting after 196 retries. No successful `iLOService` lookup or fan task follows in this window.
+
+**Modeled and unresolved.** The I²C worker reads four counter words and 20 bytes from the simulated board. Nine device writes are recorded and discarded. Timer 47 receives three duration requests of 4,294 Q32 units (about 1 µs each) followed by one of 2³² units (one second). This establishes a requested wait. Neither elapsed hardware time nor a device response is established. Timer 192 points to the clock of handle 3 at `0x203b65b4`. The earlier high-resolution clock is at `0x200ef33c`. The next replay must track outstanding reply ownership across later BLACKBOX traffic and account for both clocks before interpreting the I²C completion or error path. Whether this request is essential for service publication remains open.
 
 ## Startup boundary
 
@@ -412,6 +433,7 @@ diff -u evidence/lifecycle/workload-comparison.json /tmp/workload-comparison.jso
 For the latest exploratory cold replay, use this checkout or extract [the standalone cold-start archive](holoshed-post-publication-replay.tar.gz). Supply the archived stock CP046020 binary separately. The command applies the emulator changes to a temporary source tree, checks the earlier HEALTH messages and semaphore exchanges and compares the clock, STACKVAS, provider and deferred transfer traces. The [replay guide](evidence/lifecycle/health-retry-clock.md) lists earlier stopping points and the timing comparison.
 
 ```sh
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-tasks
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-directories
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-third-directory
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-third-directory-500us

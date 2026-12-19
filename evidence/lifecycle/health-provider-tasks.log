@@ -1,0 +1,90 @@
+I2C_STORE 0xf01c 0x1c
+I2C_STORE 0x9a010 0x10
+I2C_STORE 0x9b04c 0x4c
+I2C_STORE 0x9c010 0x10
+PROVIDER_LIFECYCLE {'event': 'provider constructor arguments', 'task': 604749824, 'pc': 24796304, 'lr': 127340, 'sp': 376716, 'name': 'TASK_MONITOR', 'entry': 125064, 'priority': 190, 'stack': 4096, 'output': 420596}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604721152, 'handle': 75, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604721152, 'handle': 75, 'name': 'TASK_MONITOR', 'entry': 125064, 'sp': 44736, 'priority': 190, 'state': 4, 'bottom': 40960, 'top': 44740}
+ISOLATED_MONITOR 0 0x17a54d8 TASK_MONITOR 0x1e888 190 4096 0x66af4
+ISOLATED_MONITOR 0 0x17a54d8 tmon_service 0x1edd8 127 4096 0x5bfd0
+ISOLATED_MONITOR 1 0x17a5c90 TASK_MONITOR 0x1e888 190 4096 0x66af4
+ISOLATED_MONITOR 1 0x17a5c90 tmon_service 0x1edd8 127 4096 0x5bfd0
+PROVIDER_LIFECYCLE {'event': 'provider child first instruction', 'task': 604721152, 'pc': 125064, 'sp': 44736}
+PROVIDER_LIFECYCLE {'event': 'provider constructor arguments', 'task': 604749824, 'pc': 24796304, 'lr': 127460, 'sp': 376716, 'name': 'tmon_service', 'entry': 126424, 'priority': 127, 'stack': 4096, 'output': 376724}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604712960, 'handle': 83, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604712960, 'handle': 83, 'name': 'tmon_service', 'entry': 126424, 'sp': 52928, 'priority': 127, 'state': 4, 'bottom': 49152, 'top': 52932}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604712960, 'handle': 83, 'state': 0, 'operation': 54}
+PROVIDER_LIFECYCLE {'event': 'provider startup call returned', 'task': 604749824, 'pc': 69800, 'sp': 376756}
+PROVIDER_LIFECYCLE {'event': 'provider startup call entered', 'task': 604749824, 'pc': 119344, 'lr': 69804, 'sp': 376756}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604704768, 'handle': 89, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604704768, 'handle': 89, 'name': 'EventServiceTask', 'entry': 118376, 'sp': 61120, 'priority': 127, 'state': 4, 'bottom': 57344, 'top': 61124}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604704768, 'handle': 89, 'state': 0, 'operation': 54}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604696576, 'handle': 95, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604696576, 'handle': 95, 'name': 'ILOEVENTS BB Feeder', 'entry': 118008, 'sp': 806592, 'priority': 127, 'state': 4, 'bottom': 802816, 'top': 806596}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604696576, 'handle': 95, 'state': 0, 'operation': 54}
+PROVIDER_LIFECYCLE {'event': 'provider startup call returned', 'task': 604749824, 'pc': 69804, 'sp': 376756}
+PROVIDER_LIFECYCLE {'event': 'provider startup call entered', 'task': 604749824, 'pc': 94036, 'lr': 69808, 'sp': 376756}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604684288, 'handle': 103, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604684288, 'handle': 103, 'name': 'LogMsgSvcTask', 'entry': 93940, 'sp': 818880, 'priority': 127, 'state': 4, 'bottom': 811008, 'top': 818884}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604684288, 'handle': 103, 'state': 0, 'operation': 54}
+PROVIDER_LIFECYCLE {'event': 'provider startup call returned', 'task': 604749824, 'pc': 69808, 'sp': 376756}
+PROVIDER_LIFECYCLE {'event': 'provider startup call entered', 'task': 604749824, 'pc': 105208, 'lr': 69812, 'sp': 376756}
+PROVIDER_LIFECYCLE {'event': 'provider child first instruction', 'task': 604712960, 'pc': 126424, 'sp': 52928}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604672000, 'handle': 126, 'state': 4, 'operation': 24}
+TASK_LINK {'event': 'native task list insertion above PJFS stack', 'task': 604749824, 'client': 604684288, 'pc': 24799440, 'address': 819188, 'before': 24985824, 'after': 831472}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604672000, 'handle': 126, 'name': 'diag', 'entry': 104180, 'sp': 831168, 'priority': 127, 'state': 4, 'bottom': 823296, 'top': 831172}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604672000, 'handle': 126, 'state': 0, 'operation': 54}
+PROVIDER_LIFECYCLE {'event': 'provider startup call returned', 'task': 604749824, 'pc': 69812, 'sp': 376756}
+PROVIDER_LIFECYCLE {'event': 'provider startup call entered', 'task': 604749824, 'pc': 79720, 'lr': 69816, 'sp': 376756}
+PROVIDER_LIFECYCLE {'event': 'provider constructor arguments', 'task': 604749824, 'pc': 24796304, 'lr': 79792, 'sp': 376720, 'name': 'VascomMsgSvcIlo', 'entry': 79536, 'priority': 127, 'stack': 4352, 'output': 376728}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604659712, 'handle': 134, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604659712, 'handle': 134, 'name': 'VascomMsgSvcIlo', 'entry': 79536, 'sp': 843456, 'priority': 127, 'state': 4, 'bottom': 835584, 'top': 843460}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604659712, 'handle': 134, 'state': 0, 'operation': 54}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604651520, 'handle': 140, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604651520, 'handle': 140, 'name': 'BB_Idle_Task', 'entry': 127748, 'sp': 851648, 'priority': 127, 'state': 4, 'bottom': 847872, 'top': 851652}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604651520, 'handle': 140, 'state': 0, 'operation': 54}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604643328, 'handle': 146, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604643328, 'handle': 146, 'name': 'kbbx', 'entry': 128500, 'sp': 859840, 'priority': 127, 'state': 4, 'bottom': 856064, 'top': 859844}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604643328, 'handle': 146, 'state': 0, 'operation': 54}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604635136, 'handle': 152, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604635136, 'handle': 152, 'name': 'IdleTask', 'entry': 66792, 'sp': 868032, 'priority': 1, 'state': 4, 'bottom': 864256, 'top': 868036}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604635136, 'handle': 152, 'state': 0, 'operation': 54}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604626944, 'handle': 158, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604626944, 'handle': 158, 'name': 'ClockSetTask', 'entry': 67780, 'sp': 876224, 'priority': 127, 'state': 4, 'bottom': 872448, 'top': 876228}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604626944, 'handle': 158, 'state': 0, 'operation': 54}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604618752, 'handle': 164, 'state': 4, 'operation': 24}
+PROVIDER_ACTIVATE {'event': 'provider activation request', 'task': 604749824, 'child': 604618752, 'handle': 164, 'name': 'LicenseTicker', 'entry': 195368, 'sp': 884416, 'priority': 127, 'state': 4, 'bottom': 880640, 'top': 884420}
+PROVIDER_OBJECT {'event': 'provider task operation completed', 'task': 604749824, 'child': 604618752, 'handle': 164, 'state': 0, 'operation': 54}
+PROVIDER_LIFECYCLE {'event': 'provider child first instruction', 'task': 604659712, 'pc': 79536, 'sp': 843456}
+I2C_LAYOUT 0x20cd4d4 0xcd95c 0x807ad94 0x7b690 0x240a795c 0x22a9a690
+I2C_DATA_READ 0x100f0 0x1e8 0
+I2C_DATA_READ 0x100f4 0x120 8
+I2C_DATA_READ 0x10094 0x128 48
+I2C_DATA_READ 0x137cc 0x128 48
+I2C_DATA_READ 0x1385c 0x126 240
+I2C_DATA_READ 0x13864 0x124 130
+I2C_DATA_READ 0x1386c 0x1e8 0
+I2C_DATA_READ 0x13874 0x120 8
+I2C_DATA_READ 0x13880 0x121 16
+I2C_STORE 0x13ae8 0x128 1 176
+I2C_STORE 0x13b10 0x128 1 48
+I2C_DATA_READ 0x13b44 0x120 8
+I2C_DATA_READ 0x13b4c 0x121 16
+I2C_DATA_READ 0x105bc 0x1e8 0
+I2C_DATA_READ 0x10620 0x121 16
+I2C_DATA_READ 0x10158 0x121 16
+I2C_DATA_READ 0x10170 0x120 8
+I2C_STORE 0x10b1c 0x128 1 176
+I2C_STORE 0x10b44 0x128 1 48
+I2C_DATA_READ 0x10b60 0x1e8 0
+I2C_DATA_READ 0x10c24 0x121 16
+I2C_STORE 0x10dc8 0x124 1 128
+I2C_STORE 0x10de4 0x121 1 0
+I2C_STORE 0x10e04 0x128 1 176
+I2C_STORE 0x10e2c 0x128 1 48
+I2C_DATA_READ 0x10094 0x128 48
+I2C_DATA_READ 0x10e8c 0x128 48
+I2C_DATA_READ 0x101d8 0x128 48
+I2C_STORE 0x101f4 0x128 1 0
+PJFS_WORKER_COPY 0x22d3f000 0x2409c000 68
+OUTSTANDING {'event': 'I2C request at provider tick wait', 'task': 604659712, 'worker': 581840896, 'tx': 604738624, 'rx': 581825088, 'state': 21, 'server_state': 21, 'server_resume': 24644136, 'health': 581074944, 'retries': 196, 'health_state': 21, 'request': 604738624, 'peer': 581825088, 'reverse': 604738624}
