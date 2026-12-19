@@ -11,6 +11,16 @@ platform_record=false
 reload=false
 events=false
 publication=false
+delivery=false
+event_return=false
+if [[ ${2:-} == --through-health-event-return ]]; then
+    event_return=true
+    set -- "$1" --through-event-delivery
+fi
+if [[ ${2:-} == --through-event-delivery ]]; then
+    delivery=true
+    set -- "$1" --through-event-publication
+fi
 if [[ ${2:-} == --through-event-publication ]]; then
     publication=true
     set -- "$1" --through-health-events
@@ -154,6 +164,14 @@ fi
 if [[ $publication == true ]]; then
     probes+=(health-event-publication)
 fi
+if [[ $delivery == true ]]; then
+    probes+=(health-event-delivery)
+    cp offline/{pjfs_destination,provider_feeder}.py "$scratch/offline/qualification/"
+fi
+if [[ $event_return == true ]]; then
+    probes+=(health-event-return)
+    cp offline/nvdimm_inputs.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -205,7 +223,13 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
-    "${REPLAY_PYTHON:-python3}" -B offline/check_event_publication.py "$log"
+    if [[ $event_return == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_event_return.py "$log"
+    elif [[ $delivery == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_event_delivery.py "$log"
+    else
+        "${REPLAY_PYTHON:-python3}" -B offline/check_event_publication.py "$log"
+    fi
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_health_event_send.py "$firmware"
     exit 0

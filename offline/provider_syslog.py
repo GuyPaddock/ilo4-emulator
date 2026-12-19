@@ -115,7 +115,7 @@ class ShortEvent:
     before: bytes
 
     @classmethod
-    def capture(cls, cpu, clients, post, src, dst, access, size, low, high):
+    def capture(cls, cpu, clients, post, src, dst, access, size, low, high, direct_handle=None):
         from unicorn import UC_MEM_READ_UNMAPPED
         from unicorn.arm_const import UC_ARM_REG_R7, UC_ARM_REG_R6
         from provider_clients import owner
@@ -125,7 +125,12 @@ class ShortEvent:
         tx, rx = cpu.reg_read(UC_ARM_REG_R7), cpu.reg_read(UC_ARM_REG_R6)
         client = owner(cpu, tx)
         assert owner(cpu, rx) == post.task and post.record == rx
-        assert clients.pending[client] == tx and clients.routes[client] == rx
+        if direct_handle is not None:
+            assert client == word(cpu, 0x203B5B4C) and client not in clients.pending
+            bound = clients.resolve(cpu, client, direct_handle)
+            assert bound["receive"] == rx and bound["server"] == post.endpoint
+        else:
+            assert clients.pending[client] == tx and clients.routes[client] == rx
         assert word(cpu, tx + 40) == rx and word(cpu, rx + 40) == tx
         assert word(cpu, tx + 36) == src % (1 << 25) and word(cpu, rx + 36) == dst % (1 << 25)
         source = backing(cpu, src, 16, low, high)

@@ -54,9 +54,41 @@ def check_message(image: bytes, cached: bool, event: int) -> None:
     assert guest.mem_read(payload - 4, 48) == GUARD + message + GUARD
 
 
+def check_reload_return(image: bytes, result: int) -> None:
+    """Compare synthetic send results without assuming what a blocked task will resume with."""
+    guest = mapping(image, 8)
+    entry_sp = guest.reg_read(UC_ARM_REG_SP)
+    execute(guest, 0x699C8, 0x7E320)
+    assert guest.reg_read(UC_ARM_REG_LR) == 0x699D0
+    assert guest.reg_read(UC_ARM_REG_R7) == 126
+    cache = guest.reg_read(UC_ARM_REG_R6)
+    assert cache == 0x14DD98
+    # Omit the task-name lookup and log call. Keep the native caller frame and label operands.
+    execute(guest, 0x7E344, 0x7E36C)
+    guest.mem_write(cache, struct.pack("<I", 91))
+    execute(guest, 0x7E370, SEND, 500)
+    assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (91, 152)
+    guest.reg_write(UC_ARM_REG_R0, result)
+    execute(guest, SEND + 4, 0x9B3A8)
+    assert guest.reg_read(UC_ARM_REG_R0) == result
+    label = word(guest, guest.reg_read(UC_ARM_REG_SP))
+    assert guest.mem_read(label, 15) == b"iLOServiceSend("
+    if result == 0:
+        execute(guest, 0x9B3A8, 0x699D0)
+        assert guest.reg_read(UC_ARM_REG_SP) == entry_sp and guest.reg_read(UC_ARM_REG_R0) == 0
+    else:
+        assert result == 58
+        execute(guest, 0x9B3A8, 0x1780A6C, 500)
+        assert (guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)) == (1, 93)
+    assert word(guest, cache) == 91
+
+
 if __name__ == "__main__":
     application_image = application(Path(sys.argv[1]))
     for warm in (False, True):
         for code in (126, 127):
             check_message(application_image, warm, code)
     print("Verified isolated event payloads and operation 152 after a retry and with an existing handle.")
+    for status in (0, 58):
+        check_reload_return(application_image, status)
+    print("Verified isolated HEALTH return paths for synthetic event send results 0 and 58.")

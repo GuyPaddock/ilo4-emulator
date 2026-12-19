@@ -27,7 +27,7 @@ def clock_sample(cpu, pair, ticker, tasks):
     assert word(cpu, tick + 8) == 0x200B69AC and word(cpu, tick + 0x5C) == 1
     return dict(event="pending EEPROM clocks", client=pair["task"], worker=pair["worker"], ticker=ticker,
                 standard=q32(cpu, tick + 0x60), high_res=q32(cpu, 0x200EF3DC),
-                tick_deadline=waiting(ticker, 192, tick), i2c_deadline=waiting(pair["worker"], 47, fast),
+                tick_deadline=waiting(ticker, pair.get("tick_handle", 192), tick), i2c_deadline=waiting(pair["worker"], 47, fast),
                 health_deadline=waiting(pair["health"], 66, fast),
                 counter=int.from_bytes(cpu.mem_read(0xC0000098, 8), "little"))
 
