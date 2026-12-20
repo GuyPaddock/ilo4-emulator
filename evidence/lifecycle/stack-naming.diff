@@ -1,0 +1,157 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -579 +579 @@
+-    stack_peer = rom_exchange = None
++    stack_peer = rom_exchange = network_start = None
+@@ -602,0 +603,2 @@
++            from stack_naming import fork_comparison
++            network_start = fork_comparison(cpu, stack_peer, platform_rpc, len(events))
+@@ -605,0 +608 @@
++            network_start.finish(events)
+@@ -710 +713 @@
+-                                       rom_exchange=rom_exchange,
++                                       rom_exchange=rom_exchange, network_start=network_start,
+@@ -773,0 +777,5 @@
++        if (active == health and events[-1]["event"] == "runtime resource lookup reply"
++                and events[-1]["name"] == "SNTPService"):
++            assert events[-1]["response_word"] == 138
++            assert network_start is not None and network_start.server is not None and network_waits == 67
++            network_start.finish(events)
+@@ -1084,0 +1093,2 @@
++            if network_start is not None:
++                network_start.remember(row)
+@@ -1088 +1098,5 @@
+-                    assert status == 138 and row is turn[-1] and row is not inline_event
++                    if status == 0:
++                        assert network_start is not None and network_start.server is not None
++                        assert row is turn[-1] and network_waits == 67
++                    else:
++                        assert status == 138 and row is turn[-1] and row is not inline_event
+@@ -1323,2 +1337,4 @@
+-            assert partition in (26, 43) and active not in provider_clients.pending
+-            events.append(clock_sample(cpu, pair, ticker, tasks))
++            assert partition in (2, 26, 43) and active not in provider_clients.pending
++            # After the successful lookup HEALTH is no longer sleeping on its retry timer.
++            if network_start is None or retry_deadline or network_start.server is None:
++                events.append(clock_sample(cpu, pair, ticker, tasks))
+@@ -2186 +2202 @@
+-                            observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            network_start=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+@@ -2646 +2662 @@
+-                (24, 200, 152), (17, 84, 66), (20, 64, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
++                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
+@@ -2662 +2678 @@
+-                expected = {(24, 200): (24, 22, 20), (17, 84): (17, 20, 4), (20, 64): (20, 17, 4), (46, 71): (46, 17, 152), (17, 115): (17, 46, 292), (25, 172): (25, 9, 1116), (6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
++                expected = {(24, 200): (24, 22, 20), (17, 84): (17, 20, 4), (20, 64): (20, 17, 4), (29, 106): (29, 22, 20), (46, 71): (46, 17, 152), (17, 115): (17, 46, 292), (25, 172): (25, 9, 1116), (6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
+@@ -2673 +2689 @@
+-                            assert ready_tasks[client] in (5, 9, 23, 24)
++                            assert ready_tasks[client] in (5, 9, 23, 24, 29)
+@@ -3232 +3248 @@
+-            elif partition == 45 and machine.reg_read(UC_ARM_REG_PC) == 0x18866d0:
++            elif partition == 45 and machine.reg_read(UC_ARM_REG_PC) in (0x18866d0, 0x188666c):
+@@ -3284 +3300 @@
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) == (26, 124, 152) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+@@ -3300 +3316 @@
+-            if partition in (8, 25, 26, 43):
++            if partition in (2, 8, 25, 26, 43):
+@@ -3377 +3393 @@
+-                if partition in (1, 8) and route["name"] == "iLOEvents" and word(desc) == 129:
++                if (partition in (1, 8) or partition == 2 and handle == 62) and route["name"] == "iLOEvents" and word(desc) == 129:
+@@ -3403,0 +3420,13 @@
++        if (network_start is not None and machine is cpu
++                and ((task, handle) in network_start.references and operation == 152
++                     or (partition, handle, operation) in ((2, 107, 66), (2, 107, 59)))
++                and (service_copy is not None or machine.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
++            from network_message import NetworkMessage
++            if service_copy is None:
++                service_copy = NetworkMessage.capture(cpu, task, ready_tasks, dram_base,
++                                                      dram_base + ctypes.sizeof(dram), operation, network_start.references)
++            assert isinstance(service_copy, NetworkMessage)
++            physical = service_copy.map_fault(cpu, address, access, size)
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
+@@ -3453 +3482 @@
+-            clients = (5, 8, 25, 26, 43) if partition == 34 else (18,)
++            clients = (2, 5, 8, 25, 26, 43) if partition == 34 else (18,)
+@@ -3458 +3487 @@
+-            if ready_tasks[remote] in (5, 25, 26, 43):
++            if ready_tasks[remote] in (2, 5, 25, 26, 43):
+@@ -3460 +3489 @@
+-                if ready_tasks[remote] in (25, 26, 43):
++                if ready_tasks[remote] in (2, 25, 26, 43):
+@@ -3462 +3491 @@
+-                if ready_tasks[remote] in (26, 43):
++                if ready_tasks[remote] in (2, 26, 43):
+@@ -3731,0 +3761,23 @@
++            if (network_start is not None and network_start.server is not None and current == inet_server
++                    and partition == 2 and pc in (*copy_loads, 0x200b2fec)):
++                assert handle == 116 and operation == 152 and inet_request == request
++                output = pc == 0x200b2fec
++                assert access == (UC_MEM_WRITE_UNMAPPED if output else UC_MEM_READ_UNMAPPED) and size == 4
++                assert address == machine.reg_read(UC_ARM_REG_R0 if output else UC_ARM_REG_R1)
++                if not output:
++                    assert machine.reg_read(UC_ARM_REG_LR) == 0x200a7558
++                assert word(task + 0x1ec) <= word(request + 36) <= word(task + 0x1f0) - 16
++                fields = struct.unpack("<4I", guest.mem_read(prefix + word(request + 36), 16))
++                length = {0x200b3018: 24, 0x200b2fe8: 32, 0x200b2fec: 8192}[pc]
++                assert fields == (1, 0x34744, length, 0) and address == prefix + fields[1]
++                pte = page_descriptor(cpu, page)
++                assert pte & 4095 == 0xffe
++                physical = pte & ~4095
++                assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++                if page in pages:
++                    assert pages[page] == pte and guest.mem_read(page, 4096) == cpu.mem_read(physical, 4096)
++                cpu.mem_map_ptr(page, 4096, 3 if output else 1, ctypes.addressof(dram) + physical - dram_base)
++                kernel_pages.append(page)
++                events.append(dict(event="network worker separate buffer", task=task, request=request, handle=handle,
++                                   local=fields[1], length=length, output=output, physical=physical, pc=pc))
++                return True
+@@ -4049,0 +4102,2 @@
++    if network_start is not None and partition == 2:
++        network_start.bind(cpu, guest, prefix, task)
+@@ -4503,2 +4557,2 @@
+-                    usb_phase and partition in (4, 36, 47)
+-                    and word(object_record(handle) + 24) == {4: 0x8000, 36: 0xb000, 47: 0x5000}[partition])):
++                    usb_phase and partition in (2, 4, 36, 47)
++                    and word(object_record(handle) + 24) == {2: 0xb000, 4: 0x8000, 36: 0xb000, 47: 0x5000}[partition])):
+@@ -4935,0 +4990,2 @@
++                    if network_start is not None and task == network_start.parent and resource_lookup.name == HEALTH_ILO_SERVICE:
++                        network_start.lookup(cpu, guest, prefix)
+@@ -4992 +5048 @@
+-            elif (handle, operation) == (5, 152) and partition in (1, 2, 8):
++            elif (handle, operation) == (5, 152) and partition in (1, 2, 8) and registration_page is None:
+@@ -6456 +6512 @@
+-                if (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                if (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+@@ -6488,2 +6544,2 @@
+-                        if partition in (26, 43):
+-                            assert provider_clients is not None and handle == {43: 60, 26: 124}[partition]
++                        if partition in (2, 26, 43):
++                            assert provider_clients is not None and handle == {2: 103, 43: 60, 26: 124}[partition]
+@@ -6502 +6558 @@
+-                    if partition in (5, 25, 26, 43):
++                    if partition in (2, 5, 25, 26, 43):
+@@ -6563,0 +6620,7 @@
++                    if network_start is not None and operation == 152 and (task, handle) in network_start.references:
++                        if len(events) < 2 or events[-2]["event"] != "NetworkService request delivered":
++                            events.append(network_start.pending(cpu, task, handle, request, ready_tasks))
++                            return events
++                        assert word(task + 0x158) == 21 and word(task + 0x124) == request
++                        assert events[-2]["tx"] == request
++                        return events
+@@ -6578 +6641,2 @@
+-                        assert word(remote + 12) == request | 1 and word(request + 60) == (remote + 12) | 1
++                        assert word(remote + 12) == request | 1
++                        assert word(request + 60) == (remote + 12) | 1
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -15,0 +16 @@
++    "IODMAC0": 0x200f18a8,
+@@ -163 +164 @@
+-        if observe_cold_absence and (provider_service or (partition == 1 and name == "dlbuf") or name in ("romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
++        if observe_cold_absence and (provider_service or (partition == 1 and name == "dlbuf") or name in ("NetworkService", "romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
+@@ -167 +168 @@
+-            assert len(matches) <= 1 and (name in ("BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)
++            assert len(matches) <= 1 and (name in ("NetworkService", "BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)

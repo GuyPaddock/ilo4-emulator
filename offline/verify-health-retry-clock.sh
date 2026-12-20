@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+stack_naming=false
+if [[ ${2:-} == --through-stack-naming ]]; then
+    stack_naming=true
+    set -- "$1" --through-health-rom-reply
+fi
 rom_reply=false
 if [[ ${2:-} == --through-health-rom-reply ]]; then
     rom_reply=true
@@ -249,9 +254,17 @@ if [[ $rom_reply == true ]]; then
     probes+=(health-rom-reply)
     cp offline/{log_queue_client,rom_exchange}.py "$scratch/offline/qualification/"
 fi
+if [[ $stack_naming == true ]]; then
+    probes+=(stack-naming)
+    cp offline/{stack_naming,network_message}.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $stack_naming == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_stack_naming "$firmware"
+fi
 if [[ $rom_reply == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_rom_exchange "$firmware"
@@ -320,6 +333,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $stack_naming == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_stack_naming_trace.py "$log"
+    fi
     if [[ $rom_reply == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_rom_trace.py "$log"
     elif [[ $adr == true ]]; then
