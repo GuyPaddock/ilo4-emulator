@@ -36,6 +36,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-adr
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-rom-reply
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-stack-naming
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-sntp-start
 ```
 
 The local HoloShed checkout keeps recurring dependencies in the Git-ignored `.replay-cache/` directory. Use `REPLAY_PYTHON="$PWD/.replay-cache/venv/bin/python"` and `.replay-cache/ilo4_277.bin` there. The original HPE installer `CP046020.scexe` and decoded `app.elf` are retained alongside the image for the separate provenance and lifecycle tests. In the checkout, verify their identities without executing the installer with
@@ -125,3 +126,5 @@ Use `--through-health-log-queue` for [the seven log queue registrations and HEAL
 Use `--through-health-rom-reply` for [the verified client transfer, STACKVAS wake and HEALTH wait 69](health-rom-reply.md). Run `python3 -B offline/check_rom_trace.py` to check this continuation and nine negative controls using just the archived traces. The full replay also runs the isolated service and ARM tests and compares the earlier checkpoints.
 
 Use `--through-stack-naming` for the [paired control and exploratory NetworkService exchange](stack-naming.md). It compares the original wait-69 trace and a Linux fork with two isolated handler calls through HEALTH’s first SNTPService lookup. Run `python3 -B offline/check_stack_naming_trace.py` for the archived comparison and 16 negative controls. The full replay adds ARM and simulated page-transfer tests.
+
+Use `--through-sntp-start` to follow [SNTP startup and both HEALTH replies](sntp-start.md) through the directory response for `smif_service`. This retains both naming branches and checks another 4,805 events. Run `python3 -B offline/check_sntp_trace.py` for the archived continuation and 18 negative controls. The cold run adds four isolated ARM tests, one mapping check and two synthetic transfer tests.

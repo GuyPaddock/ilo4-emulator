@@ -1,0 +1,276 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -69 +69 @@
+-BOARD_REVISION_LOADS = {1: 0x2ea00, 20: 0x7d04c, 4: 0x14110, 15: 0x5af54, 7: 0x4ee28, 3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
++BOARD_REVISION_LOADS = {2: 0x21720, 1: 0x2ea00, 20: 0x7d04c, 4: 0x14110, 15: 0x5af54, 7: 0x4ee28, 3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
+@@ -557,0 +558,2 @@
++    sntp_boundary = sntp_waits = 0
++    sntp_clients = {}
+@@ -713 +715,3 @@
+-                                       rom_exchange=rom_exchange, network_start=network_start,
++                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), sntp_clients=sntp_clients,
++                                       prior_post=next((r for r in reversed(events) if r.get("task") == active), None)
++                                       if sntp_boundary and partition == 17 else None,
+@@ -778 +782 @@
+-                and events[-1]["name"] == "SNTPService"):
++                and events[-1]["name"] == "SNTPService" and not sntp_boundary):
+@@ -781 +785,6 @@
+-            network_start.finish(events)
++            sntp_boundary = len(events)
++            retry_intervals["SNTPService"] = 1 << 29
++        if (sntp_boundary and active == health and events[-1]["event"] == "runtime resource lookup reply"
++                and events[-1]["name"] == "smif_service"):
++            from sntp_start import finish
++            finish(network_start, events, sntp_boundary)
+@@ -784 +793 @@
+-            assert platform_rpc.released and active == health and prior["name"] in ("iLOEvents", "NetworkService")
++            assert platform_rpc.released and active == health and prior["name"] in ("iLOEvents", "NetworkService", "SNTPService")
+@@ -833 +842,7 @@
+-            if network_waits or initial:
++            if sntp_boundary:
++                assert prior is not None or retry_ready
++                service = "SNTPService"
++                sntp_waits += 1
++                attempt = sntp_waits
++                label = "SNTP"
++            elif network_waits or initial:
+@@ -848 +863 @@
+-                assert prior["name"] == service == "NetworkService"
++                assert prior["name"] == service and service in ("NetworkService", "SNTPService")
+@@ -916 +931 @@
+-                timer_name = "network" if network_waits else "event"
++                timer_name = "SNTP" if sntp_boundary else "network" if network_waits else "event"
+@@ -919 +934 @@
+-                                   frame=list(saved_frame), attempt=network_waits or retry_count + 1))
++                                   frame=list(saved_frame), attempt=sntp_waits or network_waits or retry_count + 1))
+@@ -964,2 +979,4 @@
+-            assert service == ("NetworkService" if network_waits else "iLOEvents")
+-            if network_waits:
++            assert service == ("SNTPService" if sntp_boundary else "NetworkService" if network_waits else "iLOEvents")
++            if sntp_boundary:
++                sntp_waits += 1
++            elif network_waits:
+@@ -973 +990,2 @@
+-            events.append(dict(event="HEALTH network timer pending" if network_waits else "HEALTH event timer pending", task=health, timer=health_retry_timer,
++            timer_name = "SNTP" if sntp_boundary else "network" if network_waits else "event"
++            events.append(dict(event=f"HEALTH {timer_name} timer pending", task=health, timer=health_retry_timer,
+@@ -975 +993 @@
+-                               descriptor=prior["descriptor"], attempt=network_waits or retry_count + 1))
++                               descriptor=prior["descriptor"], attempt=sntp_waits or network_waits or retry_count + 1))
+@@ -1094,0 +1113,4 @@
++                if name in ("SNTPService", "LogService") and status == 0:
++                    assert sntp_boundary and (active, row["handle"]) not in sntp_clients
++                    assert all(p == row["target"] for service_name, p in sntp_clients.values() if service_name == name)
++                    sntp_clients[active, row["handle"]] = (name, row["target"])
+@@ -1096,0 +1119,3 @@
++                if active == health and name == "SNTPService" and retry_ready:
++                    assert sntp_boundary and status in (0, 138)
++                    retry_ready = False
+@@ -2202 +2227 @@
+-                            network_start=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            network_start=None, track_sntp=False, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+@@ -2470,0 +2496,2 @@
++        if track_sntp and partition == 2 and pc != 0x21720:
++            return read_boot_board(machine, offset, size, None)
+@@ -2502,0 +2530,3 @@
++        if partition == 2:
++            accesses = {0x2177c: (0x98, 4), 0x21780: (0x9c, 4), 0x21790: (0x98, 4), 0x21794: (0x9c, 4)}
++            label = "STACKVAS service clock sample"
+@@ -2736,0 +2767,7 @@
++        if track_sntp and machine is guest and (partition, page - prefix) in (
++                (19, 0x1f14000), (20, 0x1f10000), (29, 0x1f10000)) and (
++                partition != 20 or guest.reg_read(UC_ARM_REG_PC) == 0x226f0):
++            from sntp_start import bind_board
++            assert current == task and access == UC_MEM_READ_UNMAPPED
++            bind_board(cpu, guest, task, partition, page, events, reject_i2c_write)
++            return True
+@@ -2985 +3022 @@
+-        if (tcpip_endpoint and (partition in (24, 27, 34, 40, 46) or after_rdp_reply and partition in (1, 20, 4, 15, 7, 19, 27, 41))
++        if (tcpip_endpoint and (partition in (24, 27, 34, 40, 46) or after_rdp_reply and partition in (1, 2, 20, 4, 15, 7, 19, 27, 41))
+@@ -2990 +3027,4 @@
+-            if partition == 34 and after_health_platform_reply and (
++            if track_sntp and partition == 2 and pc == 0x2177c:
++                assert address == page + 0x98 and size == 4
++                reader = read_boot_board
++            elif partition == 34 and after_health_platform_reply and (
+@@ -3300 +3340 @@
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+@@ -3419,0 +3460,12 @@
++        if (track_sntp and machine is cpu and ((task, handle) in sntp_clients and operation == 152
++                or (partition, handle) in ((31, 71), (25, 283)) and operation in (59, 66))
++                and (service_copy is not None or machine.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
++            from sntp_message import SntpMessage
++            if service_copy is None:
++                service_copy = SntpMessage.capture(cpu, task, ready_tasks, dram_base,
++                                                   dram_base + ctypes.sizeof(dram), operation, sntp_clients)
++            assert isinstance(service_copy, SntpMessage)
++            physical = service_copy.map_fault(cpu, address, access, size)
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
+@@ -3762,0 +3815,14 @@
++                if track_sntp and operation == 60 and address == prefix + 0x40ad8:
++                    assert inet_request == object_record(handle) and word(inet_request + 36) == 0x41790
++                    assert pc == 0x200b3018 and address == prefix + 0x40ad8
++                    assert access == UC_MEM_READ_UNMAPPED and size == 4
++                    assert machine.reg_read(UC_ARM_REG_R1) == address and machine.reg_read(UC_ARM_REG_LR) == 0x200a7558
++                    pte = page_descriptor(cpu, page)
++                    physical = pte & ~4095
++                    assert pte & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++                    assert guest.mem_read(page, 4096) == cpu.mem_read(physical, 4096)
++                    cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
++                    kernel_pages.append(page)
++                    events.append(dict(event="STACKVAS asynchronous buffer", task=task, request=inet_request,
++                                       handle=handle, local=address-prefix, length=20, physical=physical))
++                    return True
+@@ -3771,2 +3837,9 @@
+-                length = {0x200b3018: 24, 0x200b2fe8: 32, 0x200b2fec: 8192}[pc]
+-                assert fields == (1, 0x34744, length, 0) and address == prefix + fields[1]
++                if track_sntp and fields[1] != 0x34744:
++                    kind, inet_local, length, used = fields
++                    assert pc == 0x200b3018 and kind in (1, 65) and length in (12, 24, 32) and used == 0
++                    assert word(request + 36) + 16 <= inet_local <= word(task + 0x1f0) - length
++                    assert page == prefix + 0xa000 and address == max(page, prefix + inet_local)
++                    assert prefix + inet_local + length > address
++                else:
++                    length = {0x200b3018: 24, 0x200b2fe8: 32, 0x200b2fec: 8192}[pc]
++                    assert fields == (1, 0x34744, length, 0) and address == prefix + fields[1]
+@@ -3779 +3852,6 @@
+-                cpu.mem_map_ptr(page, 4096, 3 if output else 1, ctypes.addressof(dram) + physical - dram_base)
++                permissions = 3 if output else 1
++                if track_sntp and fields == (65, 0xa068, 12, 0):
++                    inet_response = struct.unpack("<8I", guest.mem_read(prefix + word(request + 36) + 16, 32))
++                    assert inet_response == (0, 0, 0, 0, 1, 0xa074, 1500, 0)
++                    permissions = 3
++                cpu.mem_map_ptr(page, 4096, permissions, ctypes.addressof(dram) + physical - dram_base)
+@@ -3822 +3900,8 @@
+-                        assert partition == 2 and address - prefix == 0x40c84
++                        assert partition == 2
++                        if track_sntp and address - prefix == 0x41770:
++                            assert word(task + 0xc8) == 14 and bytes(cpu.mem_read(word(task + 0xc4), 14)) == b"VascomMsgSvcNw"
++                            assert list(struct.iter_unpack("<4I", guest.mem_read(address, 80))) == [
++                                (0, 36, 0, 0), (1, 268340, 32, 0), (65, 264920, 20, 0),
++                                (0, 0, 0, 0), (129, 264920, 20, 0)]
++                        else:
++                            assert address - prefix == 0x40c84
+@@ -4047 +4132,3 @@
+-                    or reload_timing and (partition, handle, operation) in ((25, 4, 94), (47, 71, 91)))
++                    or reload_timing and (partition, handle, operation) in ((25, 4, 94), (47, 71, 91))
++                    or track_sntp and operation == 91 and word(object_record(handle)) == handle << 6 | 6
++                    and word(object_record(handle) + 16) == task)
+@@ -4111 +4198,4 @@
+-    if observe_network_retry:
++    if track_sntp and partition in (8, 31):
++        from sntp_start import observe
++        observe(cpu, guest, prefix, task, partition, events)
++    if observe_network_retry and not track_sntp:
+@@ -4147,0 +4238,2 @@
++                if track_sntp and partition in (19, 44):
++                    budget = 40000000
+@@ -4557,2 +4649,2 @@
+-                    usb_phase and partition in (2, 4, 36, 47)
+-                    and word(object_record(handle) + 24) == {2: 0xb000, 4: 0x8000, 36: 0xb000, 47: 0x5000}[partition])):
++                    usb_phase and partition in (2, 4, 31, 36, 47)
++                    and word(object_record(handle) + 24) == {2: 0xb000, 4: 0x8000, 31: 0x4000, 36: 0xb000, 47: 0x5000}[partition])):
+@@ -4663 +4755,3 @@
+-                    assert rows[3][2] in (18, 512)
++                    assert rows[3][2] in (18, 512) or (
++                        track_sntp and rows[3] == (65, 500372, 28, 0) and word(task + 0xc8) == 13
++                        and cpu.mem_read(word(task + 0xc4), 13) == b"LogMsgSvcTask")
+@@ -4667 +4761,5 @@
+-                    assert header[11] in (0, 16383, 4095) and header[12] == 0
++                    if track_sntp and header[11] == 19:
++                        assert word(task + 0xc8) == 13 and cpu.mem_read(word(task + 0xc4), 13) == b"LogMsgSvcTask"
++                        assert header[12] == 0 and header[5] == 327679
++                    else:
++                        assert header[11] in (0, 16383, 4095) and header[12] == 0
+@@ -5182 +5280 @@
+-            if (svcsilo_board_word is not None or is_cold_platform_task or after_health_platform_reply and partition == 29) and operation == 153:
++            if (svcsilo_board_word is not None or is_cold_platform_task or after_health_platform_reply and partition == 29 and handle != 0) and operation == 153:
+@@ -5277 +5375 @@
+-            if after_rdp_reply and operation == 88:
++            if after_rdp_reply and operation == 88 and handle != 0:
+@@ -5407 +5505 @@
+-                assert word(inet_request + 40) == 0 and word(inet_request + 36) == 0x40cd4
++                assert word(inet_request + 40) == 0 and word(inet_request + 36) == (0x417c0 if track_sntp and events[-1]['event'] == 'STACKVAS asynchronous buffer' else 0x40cd4)
+@@ -5574,0 +5673,3 @@
++                    elif track_sntp and operation == 91 and word(object_record(handle)) == handle << 6 | 6:
++                        assert word(object_record(handle) + 16) == task
++                        assert saved[3] - original[3] == word(task + 0xc8)
+@@ -5765,0 +5867,4 @@
++                    if track_sntp and (partition, handle, operation) == (20, 86, 54):
++                        assert word(object_record(handle) + 16) == selected and word(selected + 28) == 0x3e270
++                        assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"brownout"
++                        expected_priority = 190
+@@ -5920 +6025,2 @@
+-                if after_rdp_reply and (partition, handle, operation) in ((25, 140, 91), (47, 71, 91)):
++                if after_rdp_reply and ((partition, handle, operation) in ((25, 140, 91), (47, 71, 91))
++                        or track_sntp and operation == 91 and word(object_record(handle)) == handle << 6 | 6):
+@@ -5965 +6071 @@
+-                if after_rdp_reply and operation == 88:
++                if after_rdp_reply and operation == 88 and handle != 0:
+@@ -6071 +6177,7 @@
+-                    posted, = (row for row in events if row["event"] == "xeplat rearmed receive without pending request")
++                    posts = [row for row in events if row["event"] == "xeplat rearmed receive without pending request"]
++                    if not posts and prior_post is not None:
++                        assert prior_post["event"] == "xeplat receive posted before switch"
++                        assert prior_post["task"] == task and prior_post["resume"] == events[0]["entry"]
++                        posted = prior_post
++                    else:
++                        posted, = posts
+@@ -6357 +6469,2 @@
+-                if tcpip_endpoint and any(row["event"] == "native InetServer transfer unpaired" for row in events):
++                if tcpip_endpoint and any(row["event"] == "native InetServer transfer unpaired"
++                                          and not row["sender_selected"] for row in events):
+@@ -6545 +6658 @@
+-                            assert provider_clients is not None and handle == {2: 103, 43: 60, 26: 124}[partition]
++                            assert provider_clients is not None and handle in {2: (103, 119), 43: (60,), 26: (124,)}[partition]
+@@ -6619,0 +6733,8 @@
++                    if track_sntp and operation == 152 and (task, handle) in sntp_clients:
++                        assert word(task + 0x158) == 21 and word(task + 0x124) == request
++                        if events[-2]["event"] == sntp_clients[task, handle][0] + " request delivered":
++                            assert events[-2]["tx"] == request
++                        else:
++                            from sntp_message import pending as sntp_pending
++                            events.append(sntp_pending(cpu, task, handle, request, ready_tasks, sntp_clients))
++                        return events
+@@ -6656,0 +6778,10 @@
++                        return events
++                    if track_sntp and (partition, handle, operation) == (20, 91, 152):
++                        from sntp_message import gpio_wait
++                        events.append(gpio_wait(cpu,task,handle,request,ready_tasks))
++                        return events
++                    if track_sntp and (partition, handle, operation) == (20, 86, 54):
++                        assert word(task + 0x158) == 0 and word(task) == 0
++                        assert word(selected + 0x90) == 190 and word(selected + 0x158) == 0
++                        events.append(dict(event="brownout worker activated", task=task, worker=selected,
++                                           priority=word(selected + 0x90), entry=word(selected + 28)))
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -16,0 +17 @@
++    "IODSES": 0x200f3cfc,
+@@ -164 +165 @@
+-        if observe_cold_absence and (provider_service or (partition == 1 and name == "dlbuf") or name in ("NetworkService", "romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
++        if observe_cold_absence and (provider_service or (partition == 1 and name == "dlbuf") or name in ("NetworkService", "SNTPService", "LogService", "romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
+@@ -168 +169 @@
+-            assert len(matches) <= 1 and (name in ("NetworkService", "BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)
++            assert len(matches) <= 1 and (name in ("NetworkService", "SNTPService", "BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)
+--- a/offline/qualification/provider_clients.py
++++ b/offline/qualification/provider_clients.py
+@@ -18 +18 @@
+-def queued(cpu, server, tasks):
++def queued(cpu, server, tasks, priorities=(127,)):
+@@ -28 +28 @@
+-        assert word(cpu, node + 40) == word(cpu, client + 0x90) == 127
++        assert word(cpu, node + 40) == word(cpu, client + 0x90) in priorities
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -54,2 +54,2 @@
+-        assert (kind, done) == (129, 0) and count in (0, 6, 18, 28, 40, 64, 68, 128, 512, 2048)
+-        runtime_commands = {0: (4, 6, 8, 9, 13, 14), 6: (12,), 18: (12,), 2048: (12,), 68: (12,), 28: (18,), 128: (20,)}
++        assert (kind, done) == (129, 0) and count in (0, 6, 18, 28, 40, 64, 68, 128, 144, 512, 2048)
++        runtime_commands = {0: (4, 6, 8, 9, 13, 14), 6: (12,), 18: (12,), 144: (12,), 2048: (12,), 68: (12,), 28: (18,), 128: (20,)}
+@@ -263 +263 @@
+-                    assert client.capacity == self.final_length and self.final_length in (68, 2048)
++                    assert client.capacity == self.final_length and self.final_length in (68, 144, 2048)

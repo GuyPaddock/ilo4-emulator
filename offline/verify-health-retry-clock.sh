@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+sntp_start=false
+if [[ ${2:-} == --through-sntp-start ]]; then
+    sntp_start=true
+    set -- "$1" --through-stack-naming
+fi
 stack_naming=false
 if [[ ${2:-} == --through-stack-naming ]]; then
     stack_naming=true
@@ -258,9 +263,17 @@ if [[ $stack_naming == true ]]; then
     probes+=(stack-naming)
     cp offline/{stack_naming,network_message}.py "$scratch/offline/qualification/"
 fi
+if [[ $sntp_start == true ]]; then
+    probes+=(sntp-start)
+    cp offline/{sntp_start,sntp_message}.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $sntp_start == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_sntp_start "$firmware"
+fi
 if [[ $stack_naming == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_stack_naming "$firmware"
@@ -333,6 +346,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $sntp_start == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_sntp_trace.py "$log"
+    fi
     if [[ $stack_naming == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_stack_naming_trace.py "$log"
     fi
