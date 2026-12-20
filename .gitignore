@@ -11,6 +11,8 @@ __pycache__/
 
 # Raw host inventories and management-session captures stay local.
 /evidence/*
+!/evidence/README.md
+!/evidence/AGENTS.md
 !/evidence/arm-*.txt
 !/evidence/bounded-rebounds.txt
 !/evidence/dip-timing.txt

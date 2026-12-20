@@ -1,0 +1,27 @@
+# Lifecycle replay instructions
+
+## Purpose
+
+Make each startup checkpoint reproducible and state where native execution stops.
+
+## Ownership
+
+This directory owns [checkpoint reports, traces and ordered Python diffs](README.md). [Offline tools](../../offline/AGENTS.md) own the runners and checkers. [Qualification](../../offline/qualification/AGENTS.md) owns the baseline emulator code.
+
+## Local Contracts
+
+- Match each diff to the exact source state assembled by its runner. Preserve earlier checkpoints and the runner's prerequisite order.
+- Separate observations from synthetic inputs. Identify the task, event and pending work at the stopping point. Distinguish delivery of a request from execution of its handler.
+- Keep shared fixture hashes separate from the manifest of original captures.
+
+## Work Guidance
+
+Read the relevant report and runner before changing a checkpoint. Reconstruct the baseline in scratch space. Document new modeled behavior, update the corresponding checker and keep the [reproduction commands](health-retry-clock.md) in sync.
+
+## Verification
+
+Check affected saved traces using the [local commands](README.md). For replay changes, run the affected checkpoint from a clean baseline and compare the fresh trace with its expectations. Report separately when only archived events were checked.
+
+## Child DOX Index
+
+No child guides.

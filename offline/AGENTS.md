@@ -1,0 +1,30 @@
+# Offline experiments
+
+## Purpose
+
+Run repeatable comparisons of captured activity, stock ARM execution and candidate policies.
+
+## Ownership
+
+This directory owns the shell entry points, Python probes and helpers, trace checkers and standalone policy analyses. The [run guide](README.md) identifies the inputs and source tree for each command. The parent owns distributable archives.
+
+## Local Contracts
+
+- Keep `REPLAY_PYTHON` usable from scratch directories. Leave assertions enabled and preserve digest checks and nonzero exits on mismatches.
+- The post-publication runner selects checkpoint prerequisites, copies helpers and applies ordered diffs to a disposable baseline. A new helper in this directory must also be available to the assembled run.
+- Keep standard-library trace checks usable without importing Unicorn where currently supported. Preserve the distinction between inspecting a recording and executing guest instructions.
+
+## Work Guidance
+
+- Follow the existing checkpoint dependency order in `verify-health-retry-clock.sh`. Reuse native task and object identities across dispatches. Label every synthetic input and any provisional service behavior.
+- When extending the replay, read [the lifecycle evidence contract](../evidence/lifecycle/AGENTS.md). Update the runner, matching checks, artifacts, reproduction directions and affected bundle together.
+- Use the current checked-in archives as regression references. Investigate divergences before updating expected results.
+
+## Verification
+
+From the root, select the affected [runner](README.md). Run `bash -n` on changed shell scripts. For policy work, run `python3 -B -m unittest discover -s offline -p 'test_fan_hold.py'`. For startup work, check the relevant archived trace and its predecessor, then compare a fresh run where the pinned inputs are available.
+
+## Child DOX Index
+
+- [qualification/AGENTS.md](qualification/AGENTS.md) covers ARM execution, kernel models, thermal workers and compiled policy checks.
+- [recovery/AGENTS.md](recovery/AGENTS.md) covers file identity and approved byte ranges.

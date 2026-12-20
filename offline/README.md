@@ -1,0 +1,38 @@
+# Running the offline experiments
+
+Run commands from the repository root on Linux. The short checks in the [project README](../README.md) work without the ARM emulator. None of these commands requires a connection to the server.
+
+## Choose the correct input
+
+| File | Use |
+| --- | --- |
+| `app.elf` | Stock application code for [qualification](qualification/README.md) and staged worker execution |
+| `ilo4_277.bin` | Stock update image for kernel and application startup. Some guides call this `firmware.bin`. |
+| `CP046020.scexe` | Original package for [checking the reference files together](recovery/README.md) |
+
+Supply the reference files separately. The commands below assume the local filenames under `.replay-cache/`. A known working environment uses Python 3.13 with Unicorn 2.1.4. Set `REPLAY_PYTHON` to the absolute path of an interpreter with that dependency. Leave Python assertions enabled.
+
+```sh
+export REPLAY_PYTHON="$PWD/.replay-cache/venv/bin/python"
+"$REPLAY_PYTHON" -c 'import unicorn; print(unicorn.__version__)'
+```
+
+The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compiled policy suite also uses unzip, a C11 compiler, Clang with its ARM target, llvm-nm, llvm-readelf and llvm-objcopy.
+
+## Pick one run
+
+| Goal | Command from the project root |
+| --- | --- |
+| Analyze recorded fan transitions and timing assumptions | `python3 -B offline/replay.py` |
+| Compare the working hold implementation with the archived expectations | `bash offline/verify-replay.sh --worktree .replay-cache/app.elf` |
+| Run application lifecycle regressions | `bash offline/verify-lifecycle.sh .replay-cache/app.elf` |
+| Include kernel and early network checks | `bash offline/verify-lifecycle.sh .replay-cache/app.elf .replay-cache/ilo4_277.bin` |
+| Follow exploratory startup through HEALTH's second GPIO request | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-gpio-reply` |
+
+The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
+
+## Which sources run?
+
+- `verify-replay.sh --worktree` runs the checkout against the expectations in `holoshed-replay-complete.zip`. Inside the extracted replay bundle, omit `--worktree`.
+- `verify-lifecycle.sh` runs the [qualification sources](qualification/) directly.
+- `verify-health-retry-clock.sh` assembles a temporary Python tree from the baseline inside `holoshed-post-publication-replay.tar.gz`, selected helper modules and [ordered diffs](../evidence/lifecycle/README.md). The extracted bundle supplies `reference-source.tar.gz` directly. Editing the checkout's baseline alone will not change that run.

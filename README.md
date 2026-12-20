@@ -1,0 +1,33 @@
+# HoloShed iLO 4 thermal emulation
+
+This project studies how HPE iLO 4 v2.77 controls the six fans in HoloShed, a ProLiant DL380 Gen9. It combines measurements from the server with offline execution of stock ARM code. The practical question is whether a brief downward hold can reduce audible fan hunting while iLO retains immediate authority to increase cooling.
+
+## Try the replay without firmware
+
+From the repository root, run these checks with Python 3. They use the standard library and tracked evidence only.
+
+```sh
+python3 -B offline/check_gpio_index_trace.py
+python3 -B offline/check_gpio_reply_trace.py
+python3 -B -m unittest discover -s offline -p 'test_fan_hold.py'
+```
+
+The first two commands check recorded event sequences and deliberately altered copies. The third exercises the fan policy against synthetic cases and captured data. To execute ARM code, see [offline setup and commands](offline/README.md).
+
+## What works today
+
+| Question | Evidence and limits |
+| --- | --- |
+| How far does startup run? | The [cold replay](evidence/lifecycle/gpio-index.md) follows the GPIO retry through the VRD and brownout replies. An exploratory continuation reaches HEALTH's second GPIO request with three synthetic byte inputs. |
+| Can the fan worker produce PWM? | [Staged worker tests](health-lifecycle.md) run repeated stock thermal passes and fault scenarios with prepared state. Continuous startup has yet to create that worker and issue its first PWM command. |
+| What does the hold change? | The [offline candidate](PROGRESS.md) delays small decreases on fans 4–6 for up to five seconds. [Qualification](hold-qualification.md) and [integration limits](firmware-integration.md) explain what remains unproven. |
+
+A replay match establishes behavior under the documented inputs. It cannot establish physical cooling, acoustic benefit, safe installation or recovery. This repository provides no live fan controller.
+
+## Find your way around
+
+- [Project mission](emulation-mission.md) and [HEALTH lifecycle](health-lifecycle.md) cover the engineering goals and execution boundaries.
+- [Evidence guide](evidence/README.md) separates measurements from emulator output. [The lifecycle guide](evidence/lifecycle/README.md) explains why the replay needs the ordered Python diffs.
+- [Fan investigation](holoshed-ilo4-fan-report.md) and [M40 workload measurements](m40-stock-cuda-report.md) give the hardware context.
+- [Stock reference checks](offline/recovery/README.md) and the [recovery decision tree](holoshed-recovery-decision-tree.md) cover separate integrity and service questions.
+- [AGENTS.md](AGENTS.md) indexes contributor guidance by directory.
