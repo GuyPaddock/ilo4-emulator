@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+handler=false
+if [[ ${2:-} == --through-chif-handler ]]; then
+    handler=true
+    set -- "$1" --through-chif-logging
+fi
 chif_log=false
 if [[ ${2:-} == --through-chif-logging ]]; then
     chif_log=true
@@ -285,9 +290,17 @@ if [[ $chif_log == true ]]; then
     probes+=(chif-log)
     cp offline/chif_log.py "$scratch/offline/qualification/"
 fi
+if [[ $handler == true ]]; then
+    probes+=(chif-handler)
+    cp offline/{chif_handler,chif_transfer}.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $handler == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_chif_handler "$firmware"
+fi
 if [[ $smif_start == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_smif_start "$firmware"
@@ -368,6 +381,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $handler == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_handler_trace.py "$log"
+    fi
     if [[ $chif_log == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_chif_log.py "$log"
     fi

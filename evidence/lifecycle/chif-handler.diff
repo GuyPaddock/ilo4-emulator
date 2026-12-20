@@ -1,0 +1,200 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -69 +69 @@
+-BOARD_REVISION_LOADS = {2: 0x21720, 1: 0x2ea00, 20: 0x7d04c, 4: 0x14110, 15: 0x5af54, 7: 0x4ee28, 3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
++BOARD_REVISION_LOADS = {11: 0x562fc, 2: 0x21720, 1: 0x2ea00, 20: 0x7d04c, 4: 0x14110, 15: 0x5af54, 7: 0x4ee28, 3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
+@@ -559,0 +560,2 @@
++    queued_logs = {}
++    smif_record = None
+@@ -720 +722 @@
+-                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary), chif_input=chif_input, sntp_clients=sntp_clients,
++                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary), chif_input=chif_input, queued_logs=queued_logs, sntp_clients=sntp_clients,
+@@ -786,3 +788,9 @@
+-        if smif_boundary and turn[-1].get("pc") == 0x101ec and turn[-1]["event"] == "CHIF startup instruction":
+-            assert chif_input == 0 and active == turn[-1]["task"]
+-            from chif_log import finish
++        if smif_boundary and turn[-1]["event"] == "smif_service registration reply":
++            assert chif_input == 0 and active == turn[-1]["task"] and not queued_logs
++            from chif_handler import registration
++            assert smif_record is None
++            smif_record = registration(cpu, active)
++            events.append(smif_record)
++        elif smif_record and active == smif_record["task"]:
++            from chif_handler import finish, service_wait
++            events.append(service_wait(cpu, turn, smif_record))
+@@ -1378 +1386 @@
+-            assert partition in (2, 11, 26, 39, 43) and active not in provider_clients.pending
++            assert partition in (2, 11, 26, 39, 41, 43) and active not in provider_clients.pending
+@@ -2243 +2251 @@
+-                            network_start=None, track_sntp=False, track_smif=False, chif_input=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            network_start=None, track_sntp=False, track_smif=False, chif_input=None, queued_logs=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+@@ -2445,0 +2454,2 @@
++    driver_hooks = []
++    queued_copy = None
+@@ -2783,0 +2794,10 @@
++        if track_smif and machine is guest and partition == 11 and page - prefix == 0x1f02000:
++            from chif_handler import bind_parent, bind_doorbell
++            assert current == task and size == 4
++            if guest.reg_read(UC_ARM_REG_PC) == 0x13ba0:
++                assert access == UC_MEM_READ_UNMAPPED
++                bind_doorbell(cpu, guest, prefix, task, events, reject_i2c_write)
++            else:
++                assert guest.reg_read(UC_ARM_REG_PC) == 0x10244 and access == UC_MEM_WRITE_UNMAPPED
++                bind_parent(cpu, guest, prefix, task, events, 0)
++            return True
+@@ -3059 +3079 @@
+-        if (tcpip_endpoint and (partition in (24, 27, 34, 40, 46) or after_rdp_reply and partition in (1, 2, 20, 4, 15, 7, 19, 27, 41))
++        if (tcpip_endpoint and (partition in (24, 27, 34, 40, 46) or after_rdp_reply and partition in (1, 2, 20, 4, 15, 7, 19, 27, 41, 11))
+@@ -3064 +3084,4 @@
+-            if track_sntp and partition == 2 and pc == 0x2177c:
++            if track_smif and partition == 41 and pc == 0xcfbe0:
++                from chif_handler import clock_reader
++                reader = clock_reader(cpu, task, events)
++            elif track_sntp and partition == 2 and pc == 0x2177c:
+@@ -3182,0 +3206,7 @@
++        if machine is cpu and queued_copy is not None and page & ~0x1ffffff != prefix:
++            assert current == task and (partition, handle) == (34, 127)
++            assert access == UC_MEM_READ_UNMAPPED or operation == 66 and access == UC_MEM_WRITE_UNMAPPED
++            physical = queued_copy.map_client(cpu, address, operation)
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
+@@ -3377 +3407 @@
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+@@ -3393 +3423 @@
+-            if partition in (2, 8, 25, 11, 26, 39, 43):
++            if partition in (2, 8, 25, 11, 26, 39, 41, 43):
+@@ -3397 +3427,6 @@
+-                fields = struct.unpack("<8I", cpu.mem_read(source_page + table % 4096, 32))
++                if track_smif and partition == 11:
++                    from chif_transfer import header
++                    fields = header(cpu, task, table, dram_base, dram_base + ctypes.sizeof(dram), events)
++                else:
++                    assert table % 4096 <= 4096 - 32
++                    fields = struct.unpack("<8I", cpu.mem_read(source_page + table % 4096, 32))
+@@ -3488 +3523 @@
+-                    reference_event = ((partition in (13, 47, 49) or track_smif and partition == 45) and route["name"] == "iLOEvents" and word(desc) == 1
++                    reference_event = ((partition in (13, 47, 49) or track_smif and partition in (41, 45)) and route["name"] == "iLOEvents" and word(desc) == 1
+@@ -3571 +3606 @@
+-            clients = (2, 5, 8, 25, 11, 26, 39, 43) if partition == 34 else (18,)
++            clients = (2, 5, 8, 25, 11, 26, 39, 41, 43) if partition == 34 else (18,)
+@@ -3576 +3611 @@
+-            if ready_tasks[remote] in (2, 5, 25, 11, 26, 39, 43):
++            if ready_tasks[remote] in (2, 5, 25, 11, 26, 39, 41, 43):
+@@ -3578 +3613 @@
+-                if ready_tasks[remote] in (2, 25, 11, 26, 39, 43):
++                if ready_tasks[remote] in (2, 25, 11, 26, 39, 41, 43):
+@@ -3580 +3615 @@
+-                if ready_tasks[remote] in (2, 11, 26, 39, 43):
++                if ready_tasks[remote] in (2, 11, 26, 39, 41, 43):
+@@ -4246,2 +4281,3 @@
+-            from chif_log import stop_before_handler
+-            stop_before_handler(guest, events)
++            from chif_handler import observe as observe_handler, watch_driver
++            observe_handler(cpu, guest, task, prefix, events)
++            driver_hooks = watch_driver(cpu, task, events)
+@@ -4288 +4324 @@
+-                if track_sntp and partition in (19, 44):
++                if track_sntp and partition in (19, 44) or track_smif and partition == 41:
+@@ -4311,3 +4346,0 @@
+-            if track_smif and events[-1]["event"] == "CHIF startup instruction" and events[-1]["pc"] == 0x101ec:
+-                assert not traps and guest.reg_read(UC_ARM_REG_PC) == 0x101ec
+-                return events
+@@ -5488,0 +5522,9 @@
++            if queued_logs and (partition, handle) == (34, 127) and operation in (59, 66):
++                queued, = queued_logs.values()
++                if (operation == 59 and not queued.rx) or (operation == 66 and queued.rx):
++                    queued_copy = queued
++                    if operation == 66:
++                        assert object_record(handle) == queued.rx
++                        queued.prepare_reply(cpu, task, prefix)
++                    else:
++                        queued.before_receive(cpu, object_record(handle))
+@@ -5497,0 +5540,11 @@
++            if queued_copy is not None:
++                assert cpu.reg_read(UC_ARM_REG_R0) == 0
++                if operation == 59:
++                    queued_copy.delivered(cpu, task, object_record(handle), prefix, events)
++                    reply_bytes = 0
++                    reply_span = None
++                else:
++                    reply_bytes = queued_copy.complete(cpu, events)
++                    reply_span = (queued_copy.base + 0x99b7f, 2120)
++                    assert queued_logs.pop(queued_copy.tx) is queued_copy
++                queued_copy = None
+@@ -6595,0 +6649,9 @@
++                if track_smif and partition == 11 and operation == 90 and handle in (4, 234):
++                    record = object_record(handle)
++                    if handle == 4:
++                        assert word(record) == handle << 6 | 1 and word(record + 16) == word(task + 0x78)
++                        record = word(record + 32)
++                    assert word(record) & 63 == 6 and word(record + 16) == task
++                    assert not word(task + 0x158) and selected != task
++                    events.append(dict(event="CHIF self yield", task=task, selected=selected, handle=handle, record=record))
++                    return events
+@@ -6735,2 +6797,2 @@
+-                        if partition in (2, 11, 26, 39, 43):
+-                            assert provider_clients is not None and handle in {2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113)}[partition]
++                        if partition in (2, 11, 26, 39, 41, 43):
++                            assert provider_clients is not None and handle in {2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,)}[partition]
+@@ -6749 +6811 @@
+-                    if partition in (2, 5, 25, 11, 26, 39, 43):
++                    if partition in (2, 5, 25, 11, 26, 39, 41, 43):
+@@ -6755 +6817,8 @@
+-                        reply_pages[request] = task, prefix, local_reply, pages[reply_page]
++                        if track_smif and partition == 11 and local_reply % 4096 > 4080:
++                            from chif_transfer import QueuedLog
++                            assert not queued_logs
++                            queued_logs[request] = QueuedLog.direct_reply(cpu, task, request, owner, peer, prefix,
++                                                                          local_reply, dram_base,
++                                                                          dram_base + ctypes.sizeof(dram))
++                        else:
++                            reply_pages[request] = task, prefix, local_reply, pages[reply_page]
+@@ -6808,0 +6878,4 @@
++                        if track_smif and (partition, handle, operation) == (11, 131, 153):
++                            from chif_handler import device_wait
++                            events.append(device_wait(cpu, task, selected, object_record(handle)))
++                            return events
+@@ -6837 +6910 @@
+-                    if after_rdp_reply and (partition, handle, operation) == (49, 102, 152):
++                    if after_rdp_reply and (partition, handle, operation) in ((49, 102, 152), (11, 110, 152)):
+@@ -6847,2 +6920,8 @@
+-                        assert word(remote + 12) == request | 1
+-                        assert word(request + 60) == (remote + 12) | 1
++                        if partition == 11:
++                            from chif_transfer import QueuedLog
++                            assert track_smif and not queued_logs
++                            queued_logs[request] = QueuedLog.capture(cpu, task, request, remote, prefix, dram_base,
++                                                                    dram_base + ctypes.sizeof(dram), events)
++                        else:
++                            assert word(remote + 12) == request | 1
++                            assert word(request + 60) == (remote + 12) | 1
+@@ -7277,0 +7357,2 @@
++        for driver_hook in driver_hooks:
++            cpu.hook_del(driver_hook)
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -15,0 +16 @@
++    "IODDOORBELL": 0x200ef4a8,
+@@ -80,0 +82 @@
++    growth: tuple[int, ...] = ()
+@@ -164,0 +167 @@
++        growth = ()
+@@ -203,2 +206,4 @@
+-            assert free_handles
+-        return cls(name, local, physical, page, free_handles, endpoint, linked, packet, following)
++            if not free_handles:
++                from chif_handler import next_record
++                growth = next_record(cpu, namespace, partition, name)
++        return cls(name, local, physical, page, free_handles, endpoint, linked, packet, following, growth)
+@@ -224 +229,5 @@
+-            assert handle in self.free_handles
++            if self.growth:
++                from chif_handler import verify_growth
++                verify_growth(cpu, namespace, handle, self.growth)
++            else:
++                assert handle in self.free_handles
+@@ -268,0 +278,2 @@
++        if self.growth:
++            reply.update(previous_total=self.growth[0], new_total=handle, leaf=self.growth[-1])
