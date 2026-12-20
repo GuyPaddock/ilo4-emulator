@@ -42,6 +42,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-whea
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-smif-transfer
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-interface
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-queue
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -144,3 +145,5 @@ Use `--through-chif-whea` to compare the two [WHEA layouts](chif-whea.md) and fo
 Use `--through-smif-transfer` to follow [the SMIF queue and HEALTH child creation](smif-transfer.md) from this branch. It stops before the parent sends its object list to the address-space error handler. Use `python3 -B offline/check_smif_transfer_trace.py` to check the archived continuation and 18 negative controls.
 
 Use `--through-health-interface` for [both HEALTH child handoffs, entries, first waits and the queued GPIO request](health-interface.md). Run `python3 -B offline/check_health_interface_trace.py` for the archived evidence and 20 negative controls.
+
+Use `--through-gpio-queue` for [two GPIO snapshots and the intervening BLACKBOX and RTC dispatches](gpio-queue.md). Run `python3 -B offline/check_gpio_queue_trace.py` to check 4,067 archived events and 18 negative controls.

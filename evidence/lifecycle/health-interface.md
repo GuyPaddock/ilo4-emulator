@@ -40,4 +40,4 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 python3 -B offline/check_health_interface_trace.py
 ```
 
-The first command includes eight [isolated task and object cases](../../offline/check_health_interface.py) and four GPIO cases. The second uses only the archived evidence and standard Python. It compares the two handoffs with the [prior exploratory preview](health-interface-preview.ndjson), checks activation separately from entry and rejects 20 mutations. The preview is supporting evidence from the same emulator, without independent hardware confirmation.
+The first command includes eight [isolated task and object cases](../../offline/check_health_interface.py) and five GPIO cases, including a [repeated retry](gpio-queue.md). The second uses only the archived evidence and standard Python. It compares the two handoffs with the [prior exploratory preview](health-interface-preview.ndjson), checks activation separately from entry and rejects 20 mutations. The preview is supporting evidence from the same emulator, without independent hardware confirmation.

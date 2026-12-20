@@ -69,6 +69,24 @@ class GpioCalls(unittest.TestCase):
                 self.assertEqual(len(self.reads), first_wrong + 1)
                 self.assertEqual(self.guest.reg_read(UC_ARM_REG_R0), 50000)
 
+    def test_retry_restarts_at_zero_and_replaces_partial_reply(self) -> None:
+        """Resume at the caller after each delay. No elapsed time or kernel return is inferred."""
+        failed = [0xAA, 0x1BB, 0]
+        data = bytes(range(128))
+        matched = [(index << 8) | value for index, value in enumerate(data)]
+        partial = self.invoke(INDEXED, failed + [0, 0] + matched, 0x10A90)
+        self.assertEqual(partial[3:5], b"\xaa\xbb")
+        self.assertEqual(self.guest.reg_read(UC_ARM_REG_R0), 50000)
+        execute(self.guest, 0x10A94, 0x10A90, 100)
+        self.assertEqual(self.guest.reg_read(UC_ARM_REG_R0), 50000)
+        self.assertEqual(self.guest.mem_read(RESULT + 3, 2), b"\x00\xbb")
+        execute(self.guest, 0x10A94, RETURN, 9000)
+        self.assertEqual(self.writes, [(0x10A68, 0xB8, 2, 0)] + [(0x10A9C, 0xB8, 2, 0)] * 2)
+        self.assertEqual(self.reads, [(0x10A78, 0xB8, 2)] * (len(failed) + 2 + len(matched)))
+        self.assertEqual(self.guest.mem_read(RESULT - 1, 517), b"\xa5" + bytes(3) + data + bytes(384) + b"\xa5")
+        self.assertEqual(self.guest.mem_read(LENGTH, 4), struct.pack("<I", 515))
+        self.assertEqual(self.guest.mem_read(REQUEST, len(INDEXED)), INDEXED)
+
     def test_health_request_uses_different_read(self) -> None:
         item = load_rows(EXPECTED)[-1]
         self.assertEqual(item["event"], "HEALTH GPIO request queued")
