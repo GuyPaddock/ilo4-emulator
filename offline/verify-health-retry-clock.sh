@@ -19,6 +19,16 @@ eeprom_retry=false
 split_retries=false
 stack_poll=false
 log_open=false
+log_queue=false
+adr=false
+if [[ ${2:-} == --through-health-adr ]]; then
+    adr=true
+    set -- "$1" --through-health-log-queue
+fi
+if [[ ${2:-} == --through-health-log-queue ]]; then
+    log_queue=true
+    set -- "$1" --through-health-log-open
+fi
 if [[ ${2:-} == --through-health-log-open ]]; then
     log_open=true
     set -- "$1" --through-health-stack-poll
@@ -223,9 +233,20 @@ fi
 if [[ $log_open == true ]]; then
     probes+=(health-log-open)
 fi
+if [[ $log_queue == true ]]; then
+    probes+=(health-log-queue)
+fi
+if [[ $adr == true ]]; then
+    probes+=(health-adr)
+    cp offline/adr_monitor.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $adr == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_adr_monitor "$firmware"
+fi
 if [[ $stack_poll == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_provider_logs "$firmware"
@@ -286,7 +307,11 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
-    if [[ $log_open == true ]]; then
+    if [[ $adr == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_log_queue.py "$log" --through-adr
+    elif [[ $log_queue == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_log_queue.py "$log"
+    elif [[ $log_open == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_stack_poll.py "$log" --through-log-open
     elif [[ $stack_poll == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_stack_poll.py "$log"

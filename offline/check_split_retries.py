@@ -89,7 +89,7 @@ def check_dispatch(part, task, attempt, timer, descriptor, counter, resume, *, e
 
     blocked, dispatch = part[-2:]
     assert blocked["task"] == task and blocked["handle"] == 66 and blocked["resume"] == resume
-    if attempt + 1 in (12, 13, 19):
+    if attempt + 1 in (12, 13, 19, 31):
         assert blocked["event"] == "timer blocked into idle" and blocked["record"] == timer
         assert blocked["remaining_q32"] == INTERVAL and dispatch["event"] == "idle clock delivery"
         assert dispatch["task"] == task and dispatch["operation"] == 153

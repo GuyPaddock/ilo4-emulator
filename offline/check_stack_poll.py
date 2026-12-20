@@ -33,15 +33,15 @@ def after_split(path):
     return rows
 
 
-def check_health(previous, rows, last):
+def check_health(previous, rows, last, *, first=23, prefixes=CHANGED_PREFIXES):
     wait = previous[-1]
-    assert wait["event"] == PENDING and wait["attempt"] == 23
+    assert wait["event"] == PENDING and wait["attempt"] == first
     task = wait["task"]
     counter = matching(previous, ELAPSED)[-1]["counter"]
     start = 0
     ends = [i for i, row in enumerate(rows) if row["event"] == PENDING]
-    assert len(ends) == len(matching(rows, ELAPSED)) == last - 23
-    for attempt, end in enumerate(ends, 23):
+    assert len(ends) == len(matching(rows, ELAPSED)) == last - first
+    for attempt, end in enumerate(ends, first):
         part = rows[start:end]
         following = rows[end]
         wake, = matching(part, ELAPSED, task=task)
@@ -55,7 +55,7 @@ def check_health(previous, rows, last):
         assert following["deadline"] - following["now"] == INTERVAL
         assert part.index(wake) < part.index(matching(part, RESUME, task=task)[0])
         check_dispatch(part, task, attempt, wait["timer"], wait["descriptor"], counter, wait["frame"][1],
-                       expected_prefixes=CHANGED_PREFIXES.get(attempt))
+                       expected_prefixes=prefixes.get(attempt))
         wait, start = following, end + 1
 
 

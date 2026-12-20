@@ -1,0 +1,88 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -582,2 +582,4 @@
+         partition = tasks[active]
++        if events and events[-1]["event"] == "NVDIMM ROM request delivered":
++            return events
+         if rtc_phase and partition == 47 and cpu.reg_read(UC_ARM_REG_PC) == 0x11e24:
+@@ -591,3 +593,2 @@
+                                remaining_q32=remaining["remaining_q32"]))
+-            return events
+         if rtc_phase and partition == 47 and not any(r["event"] == "HEALTH waiting at NVDIMM dispatch" for r in events):
+@@ -2375,2 +2376,3 @@
+     rom_rx=rom_phys=0
++    rom_expected = None
+     filesystem_path = None
+@@ -2564,2 +2566,3 @@
+         nonlocal event_copy, service_copy, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
++        nonlocal rom_expected
+         nonlocal deferred_copy, repost_client, repost_path, client_log_reply, split_destination
+@@ -2575,2 +2578,8 @@
+             bind_selector(guest, page, prefix, task, events, RTC_SAMPLE, partition=partition)
++            return True
++        if (reload_timing and partition == 47 and machine is guest and current == task
++                and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x11e70):
++            assert address == prefix + 0x1f000b4 and size == 4 and page_descriptor(cpu, page) == 0x80000ff2
++            from adr_monitor import bind_adr
++            bind_adr(guest, prefix, task, events, status=0, control=0)
+             return True
+@@ -2711,3 +2720,5 @@
+             print("PROVIDER_ACCESS",hex(task),hex(machine.reg_read(UC_ARM_REG_PC)),hex(address),size,access,flush=True)
+-        if machine is cpu and after_rdp_reply and partition==5 and address==0x100555b0:
++        if machine is cpu and after_rdp_reply and (
++                partition == 5 and address == 0x100555b0 or
++                reload_timing and partition == 47 and address & 0x1ffffff == 0x555b0):
+             tx=machine.reg_read(UC_ARM_REG_R7)
+@@ -2730,3 +2741,17 @@
+             assert count==20 and word(task+0x1ec)<=source<=word(task+0x1f0)-count
++            if partition == 47:
++                assert txloc == 0x4bb8 and txrows == [(0, 256, 0, 0), (65, source, 20, 0)]
++                assert access == UC_MEM_READ_UNMAPPED and size == 4
++                before = bytes(cpu.mem_read(pte & ~4095, 4096))
++                assert struct.unpack_from("<8I", before, 0x5b0) == (4, 0x55388, 20, 0, 20, 0, 0, 0)
++                events.append(dict(event="NVDIMM ROM request paired", task=task, worker=owner, request=tx,
++                                   receive=rx, caller=txloc, destination=word(rx + 36), prefix=address & ~0x1ffffff,
++                                   physical=pte & ~4095, length=count))
+             rom_payload=bytes(guest.mem_read(prefix+source,count))
++            if partition == 47:
++                rom_expected = bytearray(before)
++                struct.pack_into("<8I", rom_expected, 0x5b0, 0, 256, 0, 1, 17, 0x55388, 20, 20)
++                assert struct.unpack_from("<4I", before, 0x5d0) == (148, 0, 0, 0)
++                struct.pack_into("<I", rom_expected, 0x5d4, 0x55388 + count)
++                rom_expected[0x388:0x39c] = rom_payload
+             rom_rx=rx
+@@ -3932,3 +3957,3 @@
+                     or provider_clients is not None and (handle, operation) == (4, 91)
+-                    or reload_timing and (partition, handle, operation) == (25, 4, 94))
++                    or reload_timing and (partition, handle, operation) in ((25, 4, 94), (47, 71, 91)))
+             print("SAME_TASK_RESTART", partition, operation, hex(word(task + 12)), flush=True)
+@@ -5401,3 +5426,7 @@
+                     step = {(25, 140, 91): 12, (5, 129, 91): 8, (12, 1, 185): 128, (2, 4, 91): 7, (49, 4, 91): 7, (49, 4, 94): 30, (25, 4, 94): 36}
+-                    if mapping_restart:
++                    if (partition, handle, operation) == (47, 71, 91):
++                        assert word(object_record(handle)) == (handle << 6) | 6
++                        assert word(object_record(handle) + 16) == task
++                        assert saved[3] - original[3] == 17
++                    elif mapping_restart:
+                         assert saved == original and saved[3] == 74
+@@ -5746,3 +5775,3 @@
+                     return events
+-                if after_rdp_reply and (partition, handle, operation) == (25, 140, 91):
++                if after_rdp_reply and (partition, handle, operation) in ((25, 140, 91), (47, 71, 91)):
+                     assert word(task) == word(task + 0x158) == 0 and word(object_record(handle)) & 63 == 6
+@@ -6206,5 +6235,5 @@
+                     return events
+-                if after_rdp_reply and partition==5 and (handle,operation)==(112,152):
++                if after_rdp_reply and (partition, handle, operation) in ((5, 112, 152), (47, 99, 152)):
+                     assert word(task+0x158)==21 and word(task+0x124)==request and word(request+40)==rom_rx
+-                    assert word(rom_rx+40)==request and word(rom_rx+36)==0x555d0 and word(request+36)==0x8bd0
++                    assert word(rom_rx+40)==request and word(rom_rx+36)==0x555d0 and word(request+36)==(0x8bd0 if partition == 5 else 0x4bd8)
+                     rows=list(struct.iter_unpack("<4I",cpu.mem_read(rom_phys+0x5b0,32)))
+@@ -6212,2 +6241,7 @@
+                     assert bytes(cpu.mem_read(rom_phys+0x388,20))==rom_payload
++                    if partition == 47:
++                        assert rom_expected is not None and cpu.mem_read(rom_phys, 4096) == rom_expected
++                        events.append(dict(event="NVDIMM ROM request delivered", task=task, request=request,
++                                           receive=rom_rx, source_cursor=word(request+36), target_cursor=word(rom_rx+36),
++                                           length=20, sha256=hashlib.sha256(rom_payload).hexdigest()))
+                     return events

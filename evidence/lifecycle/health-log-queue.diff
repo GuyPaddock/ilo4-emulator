@@ -1,0 +1,94 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -582,2 +582,12 @@
+         partition = tasks[active]
++        if rtc_phase and partition == 47 and cpu.reg_read(UC_ARM_REG_PC) == 0x11e24:
++            created, = (r for r in events if r["event"] == "cold startup peer scheduled"
++                        and r.get("name") == "nvdimm_adr_mon_task")
++            assert active == created["task"] and network_waits == 35
++            remaining = peer_wait(cpu, health, 66, health_retry_timer)
++            assert remaining["remaining_q32"] == retry_deadline - q32(cpu, 0x200ef3dc) > 0
++            events.append(dict(event="HEALTH waiting at ADR monitor dispatch", task=health, selected=active,
++                               entry=cpu.reg_read(UC_ARM_REG_PC), timer=health_retry_timer, deadline=retry_deadline,
++                               remaining_q32=remaining["remaining_q32"]))
++            return events
+         if rtc_phase and partition == 47 and not any(r["event"] == "HEALTH waiting at NVDIMM dispatch" for r in events):
+@@ -934,4 +944,2 @@
+             print("HEALTH_COLD_TIMER", remaining, flush=True)
+-            if network_waits == 30:
+-                return events
+         for row in turn:
+@@ -3752,4 +3760,4 @@
+             first_write = RegionStore.capture(machine, cpu, prefix, page, physical, address, size, value)
+-            if partition == 47:
+-                events.append(dict(event="NVDIMM private page fill", task=task, local=address - prefix,
++            if partition in (25, 47):
++                events.append(dict(event="log queue private page fill" if partition == 25 else "NVDIMM private page fill", task=task, local=address - prefix,
+                                    pc=machine.reg_read(UC_ARM_REG_PC), caller=machine.reg_read(UC_ARM_REG_LR),
+@@ -4363,2 +4371,23 @@
+                                                   object_record(handle), prefix, (source, handle), 0x5000)
++            if reload_timing and partition == 25 and task == 0x240ac000 and operation == 21:
++                from provider_syslog import returned
++                source = guest.reg_read(UC_ARM_REG_R3)
++                namespace = word(task + 0x78)
++                ref = object_record(handle)
++                if word(ref) == (handle << 6) | 1:
++                    assert word(ref + 16) == namespace
++                    view = word(ref + 32)
++                else:
++                    assert word(ref) == (handle << 6) | 4 and returned(events, 5, handle)
++                    view = ref
++                assert 4096 <= word(view + 24) <= (1 << 25) - 4096
++                assert returned(events, 19, source)
++                assert word(view) & 63 == 4 and word(view + 48) == word(view + 60) == 0
++                region = StartupRegion.before_map(cpu, namespace, object_record(source), view, prefix,
++                                                  (source, word(view) >> 6), word(view + 24))
++                assert dram_base <= region.physical <= dram_base + ctypes.sizeof(dram) - 4096
++                assert word(region.source + 52) == 0
++                dynamic_queue = True
++                events.append(dict(event="log queue region requested", task=task, source=source, reference=handle,
++                                   slot=ref, owner=namespace, view=view, local=region.page - prefix))
+             if after_rdp_reply and partition==9 and (handle,operation)==(257,21):
+@@ -5341,5 +5370,14 @@
+                     assert word(selected+24) == cpu.reg_read(UC_ARM_REG_SP)
++                    if reload_timing and active == 0x27fe8000:
++                        assert selected in ready_tasks
++                        events.append(dict(event="monitor task yielded", task=active, selected=selected,
++                                           entry=entry, counter=counter))
+                     if selected in ready_tasks:
+                         break
+-                    assert selected in (idle, inet_server)
++                    if reload_timing and label == b"montask":
++                        assert selected == 0x27fe8000 and entry == 0x20090af8
++                        events.append(dict(event="monitor task selected after idle", task=selected, entry=entry,
++                                           counter=counter, priority=word(selected + 0x90)))
++                    else:
++                        assert selected in (idle, inet_server)
+                     active = selected
+@@ -6751,3 +6789,3 @@
+                                    local=fyi.local, length=fyi.length))
+-            if region is not None and operation == 21 and (object_record(handle) == region.destination or partition==9 and handle==257 and word(object_record(handle)+32)==region.destination):
++            if region is not None and operation == 21 and (object_record(handle) == region.destination or partition in (9, 25) and handle == 257 and word(object_record(handle) + 32) == region.destination):
+                 assert result == 0
+@@ -6787,3 +6825,20 @@
+                 from provider_receive import observe_result
+-                observe_result(cpu, provider_posts, task, operation, handle, output)
++                if reload_timing and task == 0x240ac000 and operation == 59 and word(object_record(output)) & 63 == 9:
++                    # A semaphore receive uses a request record, but cannot serve endpoint clients.
++                    record = object_record(handle)
++                    semaphore = object_record(output)
++                    assert word(semaphore) == (output << 6) | 9
++                    assert word(record) == (handle << 6) | 5
++                    assert (word(record + 32) << 9) & 0xffffffff == task and word(record + 40) == 127
++                    assert word(semaphore + 12) == record and word(record + 60) & ~3 == semaphore + 12
++                    assert word(record + 52) == word(record + 56) == 0
++                    events.append(dict(event="log queue semaphore receive", task=task, handle=handle,
++                                       ready=output, record=record, semaphore=semaphore))
++                else:
++                    observe_result(cpu, provider_posts, task, operation, handle, output)
++                    if reload_timing and task == 0x240ac000 and operation == 59:
++                        post = provider_posts[task, handle]
++                        post.queued(cpu)
++                        events.append(dict(event="log service endpoint receive", task=task, handle=handle,
++                                           service=output, record=post.record, endpoint=post.endpoint))
+             if readings_probe is not None and (handle, operation) == (12, 7):
