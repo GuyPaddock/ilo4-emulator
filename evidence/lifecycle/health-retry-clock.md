@@ -39,6 +39,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-sntp-start
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-smif-start
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-logging
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-whea
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -135,3 +136,5 @@ Use `--through-sntp-start` to follow [SNTP startup and both HEALTH replies](sntp
 Use `--through-smif-start` for [HEALTH’s SMIF retry and CHIF’s two board input cases](smif-start.md). It stops before the CHIF device store. Use `--through-chif-logging` to continue the zero-input case with that single write recorded inside the emulator. Both modes retain the previous control and all earlier checkpoint comparisons. For the archived traces alone, run `python3 -B offline/check_smif_trace.py` and `python3 -B offline/check_chif_log.py`.
 
 Use `--through-chif-handler` to follow [CHIF and SMIF startup](chif-handler.md) until the service has registered and posted its first receive. HEALTH is still waiting at this checkpoint. The standalone archived check is `python3 -B offline/check_handler_trace.py`.
+
+Use `--through-chif-whea` to compare the two [WHEA layouts](chif-whea.md) and follow the second HEALTH retry through successful SMIF endpoint acquisition. Only the synthetic offset branch reaches that lookup. Use `python3 -B offline/check_whea_trace.py` for the archived transcript checks.

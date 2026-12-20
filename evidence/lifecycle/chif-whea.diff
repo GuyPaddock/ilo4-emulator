@@ -1,0 +1,188 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -69 +69 @@
+-BOARD_REVISION_LOADS = {11: 0x562fc, 2: 0x21720, 1: 0x2ea00, 20: 0x7d04c, 4: 0x14110, 15: 0x5af54, 7: 0x4ee28, 3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
++BOARD_REVISION_LOADS = {33: 0x24e70, 11: 0x562fc, 2: 0x21720, 1: 0x2ea00, 20: 0x7d04c, 4: 0x14110, 15: 0x5af54, 7: 0x4ee28, 3: 0x30e1c, 8: 0x9b808, 9: 0x37624, 22: 0x30d54, 23: 0x3f640,
+@@ -727 +727 @@
+-                                       released_pages=platform_rpc.pages if active == health and platform_rpc and platform_rpc.released else None,
++                                       released_pages=platform_rpc.pages if (active == health or smif_boundary and partition == 11) and platform_rpc and platform_rpc.released else None,
+@@ -744 +744 @@
+-                                       asm_sram=asm_sram if is_exploratory_provider else None,
++                                       asm_sram=asm_sram if is_exploratory_provider or smif_boundary and partition == 11 else None,
+@@ -787,0 +788,3 @@
++        if smif_boundary and turn[-1]["event"] == "CHIF unmapped record":
++            from chif_whea import report_layout
++            report_layout(events)
+@@ -795 +798 @@
+-            from chif_handler import finish, service_wait
++            from chif_handler import service_wait
+@@ -797 +800,3 @@
+-            finish(network_start, events, sntp_boundary, smif_boundary)
++            smif_record = None
++            from chif_whea import select_layout
++            select_layout(asm_sram, events)
+@@ -1142,0 +1148,6 @@
++                    if name == "smif_service" and status == 0:
++                        from chif_whea import report_layout
++                        from chif_handler import finish
++                        assert row is events[-1]
++                        end = report_layout(events)
++                        finish(network_start, events[:end], sntp_boundary, smif_boundary)
+@@ -2718 +2729 @@
+-        if after_rdp_reply and machine is cpu and ((partition, handle, operation) in (
++        if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and ((partition, handle, operation) in (
+@@ -2735,0 +2747,4 @@
++                if track_smif and (partition, handle, operation) == (46, 71, 66):
++                    client = (word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9) & 0xffffffff
++                    if ready_tasks[client] == 11:
++                        expected = (46, 11, 152)
+@@ -2793,0 +2809,10 @@
++        if track_smif and machine is guest and partition == 11 and page - prefix == 0x1c2000:
++            assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == page and task == current
++            assert guest.reg_read(UC_ARM_REG_PC) == 0x2ce74 and page_descriptor(cpu, page) == 0
++            assert events[-1]["event"] == "CHIF record load" and events[-1]["address"] == 0x1c2000
++            return False
++        if track_smif and machine is guest and partition == 11 and page - prefix in (0x172000, 0x179000):
++            from chif_whea import bind_asm
++            assert access == UC_MEM_READ_UNMAPPED and current == task and size == 4
++            bind_asm(cpu, guest, prefix, task, address, asm_sram, events)
++            return True
+@@ -2794,0 +2820,5 @@
++            if guest.reg_read(UC_ARM_REG_PC) == 0x4f34c:
++                from chif_whea import bind_clock
++                assert current == task and access == UC_MEM_READ_UNMAPPED
++                bind_clock(cpu, guest, prefix, task, events, reject_i2c_write)
++                return True
+@@ -3079 +3109 @@
+-        if (tcpip_endpoint and (partition in (24, 27, 34, 40, 46) or after_rdp_reply and partition in (1, 2, 20, 4, 15, 7, 19, 27, 41, 11))
++        if (tcpip_endpoint and (partition in (24, 27, 34, 40, 46) or after_rdp_reply and partition in (1, 2, 20, 4, 15, 7, 19, 27, 41, 11, 33))
+@@ -3467,0 +3498,13 @@
++        if (track_smif and machine is cpu and current != task and (partition, handle, operation) == (25, 110, 59)
++                and address & ~0x1ffffff == prefix and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
++            assert ready_tasks[current] == 11 and provider_clients.pending[current] == cpu.reg_read(UC_ARM_REG_R7)
++            assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == cpu.reg_read(UC_ARM_REG_R10)
++            post = provider_clients.post[task]
++            assert post.record == cpu.reg_read(UC_ARM_REG_R6) == provider_clients.routes[current]
++            assert prefix + word(post.record + 36) == address
++            target = service_backing(cpu, address, 16, dram_base, dram_base + ctypes.sizeof(dram))
++            assert cpu.mem_read(target, 16) == guest.mem_read(address, 16)
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + (target & ~4095) - dram_base)
++            kernel_pages.append(page)
++            events.append(dict(event="event receive in client context", task=task, client=current, receive=post.record))
++            return True
+@@ -3794 +3837,2 @@
+-                and (partition == 18 or (platform_rpc and partition == 8 and handle == platform_rpc.uefi_handle))):
++                and (partition == 18 or (track_smif and (partition, handle) == (11, 307))
++                     or (platform_rpc and partition == 8 and handle == platform_rpc.uefi_handle))):
+@@ -3850,0 +3895,15 @@
++        if (track_smif and machine is cpu and partition == 8 and resource_lookup is not None
++                and resource_lookup.name == "smif_service" and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
++            lookup = resource_lookup
++            assert access == UC_MEM_READ_UNMAPPED and size == 4 and handle == 5 and operation == 152
++            assert current != task and cpu.mem_read(word(current+0xc4), word(current+0xc8)) == b"ResourceManager"
++            nested = struct.unpack_from("<I", lookup.expected, lookup.descriptor % 4096 + 36)[0]
++            assert address == prefix + nested == cpu.reg_read(UC_ARM_REG_R10)
++            assert page == prefix + (lookup.descriptor & ~4095) + 4096 and lookup.following
++            assert pages[page] == page_descriptor(cpu,page) == lookup.following | 0xffe
++            assert dram_base <= lookup.following <= dram_base + ctypes.sizeof(dram) - 4096
++            assert guest.mem_read(page, 4096) == cpu.mem_read(lookup.following,4096) == lookup.expected[4096:]
++            cpu.mem_map_ptr(page,4096,3,ctypes.addressof(dram) + lookup.following - dram_base)
++            kernel_pages.append(page)
++            events.append(dict(event="HEALTH SMIF reply page", task=task, local=nested, physical=lookup.following))
++            return True
+@@ -4032 +4091,8 @@
+-        elif released_pages and machine is guest and page - prefix in released_pages:
++        elif track_smif and machine is guest and partition == 11 and page - prefix == 0x136000:
++            from chif_whea import platform_view
++            assert current == task and descriptor & 4095 == 0xff2
++            assert access == UC_MEM_READ_UNMAPPED and size == 1 and address == page + 4095
++            assert guest.reg_read(UC_ARM_REG_PC) == 0x78990
++            events.append(platform_view(cpu, guest, image, prefix, task, released_pages))
++            protection = 1
++        elif partition == 8 and released_pages and machine is guest and page - prefix in released_pages:
+@@ -4283,0 +4350,2 @@
++            from chif_whea import observe_whea
++            observe_whea(cpu, guest, prefix, task, asm_sram, events)
+@@ -4315 +4383 @@
+-        for index in range(1024 if partition == 24 and reload_timing else 256):
++        for index in range(1024 if (partition == 24 and reload_timing or track_smif and partition == 25) else 256):
+@@ -4329,0 +4398,4 @@
++                if track_smif and partition == 11 and error.errno == UC_ERR_READ_UNMAPPED and events[-1]["event"] == "CHIF record load":
++                    assert events[-1]["address"] == 0x1c2000 and guest.reg_read(UC_ARM_REG_PC) == 0x2ce74
++                    events.append(dict(event="CHIF unmapped record", descriptor=0, task=task, local=0x1c2000))
++                    return events
+@@ -5593,0 +5666,5 @@
++                if track_smif and partition == 46 and ready_tasks[service_copy.receiver] == 11:
++                    assert (handle, operation) == (71, 66)
++                    events.append(dict(event="CHIF UEFI reply", task=task, client=service_copy.receiver,
++                                       status=struct.unpack_from("<I", service_copy.payload)[0],
++                                       digest=hashlib.sha256(service_copy.payload).hexdigest()))
+@@ -5989,0 +6067,3 @@
++                    if track_smif and ready_tasks.get(selected) == 11 and cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)) == b"reset_monitor":
++                        assert entry in (0x12cb4, 0x1780a28)
++                        expected_priority = 190
+@@ -6359 +6439 @@
+-                        assert reply_bytes == 4
++                        assert reply_bytes == (8 if ready_tasks[pair.sender] == 11 else 4)
+@@ -6753 +6833 @@
+-                if after_rdp_reply and partition == 5 and handle in (133, 134) and operation == 152 and not bb_buffers:
++                if after_rdp_reply and (partition == 5 and handle in (133, 134) or track_smif and (partition,handle)==(11,113)) and operation == 152 and not bb_buffers:
+@@ -6830 +6910 @@
+-                            (partition, handle) == (18, 48) or platform_rpc and handle == platform_rpc.uefi_handle):
++                            (partition, handle) in ((18, 48), (11, 307)) or platform_rpc and handle == platform_rpc.uefi_handle):
+@@ -6838,0 +6919,4 @@
++                        if partition == 11:
++                            assert track_smif and len(expected) == 292 and struct.unpack_from("<I", expected)[0] == 1
++                            events.append(dict(event="CHIF UEFI query", task=task, handle=handle, tx=tx, rx=rx,
++                                               command=1, length=len(expected), digest=hashlib.sha256(expected).hexdigest()))
+@@ -6951,0 +7036,5 @@
++                        return events
++                    if track_smif and partition == 11 and (handle, operation) in ((327, 98), (4, 94), (309, 54)):
++                        assert word(task + 0x158) == (5 if operation == 98 else 0)
++                        if operation == 54:
++                            assert word(object_record(handle) + 16) == selected and word(selected + 28) == 0x12cb4
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -202 +202 @@
+-    assert partition == 11 and (name, total) in (("BLACKBOX", 298), ("xeplat_service", 299))
++    assert partition == 11 and (name, total) in (("BLACKBOX", 298), ("xeplat_service", 299), ("uefi_api", 306))
+--- a/offline/qualification/cold_startup_peers.py
++++ b/offline/qualification/cold_startup_peers.py
+@@ -228 +228 @@
+-        """Only expose the paired VRD and BLACKBOX descriptors and their body pages."""
++        """Only expose paired VRD or CHIF and BLACKBOX descriptors and their body pages."""
+@@ -250 +250,4 @@
+-                assert pc == 0x200b2fe8
++                if self.local == 0xf2e2c:
++                    assert (pc, offset, size) in ((0x200b3074, 0x9a3c4, 4), (0x200b2fac, 0x9b000, 1))
++                else:
++                    assert pc == 0x200b2fe8
+@@ -254 +257 @@
+-                assert pc == 0x200b2fec and access == UC_MEM_WRITE_UNMAPPED and base == destination & ~0x1ffffff
++                assert pc == (0x200b3124 if self.local == 0xf2e2c else 0x200b2fec) and access == UC_MEM_WRITE_UNMAPPED and base == destination & ~0x1ffffff
+@@ -256 +259 @@
+-            assert start <= offset and offset + size <= start + len(self.payload)
++            assert (start <= offset or pc == 0x200b3074 and start == offset + 3) and offset + size <= start + len(self.payload)
+--- a/offline/qualification/provider_clients.py
++++ b/offline/qualification/provider_clients.py
+@@ -67 +67 @@
+-        assert (kind, used) == (128, 0) and second in (0, 1)
++        assert (kind, used) == (128, 0) and (second in (0, 1) or (second, value) == (64, 22))
+@@ -123,2 +123,2 @@
+-        if link == 127:
+-            queue = queued(cpu, server, tasks)
++        if link == word(cpu, task + 0x90) and link in (127, 190):
++            queue = queued(cpu, server, tasks, (127, 190))
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -170 +170 @@
+-        if observe_cold_absence and (provider_service or (partition == 1 and name == "dlbuf") or name in ("NetworkService", "SNTPService", "LogService", "romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
++        if observe_cold_absence and (provider_service or (partition == 1 and name == "dlbuf") or name in ("NetworkService", "SNTPService", "smif_service", "LogService", "romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
+@@ -174 +174 @@
+-            assert len(matches) <= 1 and (name in ("NetworkService", "SNTPService", "BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)
++            assert len(matches) <= 1 and (name in ("NetworkService", "SNTPService", "smif_service", "BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)
+@@ -193 +193,3 @@
+-            assert observe_cold_absence and offset <= 4080 and second <= payload < second + 4096
++            nested_only = (returns_object and partition == 8 and name == "smif_service"
++                           and second - 4096 <= payload <= second - length and second <= nested <= second + 4080)
++            assert observe_cold_absence and offset <= 4080 and (second <= payload < second + 4096 or nested_only)
