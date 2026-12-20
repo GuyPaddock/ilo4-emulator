@@ -1,0 +1,110 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -561 +561 @@
+-    smif_record = None
++    smif_record = smif = None
+@@ -722 +722 @@
+-                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary), chif_input=chif_input, queued_logs=queued_logs, sntp_clients=sntp_clients,
++                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary), chif_input=chif_input, queued_logs=queued_logs, smif=smif, sntp_clients=sntp_clients,
+@@ -787,0 +788,2 @@
++        if smif is not None and turn[-1]["event"] == "HEALTH interface handoff pending":
++            smif.finish(network_start, events, sntp_boundary, smif_boundary)
+@@ -1149,5 +1151,3 @@
+-                        from chif_whea import report_layout
+-                        from chif_handler import finish
+-                        assert row is events[-1]
+-                        end = report_layout(events)
+-                        finish(network_start, events[:end], sntp_boundary, smif_boundary)
++                        from smif_transfer import Smif
++                        assert smif is None and row is events[-1]
++                        smif = Smif(cpu, events, dram_base, dram_base + ctypes.sizeof(dram))
+@@ -1397 +1397 @@
+-            assert partition in (2, 11, 26, 39, 41, 43) and active not in provider_clients.pending
++            assert partition in (2, 11, 26, 39, 41, 43, 7) and active not in provider_clients.pending
+@@ -2262 +2262 @@
+-                            network_start=None, track_sntp=False, track_smif=False, chif_input=None, queued_logs=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            network_start=None, track_sntp=False, track_smif=False, chif_input=None, queued_logs=None, smif=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+@@ -2679,0 +2680,3 @@
++        if smif is not None and machine is cpu and smif.map_peer(
++                cpu, task, operation, handle, address, access, size, prefix, dram, kernel_pages, events):
++            return True
+@@ -3437 +3440 @@
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+@@ -3453 +3456 @@
+-            if partition in (2, 8, 25, 11, 26, 39, 41, 43):
++            if partition in (2, 8, 25, 11, 26, 39, 41, 43, 7):
+@@ -3649 +3652 @@
+-            clients = (2, 5, 8, 25, 11, 26, 39, 41, 43) if partition == 34 else (18,)
++            clients = (2, 5, 8, 25, 11, 26, 39, 41, 43, 7) if partition == 34 else (18,)
+@@ -3654 +3657 @@
+-            if ready_tasks[remote] in (2, 5, 25, 11, 26, 39, 41, 43):
++            if ready_tasks[remote] in (2, 5, 25, 11, 26, 39, 41, 43, 7):
+@@ -3656 +3659 @@
+-                if ready_tasks[remote] in (2, 25, 11, 26, 39, 41, 43):
++                if ready_tasks[remote] in (2, 25, 11, 26, 39, 41, 43, 7):
+@@ -3658 +3661 @@
+-                if ready_tasks[remote] in (2, 11, 26, 39, 41, 43):
++                if ready_tasks[remote] in (2, 11, 26, 39, 41, 43, 7):
+@@ -3895 +3898 @@
+-        if (track_smif and machine is cpu and partition == 8 and resource_lookup is not None
++        if (track_smif and machine is cpu and partition in (8, 34) and resource_lookup is not None
+@@ -3908 +3911,2 @@
+-            events.append(dict(event="HEALTH SMIF reply page", task=task, local=nested, physical=lookup.following))
++            label = "HEALTH SMIF reply page" if partition == 8 else "BLACKBOX SMIF reply page"
++            events.append(dict(event=label, task=task, local=nested, physical=lookup.following))
+@@ -4342,0 +4347,2 @@
++    if smif is not None:
++        smif.observe(cpu, guest, prefix, task, events)
+@@ -4392 +4398 @@
+-                if track_sntp and partition in (19, 44) or track_smif and partition == 41:
++                if track_sntp and partition in (19, 44) or track_smif and partition == 41 or smif is not None and partition == 40:
+@@ -4637 +4643,14 @@
+-            if first_verified and sender_packet is None:
++            if smif is not None and task == smif.worker and (handle, operation) == (5, 152) and first_verified:
++                smif.save_queue(cpu, guest, region, events)
++                first_verified = False
++            elif smif is not None and task == smif.worker and (handle, operation) == (5, 152) and smif.queue:
++                local = guest.reg_read(UC_ARM_REG_R3)
++                registration = smif.offer(cpu, guest, prefix, local, pages)
++                dynamic_queue = True
++                queue_name = registration.name
++                registration_pte = registration.physical | 0xffe
++                registration_page = bytearray(registration.before)
++                events.append(registration.submitted(task, local))
++                sender_packet = registration.packet
++                copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
++            elif first_verified and sender_packet is None:
+@@ -4815 +4834 @@
+-            if syslog_phase and operation == 21 and (partition == 37 or (
++            if syslog_phase and operation == 21 and (smif is not None and task == smif.worker or partition == 37 or (
+@@ -4839,0 +4859,2 @@
++            if smif is not None and partition == 8 and operation == 21 and handle in (109, 110):
++                is_device_binding = False
+@@ -5593,0 +5615,5 @@
++            if smif is not None:
++                smif.prepare(cpu, guest, prefix, task, handle, operation, events)
++                if partition == 8 and (handle, operation) == (46, 152):
++                    smif.pending_child(cpu, guest, task, prefix, events)
++                    return events
+@@ -5611,0 +5638,2 @@
++            if smif is not None:
++                smif.complete(cpu, task, handle, operation, events)
+@@ -6877,2 +6905,2 @@
+-                        if partition in (2, 11, 26, 39, 41, 43):
+-                            assert provider_clients is not None and handle in {2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,)}[partition]
++                        if partition in (2, 11, 26, 39, 41, 43, 7):
++                            assert provider_clients is not None and handle in {2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
+@@ -6891 +6919 @@
+-                    if partition in (2, 5, 25, 11, 26, 39, 41, 43):
++                    if partition in (2, 5, 25, 11, 26, 39, 41, 43, 7):
+@@ -7035,0 +7064,4 @@
++                        return events
++                    if smif is not None and smif.sending is not None:
++                        assert operation == 152 and smif.sending.handle == handle
++                        smif.sent(cpu, task, request, ready_tasks, events)
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -193 +193 @@
+-            nested_only = (returns_object and partition == 8 and name == "smif_service"
++            nested_only = (returns_object and partition in (8, 34) and name == "smif_service"

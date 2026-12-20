@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+smif_transfer=false
+if [[ ${2:-} == --through-smif-transfer ]]; then
+    smif_transfer=true
+    set -- "$1" --through-chif-whea
+fi
 whea=false
 if [[ ${2:-} == --through-chif-whea ]]; then
     whea=true
@@ -303,9 +308,17 @@ if [[ $whea == true ]]; then
     probes+=(chif-whea)
     cp offline/chif_whea.py "$scratch/offline/qualification/"
 fi
+if [[ $smif_transfer == true ]]; then
+    probes+=(smif-transfer)
+    cp offline/smif_transfer.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $smif_transfer == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_smif_transfer "$firmware"
+fi
 if [[ $whea == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_chif_whea "$firmware"
@@ -394,6 +407,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $smif_transfer == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_smif_transfer_trace.py "$log"
+    fi
     if [[ $whea == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_whea_trace.py "$log"
     fi

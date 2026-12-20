@@ -1,0 +1,107 @@
+{"event": "development checkpoint", "origin": "post-binding fork", "qualified": false}
+{"event": "HEALTH interface handoff pending", "task": 581074944, "child": 581005312, "name": "eh_intf_servicer", "entry": 173184, "state": 4, "stack": [8192, 16068], "frames": [581013504, 581009408], "handle": 46, "operation": 152, "handler": 581050368, "receive": 578650048, "descriptor": 1403964, "rows": [[0, 1, 15, 0], [3, 111, 13, 0], [3, 1, 11, 0], [3, 113, 14, 0], [3, 115, 16308, 0], [67, 0, 1404064, 0], [128, 1, 112, 0]]}
+{"event": "preview handler receive", "rows": [[0, 0, 0, 0], [3, 0, 1162170950, 0], [3, 0, 1162170950, 0], [3, 0, 1162170950, 0], [3, 0, 1162170950, 0], [67, 0, 1162170950, 0], [128, 0, 1162170950, 0]], "owner": 581050368, "frame": 580030464, "address": 202732024, "base": 1405060, "top": 1405572}
+{"event": "preview handler delivery", "rows": [[0, 1, 15, 1], [3, 117, 1162170950, 1], [3, 118, 1162170950, 1], [3, 119, 1162170950, 1], [3, 120, 1162170950, 1], [67, 0, 1162170950, 1], [128, 0, 1162170950, 0]], "sender": 578646784, "receiver": 578650048, "send_cursor": 1404060, "receive_cursor": 1405528}
+{"event": "preview reference transfer", "source": 111, "slot": 581074496, "kind": 6, "link": 0, "received": 117, "reference": 581074880, "owner": 578646016, "target": 581074496}
+{"event": "preview reference transfer", "source": 1, "slot": 578646720, "kind": 1, "link": 576965312, "received": 118, "reference": 581062656, "owner": 578646016, "target": 576965312}
+{"event": "preview reference transfer", "source": 113, "slot": 581074624, "kind": 2, "link": 0, "received": 119, "reference": 581062720, "owner": 578646016, "target": 581074624}
+{"event": "preview reference transfer", "source": 115, "slot": 581074752, "kind": 2, "link": 0, "received": 120, "reference": 581062784, "owner": 578646016, "target": 581074752}
+{"event": "cold startup peer scheduled", "task": 581050368, "handle": 44, "name": "AspaceErrorHandler", "entry": 24644208}
+{"event": "native task switch", "state": 21, "priority": 127, "partition": 8, "task": 581074944, "handle": 46, "operation": 152, "resume": 24644136, "next_task": 581050368, "pc": 24644208, "sp": 1405328, "pages": 35}
+{"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581050368, "prefix": 201326592, "entry": 24644208, "physical": 578650112, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 121}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 122}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 44, "operation": 63, "resume": 24644208, "status": 0, "r3": 123}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 117, "operation": 188, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 117, "operation": 137, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "HEALTH event client instruction", "task": 581050368, "pc": 24644136, "r0": 0, "lr": 24646612, "sp": 1405308}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 117, "operation": 111, "resume": 24644108, "status": 0, "r3": 4294967295}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 123, "operation": 59, "resume": 24644136, "status": 0, "r3": 119}
+{"event": "HEALTH event client instruction", "task": 581050368, "pc": 24644136, "r0": 0, "lr": 24649916, "sp": 1405292}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 122, "operation": 59, "resume": 24644136, "status": 0, "r3": 117}
+{"event": "HEALTH event client instruction", "task": 581050368, "pc": 24644136, "r0": 0, "lr": 24649916, "sp": 1405292}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 53, "operation": 66, "resume": 24644108, "status": 0, "r3": 117}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 56, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 53, "operation": 64, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 53, "operation": 59, "resume": 24644136, "status": 0, "r3": 47}
+{"event": "HEALTH event client instruction", "task": 581050368, "pc": 24644136, "r0": 0, "lr": 24649916, "sp": 1405336}
+{"event": "native task switch", "state": 21, "priority": 190, "partition": 8, "task": 581050368, "handle": 1, "operation": 56, "resume": 24644208, "next_task": 583741440, "pc": 24644136, "sp": 1506048, "pages": 16}
+{"event": "partition resumed with verified initial mapping", "partition": 11, "task": 583741440, "prefix": 33554432, "entry": 24644136, "physical": 582320128, "sha256": "151b9711a2009c0d7248c0d43762692be06986f852148ef3ff357b2f3de4787c"}
+{"event": "service queue registration submitted", "task": 583741440, "descriptor": 1046552, "name": "CHIF_SVC_MSGQ_17", "source": 373, "mutex": 375, "ready": 376}
+{"event": "manager received sender payload", "size": 50, "pc": 537556312}
+{"event": "native task switch", "state": 0, "priority": 127, "partition": 11, "task": 583741440, "handle": 5, "operation": 152, "resume": 24644136, "next_task": 614371328, "pc": 24644136, "sp": 35280, "pages": 18}
+{"event": "service queue registration reply", "name": "CHIF_SVC_MSGQ_17", "task": 583741440, "cursor": 1046616, "response_word": 0, "selected": 614371328}
+{"event": "partition resumed with verified initial mapping", "partition": 33, "task": 614371328, "prefix": 234881024, "entry": 24644136, "physical": 612225024, "sha256": "a8321378ed76b63e3cfc0f40919c55aa1559ecb9ff059f5a2d1898da7e3b2150"}
+{"event": "PJFS request payload captured", "task": 614371328, "descriptor": 35860, "size": 100, "first": 100}
+{"event": "partition 33 filesystem request", "task": 614371328, "descriptor": 35860, "command": 13, "path": "", "reply_capacity": 0}
+{"event": "native task switch", "state": 21, "priority": 127, "partition": 33, "task": 614371328, "handle": 48, "operation": 152, "resume": 24644136, "next_task": 616583168, "pc": 24644208, "sp": 31956, "pages": 24}
+{"event": "partition 33 filesystem header and path delivered", "worker": 584314880, "receive_request": 584353984, "client": 614371328, "selected": 616583168, "descriptor": 35860, "header_bytes": 72, "path_bytes": 0}
+{"event": "partition resumed with verified initial mapping", "partition": 34, "task": 616583168, "prefix": 369098752, "entry": 24644208, "physical": 614432768, "sha256": "7cf6dbd0cf86a68be43f0fe9f6ec6fda1993f2d598f4fbdc0515916e0e25080a"}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 71, "operation": 153, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 71, "operation": 88, "resume": 24644108, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 110, "operation": 140, "resume": 24644208, "status": 0, "r3": 616583168}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 0, "operation": 140, "resume": 24644208, "status": 16, "r3": 616583168}
+{"event": "shared boot FYI page mapped", "task": 616583168, "partition": 34, "local": 1789952, "physical": 1744764928, "first_read": 400}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 69, "operation": 153, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 69, "operation": 88, "resume": 24644108, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 69, "operation": 153, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "BLACKBOX boot clock sample", "task": 616583168, "pc": 331612, "physical": 3221225624, "size": 4, "value": 43077042}
+{"event": "BLACKBOX boot clock sample", "task": 616583168, "pc": 331616, "physical": 3221225628, "size": 4, "value": 0}
+{"event": "BLACKBOX boot clock sample", "task": 616583168, "pc": 331632, "physical": 3221225624, "size": 4, "value": 43077042}
+{"event": "BLACKBOX boot clock sample", "task": 616583168, "pc": 331636, "physical": 3221225628, "size": 4, "value": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 69, "operation": 88, "resume": 24644108, "status": 0, "r3": 21}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 69, "operation": 153, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 71, "operation": 153, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 71, "operation": 88, "resume": 24644108, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 71, "operation": 153, "resume": 24644136, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 71, "operation": 88, "resume": 24644108, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 69, "operation": 88, "resume": 24644108, "status": 0, "r3": 968}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 127, "operation": 106, "resume": 24644108, "status": 0, "r3": 1441824}
+{"event": "resumed client BLACKBOX reply", "worker": 616583168, "task": 578641920, "request": 577028864, "receive": 616624704, "count": 8, "digest": "6ab711cc7893b6b69cdb4c8a9ea38e4e7b1a5162a8e7c261bee2084c78f43541", "resume": 24644136}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 127, "operation": 66, "resume": 24644108, "status": 0, "r3": 1441824}
+{"event": "initial task supervisor reply", "partition": 34, "handle": 127, "operation": 59, "resume": 24644136, "status": 0, "r3": 129}
+{"event": "native task switch", "state": 21, "priority": 127, "partition": 34, "task": 616583168, "handle": 1, "operation": 56, "resume": 24644208, "next_task": 581074944, "pc": 24644136, "sp": 1403880, "pages": 48}
+{"event": "partition resumed with verified initial mapping", "partition": 8, "task": 581074944, "prefix": 201326592, "entry": 24644136, "physical": 578650112, "sha256": "e38755dd416ad4cb975151d30aeec004ceff65bcda6314d4e249f21269259f91"}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24646108, "sp": 1403880}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 111, "operation": 57, "resume": 24644108, "status": 0, "r3": 24788740}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 112, "operation": 133, "resume": 24644108, "status": 0, "r3": 1}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 111, "operation": 141, "resume": 24644136, "status": 0, "r3": 24653628}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24646416, "sp": 1404056}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 111, "operation": 137, "resume": 24644136, "status": 0, "r3": 256}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24646612, "sp": 1404272}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 111, "operation": 54, "resume": 24644108, "status": 0, "r3": 8}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 4, "operation": 94, "resume": 24644208, "status": 0, "r3": 0}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 4, "operation": 94, "resume": 24644208, "status": 0, "r3": 1405926}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 4, "operation": 45, "resume": 24644108, "status": 0, "r3": 1404224}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 257, "operation": 5, "resume": 24644208, "status": 0, "r3": 124}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 124, "operation": 7, "resume": 24644208, "status": 0, "r3": 16384}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 19, "resume": 24644208, "status": 0, "r3": 125}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 19, "resume": 24644208, "status": 0, "r3": 126}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 124, "operation": 5, "resume": 24644208, "status": 0, "r3": 127}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 124, "operation": 5, "resume": 24644208, "status": 0, "r3": 128}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 128, "operation": 21, "resume": 24644136, "status": 0, "r3": 125}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24651568, "sp": 1404156}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 124, "operation": 5, "resume": 24644208, "status": 0, "r3": 129}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 129, "operation": 21, "resume": 24644136, "status": 0, "r3": 126}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24651568, "sp": 1404156}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 0, "resume": 24644208, "status": 0, "r3": 2}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 4, "operation": 34, "resume": 24644208, "status": 0, "r3": 255}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 24, "resume": 24644208, "status": 0, "r3": 130}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 35, "resume": 24644136, "status": 0, "r3": 4}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24650896, "sp": 1404164}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 95, "resume": 24644208, "status": 0, "r3": 1405926}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 92, "resume": 24644208, "status": 0, "r3": 174970}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 33, "resume": 24644136, "status": 0, "r3": 127}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24651012, "sp": 1404164}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 46, "resume": 24644108, "status": 0, "r3": 1404096}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 105, "resume": 24644136, "status": 0, "r3": 20480}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24648032, "sp": 1404088}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 179, "resume": 24644108, "status": 0, "r3": 1404080}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 179, "resume": 24644108, "status": 0, "r3": 1403952}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 52, "resume": 24644136, "status": 0, "r3": 4}
+{"event": "HEALTH event client instruction", "task": 581074944, "pc": 24644136, "r0": 0, "lr": 24650212, "sp": 1404060}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 116, "resume": 24644208, "status": 0, "r3": 131}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 130, "operation": 51, "resume": 24644208, "status": 0, "r3": 28356}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 58, "resume": 24644208, "status": 0, "r3": 132}
+{"event": "initial task supervisor reply", "partition": 8, "handle": 1, "operation": 58, "resume": 24644208, "status": 0, "r3": 134}
+{"event": "preview second handoff pending", "child": 580993024, "name": "eh_intf_daemon", "entry": 173408, "state": 4, "stack": [20480, 28356], "rows": [[0, 1, 15, 0], [3, 130, 13, 0], [3, 1, 11, 0], [3, 132, 14, 0], [3, 134, 28596, 0], [67, 0, 1404064, 0], [128, 1, 131, 0]]}
