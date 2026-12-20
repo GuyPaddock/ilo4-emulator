@@ -1,0 +1,51 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -589 +589 @@
+-        if partition == 14 and interface is not None and hasattr(interface, "queue_end"):
++        if partition == 14 and interface is not None and hasattr(interface, "queue_end") and not hasattr(interface, "tags"):
+@@ -801 +801 @@
+-        if partition == 14 and interface is not None and hasattr(interface, "tags"):
++        if partition == 14 and interface is not None and hasattr(interface, "tags") and not hasattr(interface, "replies"):
+@@ -802,0 +803 @@
++            from gpio_reply import Replies
+@@ -803,0 +805,3 @@
++            interface.replies = Replies(interface, len(events))
++        if interface is not None and hasattr(interface, "replies") and interface.replies.direct:
++            interface.replies.finish(events)
+@@ -2329,0 +2334 @@
++    gpio_replies = getattr(interface, "replies", None)
+@@ -2775,0 +2781 @@
++                gpio_replies and (partition, handle, operation) == (8, 143, 152)) or (
+@@ -2796 +2802,3 @@
+-                if following_gpio and partition == 14:
++                if gpio_replies and (partition == 14 or (partition, handle, operation) == (8, 143, 152)):
++                    expected = gpio_replies.expected(operation)
++                elif following_gpio and partition == 14:
+@@ -2935 +2943 @@
+-                if following_gpio:
++                if following_gpio and offset != 4:
+@@ -2997,0 +3006,5 @@
++        if gpio_replies and gpio is not None and machine is guest and address == prefix + 0x1f00040:
++            assert current == task and page_descriptor(cpu, page) == 0x80000ff2
++            assert access == UC_MEM_READ_UNMAPPED and size == 1 and machine.reg_read(UC_ARM_REG_PC) == 0x100f4
++            gpio_replies.map_byte(cpu, guest, page, task, events)
++            return True
+@@ -5703 +5716,4 @@
+-                    interface.gpio_request(cpu, guest, prefix, handle, ready_tasks)
++                    if gpio_replies:
++                        gpio_replies.next_send(cpu, guest, prefix)
++                    else:
++                        interface.gpio_request(cpu, guest, prefix, handle, ready_tasks)
+@@ -5785 +5801 @@
+-                if following_gpio and partition == 14:
++                if following_gpio and partition == 14 and not gpio_replies:
+@@ -5790,0 +5807,2 @@
++                if gpio_replies and (partition == 14 or (partition, handle, operation) == (8, 143, 152)):
++                    gpio_replies.complete(cpu, service_copy, events)
+@@ -7204 +7222,5 @@
+-                        interface.gpio_queued(cpu, ready_tasks, request, events)
++                        if gpio_replies:
++                            assert gpio_replies.direct and events[-2]["request"] == request
++                            assert word(task + 0x158) == 21 and word(task + 0x124) == request
++                        else:
++                            interface.gpio_queued(cpu, ready_tasks, request, events)

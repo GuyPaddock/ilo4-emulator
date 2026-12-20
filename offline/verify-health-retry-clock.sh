@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+gpio_reply=false
+if [[ ${2:-} == --through-gpio-reply ]]; then
+    gpio_reply=true
+    set -- "$1" --through-gpio-index
+fi
+gpio_index=false
+if [[ ${2:-} == --through-gpio-index ]]; then
+    gpio_index=true
+    set -- "$1" --through-gpio-queue
+fi
 gpio_queue=false
 if [[ ${2:-} == --through-gpio-queue ]]; then
     gpio_queue=true
@@ -184,6 +194,9 @@ if [[ $provider_mode_requested == --through-provider-directories ]]; then
     checkpoint=--through-third-directory
     third_mode=prefix
     limit=720
+    if [[ $gpio_index == true ]]; then
+        limit=1200
+    fi
 fi
 case $checkpoint in
     '') ;;
@@ -330,6 +343,14 @@ if [[ $gpio_queue == true ]]; then
     probes+=(gpio-queue)
     cp offline/gpio_queue.py "$scratch/offline/qualification/"
 fi
+if [[ $gpio_index == true ]]; then
+    probes+=(gpio-index)
+    cp offline/gpio_index.py "$scratch/offline/qualification/"
+fi
+if [[ $gpio_reply == true ]]; then
+    probes+=(gpio-reply)
+    cp offline/gpio_reply.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -431,6 +452,12 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $gpio_reply == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_gpio_reply_trace.py "$log"
+    fi
+    if [[ $gpio_index == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_gpio_index_trace.py "$log"
+    fi
     if [[ $gpio_queue == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_gpio_queue_trace.py "$log"
     fi

@@ -1,0 +1,71 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -586 +586 @@
+-    for _ in range((1024 if svcsilo_board_word is not None else 16) * len(tasks)):
++    for _ in range((2048 if svcsilo_board_word is not None else 16) * len(tasks)):
+@@ -588,0 +589,3 @@
++        if partition == 14 and interface is not None and hasattr(interface, "queue_end"):
++            from gpio_index import fork_inputs
++            interface.tags = fork_inputs(cpu, active, events, interface)
+@@ -754,0 +758,3 @@
++            if poll.get("tags"):
++                assert (poll["writes"], poll["reads"]) == (1, 128)
++                continue
+@@ -794,2 +800,4 @@
+-            import json
+-            print("GPIO_QUEUE", json.dumps(events[interface.queue_start:]), flush=True)
++            interface.queue_end = len(events)
++        if partition == 14 and interface is not None and hasattr(interface, "tags"):
++            from gpio_index import report
++            report(cpu, tasks, events, turn, interface)
+@@ -2766 +2774,2 @@
+-                following_gpio and (partition, handle, operation) in ((34, 199, 152), (4, 82, 66))) or (
++                following_gpio and (partition, handle, operation) in ((34, 199, 152), (4, 82, 66),
++                                                                         (14, 53, 66), (14, 53, 59))) or (
+@@ -2786,0 +2796,7 @@
++                if following_gpio and partition == 14:
++                    assert interface.tags and task == interface.pair["worker"]
++                    if operation == 59:
++                        expected = (20, 14, 12)
++                    else:
++                        assert operation == 66
++                        expected = (14, 20 if any(r["event"] == "discarded GPIO board store" for r in events) else 5, 515)
+@@ -2918,0 +2935,6 @@
++                if following_gpio:
++                    pc = machine.reg_read(UC_ARM_REG_PC)
++                    assert interface.tags and (pc, offset, size, value) == (0x10b1c, 0x37, 1, 1)
++                    events.append(dict(event="discarded GPIO board store", physical=0xd1000000 + offset,
++                                       task=task, pc=pc, width=size, value=value))
++                    return
+@@ -2979 +3001 @@
+-                # Keep the pre-existing nonresponding GPIO model. No index or sample is synthesized.
++                tags = following_gpio and interface.tags
+@@ -2987,0 +3010,3 @@
++                if following_gpio:
++                    assert poll["pc"] == 0x10a9c
++                    poll["tags"] = tags
+@@ -2992 +3017,2 @@
+-                    assert poll["writes"] == 1 and uc.reg_read(UC_ARM_REG_R7) == poll["reads"] < 2
++                    assert poll["writes"] == 1 and uc.reg_read(UC_ARM_REG_R7) == poll["reads"] < (128 if tags else 2)
++                    sample = poll["reads"] << 8 if tags else 0
+@@ -2994 +3020 @@
+-                    return 0
++                    return sample
+@@ -5758,0 +5785,5 @@
++                if following_gpio and partition == 14:
++                    if operation == 59:
++                        assert service_copy.payload == bytes.fromhex("e10b00370100000000000000")
++                    else:
++                        assert service_copy.payload == bytes(515)
+@@ -5885 +5916 @@
+-                elif following_gpio and (partition, handle, operation) == (7, 58, 152):
++                elif following_gpio and (partition, handle, operation) in ((7, 58, 152), (34, 131, 152)):
+@@ -6169,0 +6201,4 @@
++                    if following_gpio and (partition, handle, operation) == (14, 53, 66):
++                        assert ready_tasks[selected] == 20 and selected == interface.brownout
++                        assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"brownout"
++                        expected_priority = 190
+@@ -7155,0 +7191,3 @@
++                        return events
++                    if following_gpio and (partition, handle, operation) == (14, 53, 66):
++                        assert events[-2]["worker"] == selected
