@@ -29,7 +29,7 @@ The earlier [GPIO polling model](../../health-lifecycle.md) returns zero for eve
 
 This exploratory configuration inherits the prior synthetic WHEA layout, peripheral and clock inputs. The emulator maps existing task pages into Unicorn, observes operation results and maintains the list of eligible tasks. It supplies neither child contexts nor service successes. The one-second timer is a wait request in simulated time. No measured wall-clock latency follows from it.
 
-Keep the all-zero control. For an exploratory comparison, supply successive index tags with low bytes held at zero after the checked queue snapshot. Verify the first VRD response and follow native reposts to see whether the pending HEALTH request can run. Keep its separate byte input explicit. No HoloShed GPIO data has been collected.
+Keep the all-zero control. For an exploratory comparison, supply successive index tags with low bytes held at zero after the checked queue snapshot. Verify the first VRD response and follow native reposts to see whether the pending HEALTH request can run. Keep its separate byte input explicit. No server GPIO data has been collected.
 
 ## Reproduce
 

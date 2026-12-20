@@ -1,8 +1,8 @@
-# HoloShed — Long-Term iLO 4 Firmware Emulation Mission
+# DL380 Gen9 — Long-Term iLO 4 Firmware Emulation Mission
 
 ## Mission
 
-Develop a reproducible, increasingly faithful offline emulation environment for HPE iLO 4 v2.77, targeting the hardware and operating conditions of HoloShed's ProLiant DL380 Gen9.
+Develop a reproducible, increasingly faithful offline emulation environment for HPE iLO 4 v2.77, targeting the hardware and operating conditions of the ProLiant DL380 Gen9.
 
 The long-term objective is to execute authentic iLO firmware—including boot initialization, kernel services, HEALTH application startup, task creation, scheduling, thermal management, fault handling, and relevant management services—inside a simulated environment.
 
@@ -25,7 +25,7 @@ These include:
 - HEALTH runtime initialization and task-construction experiments.
 - A persistent fan worker capable of repeated native PWM dispatch.
 - Simulated health scanning, reporting, fault events, synchronization and timers.
-- Archived HoloShed temperatures, PWM measurements, and configuration diagnostics.
+- Archived server temperatures, PWM measurements, and configuration diagnostics.
 - A separately tested native ARM five-second fan-hold candidate.
 - Firmware-integrity and recovery qualification research.
 
@@ -81,7 +81,7 @@ Do not invent successful returns or side effects and present them as verified.
 
 Experimental assumptions may be used to discover downstream behavior, but must be recorded and excluded from claims of authentic execution.
 
-## 4. HoloShed hardware simulation
+## 4. DL380 Gen9 hardware simulation
 
 Build a virtual representation of the relevant DL380 Gen9 environment.
 
@@ -95,7 +95,7 @@ Model hardware and firmware-visible conditions including:
 - Platform identification and hardware configuration.
 - Power, reset, and relevant management events.
 
-Prefer actual archived HoloShed observations over invented values.
+Prefer actual archived server observations over invented values.
 
 Distinguish captured observations, inferred parameters, and synthetic test inputs.
 
@@ -115,7 +115,7 @@ Measure simulated execution timing and scheduling behavior separately from physi
 
 Do not infer real-time latency, acoustic benefit, or hardware response from a model whose timing remains externally imposed.
 
-Use recorded HoloShed timing observations to validate the scheduler and identify discrepancies.
+Use recorded server timing observations to validate the scheduler and identify discrepancies.
 
 ## 6. Execution tracing and observability
 
@@ -145,7 +145,7 @@ Treat emulator correctness as an engineering objective requiring independent evi
 
 Validate the stock emulator before using it to qualify experimental firmware.
 
-Compare stock behavior against archived HoloShed observations, including PWM commands, sensor readings, fault reactions, reporting, and relevant timing.
+Compare stock behavior against archived server observations, including PWM commands, sensor readings, fault reactions, reporting, and relevant timing.
 
 Track mismatches rather than hiding them behind hard-coded expected results.
 
@@ -255,7 +255,7 @@ Do not treat that summary as a request for new instructions.
 
 All development and testing must remain offline unless explicitly authorized otherwise.
 
-Do not flash HoloShed, modify running iLO memory, alter live fan settings, bypass firmware authentication, or perform disruptive hardware tests.
+Do not flash the server, modify running iLO memory, alter live fan settings, bypass firmware authentication, or perform disruptive hardware tests.
 
 Read-only acquisition of additional hardware data requires separate authorization when it involves accessing the live server.
 
@@ -272,7 +272,7 @@ The project succeeds when the emulator can:
 1. Initialize authentic iLO firmware using its own boot and application metadata.
 2. Execute the relevant original kernel and HEALTH code through a consistent simulated runtime.
 3. Create, schedule, and manage firmware tasks through their normal lifecycle.
-4. Produce thermal and fan-control behavior that substantially agrees with independent HoloShed observations.
+4. Produce thermal and fan-control behavior that substantially agrees with independent server observations.
 5. Exercise realistic fault, recovery, and concurrency scenarios reproducibly.
 6. Provide detailed traces suitable for identifying correctness and integration problems.
 7. Compare stock and experimental firmware implementations under equivalent conditions.

@@ -72,7 +72,7 @@ A new critical section around slow dispatch, interrupt masking, or queuing an em
 
 ## Reproduction
 
-Use Unicorn 2.1.4 and a local stock application ELF with SHA-256 `da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc`. From the extracted replay directory, run the following command. The expected file contains 36 scheduled runs across three strategies plus the split-writer and direct mode-request experiments. The test controls interleaving, and assumes sequentially visible emulator memory. Passing outcomes under these conditions provide no ARM memory-ordering or RTOS scheduling guarantee. [Replay archive](holoshed-replay-complete.zip)
+Use Unicorn 2.1.4 and a local stock application ELF with SHA-256 `da585ee0e4b7c3a222db3f57809972cb0b74969bff85945cacd80318eeecc3dc`. From the extracted replay directory, run the following command. The expected file contains 36 scheduled runs across three strategies plus the split-writer and direct mode-request experiments. The test controls interleaving, and assumes sequentially visible emulator memory. Passing outcomes under these conditions provide no ARM memory-ordering or RTOS scheduling guarantee. [Replay archive](offline/README.md#policy-replay)
 
 ```sh
 python3 -B offline/qualification/hold_interleavings.py /path/to/app.elf

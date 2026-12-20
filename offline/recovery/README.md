@@ -21,4 +21,4 @@ For a check without stock files, run `python3 -B -m unittest discover -s offline
 - `compare` checks a candidate file against its reference. `audit-pair` checks that a packed image and supplied ELF agree and separately reports byte approval.
 - The current approval list is empty. A match establishes file identity within the check's scope. It gives no assurance that a machine can recover from an application hang.
 
-See the [integrity assessment](../../boot-flash-recovery-integrity.md) and [recovery decision tree](../../holoshed-recovery-decision-tree.md) for the hardware limitations.
+See the [integrity assessment](../../boot-flash-recovery-integrity.md) and [recovery decision tree](../../recovery-decision-tree.md) for the hardware limitations.

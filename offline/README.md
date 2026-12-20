@@ -33,6 +33,22 @@ The last run takes several minutes. Use the [checkpoint list](../evidence/lifecy
 
 ## Which sources run?
 
-- `verify-replay.sh --worktree` runs the checkout against the expectations in `holoshed-replay-complete.zip`. Inside the extracted replay bundle, omit `--worktree`.
+- `verify-replay.sh --worktree` runs the checkout against the expectations in `*-replay-complete.zip`. Inside the extracted replay bundle, omit `--worktree`.
 - `verify-lifecycle.sh` runs the [qualification sources](qualification/) directly.
-- `verify-health-retry-clock.sh` assembles a temporary Python tree from the baseline inside `holoshed-post-publication-replay.tar.gz`, selected helper modules and [ordered diffs](../evidence/lifecycle/README.md). The extracted bundle supplies `reference-source.tar.gz` directly. Editing the checkout's baseline alone will not change that run.
+- `verify-health-retry-clock.sh` assembles a temporary Python tree from the baseline inside `*-post-publication-replay.tar.gz`, selected helper modules and [ordered diffs](../evidence/lifecycle/README.md). The extracted bundle supplies `reference-source.tar.gz` directly. Editing the checkout's baseline alone will not change that run.
+
+## Find a reproduction archive
+
+Use the filename patterns below from the repository root. Each matches one archive. Extract the selected file into an empty directory.
+
+### Policy replay
+
+`*-replay-complete.zip` contains the policy tests and expected results. Run the verification script from the extracted project directory.
+
+### Cold-start replay
+
+`*-post-publication-replay.tar.gz` supplies the baseline source archive and checkpoint runner for [HEALTH startup](../evidence/lifecycle/health-retry-clock.md).
+
+### Exploratory replay
+
+`*-blackbox-exploratory.tar.gz` contains the earlier BLACKBOX experiment described in the [lifecycle report](../health-lifecycle.md).

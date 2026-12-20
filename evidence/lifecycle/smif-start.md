@@ -20,7 +20,7 @@ The emulator permits a longer instruction budget for mapping 4,096 pages and che
 
 ## Board input comparison
 
-The two branches share state up to the successful `MR800F0` lookup. They supply synthetic halfwords 1 and 0 at `0x800f0f12` for the load at CHIF-local `0x2d094`. Only the set bit calls `0x2d0a4`. An isolated sentinel test confirms the assignment of 1 to local `0x9b7ac` and checks that the other branch leaves its previous value intact. The function also has callers outside this path. Its physical meaning and HoloShed’s actual register value remain unknown.
+The two branches share state up to the successful `MR800F0` lookup. They supply synthetic halfwords 1 and 0 at `0x800f0f12` for the load at CHIF-local `0x2d094`. Only the set bit calls `0x2d0a4`. An isolated sentinel test confirms the assignment of 1 to local `0x9b7ac` and checks that the other branch leaves its previous value intact. The function also has callers outside this path. Its physical meaning and the server’s actual register value remain unknown.
 
 The [two traces](smif-start.ndjson.gz) contain 2,243 and 2,242 events. The [checker](../../offline/check_smif_trace.py) compares every event, allowing the observed input, helper visit, changed return registers and one additional mapped page in a dispatch. Both reach PC `0x1018c` preparing the same 32-bit store of `0x27fe0004` to physical `0x80200050`. The shift loop counts four right shifts before eight pages become zero, and the code combines that count with the RAM address using bitwise OR. This does not establish the device’s interpretation, activation or response. The comparison ends **before** that instruction runs.
 
@@ -54,7 +54,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-logging
 ```
 
-The archived checks need only Python. They include 14 and 8 negative controls respectively. The archived events are a regression reference for this model. They cannot establish hardware timing, actual CHIF activity on HoloShed, thermal behavior or firmware recoverability.
+The archived checks need only Python. They include 14 and 8 negative controls respectively. The archived events are a regression reference for this model. They cannot establish hardware timing, actual CHIF activity on the server, thermal behavior or firmware recoverability.
 
 ```sh
 python3 -B offline/check_smif_trace.py

@@ -1,4 +1,4 @@
-# HoloShed project instructions
+# DL380 Gen9 project instructions
 
 ## Purpose
 
@@ -20,7 +20,7 @@ This project follows [DOX](https://github.com/agent0ai/dox). Apply this workflow
 
 ## Project rules and user preferences
 
-- Keep work offline unless separately authorized. Do not contact HoloShed, change cooling or power settings, run live loads, modify firmware or produce deployable images as part of emulation.
+- Keep work offline unless separately authorized. Do not contact the server, change cooling or power settings, run live loads, modify firmware or produce deployable images as part of emulation.
 - Distinguish verified execution, modeled inputs and exploratory assumptions. Keep staged worker results separate from continuous startup. Never infer unused code or hardware safety from missing trace coverage.
 - Preserve reference files and tracked evidence. Keep local inputs and reusable dependencies in the ignored `.replay-cache/`. Use temporary directories for disposable runs and remove them when finished.
 - Use focused Conventional Commits with an imperative summary and separate paragraphs for the change and its rationale. Prefer the existing `emulation` scope for emulator work.

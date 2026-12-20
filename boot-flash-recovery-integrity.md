@@ -1,6 +1,6 @@
-# HoloShed recovery decision
+# DL380 Gen9 recovery decision
 
-For a future incident, see the [DL380 Gen9 recovery decision tree](holoshed-recovery-decision-tree.md). It distinguishes hardware restart, a valid-image startup hang and confirmed kernel recovery.
+For a future incident, see the [DL380 Gen9 recovery decision tree](recovery-decision-tree.md). It distinguishes hardware restart, a valid-image startup hang and confirmed kernel recovery.
 
 **Keep the five-second hold in offline emulation.** HPE documents recovery when the kernel detects a corrupt main image. Its Gen9 diagnostics also describe a different outcome in which the kernel launches and subsystem startup stalls. The available documentation gives no guaranteed route from that second state into flash recovery. That is the failure case that matters for a structurally valid image containing faulty application code. [HPE iLO 4 User Guide, recovery, p. 355](https://images-na.ssl-images-amazon.com/images/I/C103wm02ehS.pdf#page=355) · [HPE ProLiant Gen9 Troubleshooting Guide, iLO POST LED indicators](https://support.avaya.com/css/public/documents/101016401)
 
@@ -56,7 +56,7 @@ All six linked objects had zero undefined symbols. Even the smallest exceeds the
 
 ## What still requires evidence
 
-| Question | Decision for HoloShed |
+| Question | Decision for the server |
 |---|---|
 | Which erase blocks are affected? | Offline replay affects zero board blocks. A genuinely isolated RAM experiment would require zero flash program or erase operations attributable to it. For an official normal update, published research identifies application and kernel writes and conditional boot-block programming. For emergency recovery, HPE describes writing a flash partition. Exact physical erase sets for either path remain unverified on this board revision. |
 | Can a RAM error persist? | Volatile storage alone gives no containment guarantee. Shared state, requests to privileged update or configuration services, and DMA are potential paths. Their reachability and isolation for a proposed mechanism are unverified. On the stock ELF the health module contains NVRAM diagnostics and the update module occupies separate sections. Separate sections establish file organization only. No supported isolated thermal extension has been identified. |

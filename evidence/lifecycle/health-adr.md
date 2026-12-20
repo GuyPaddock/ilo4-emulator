@@ -8,7 +8,7 @@ The kernel starts partition 47's `nvdimm_adr_mon_task` at local address `0x11e24
 
 The six device stores alternate 16-bit writes of 6, 30 and 31 at offset `0x4e` with 32-bit writes of `0x40`, `0x40000000` and `0x80000000` at offset `0x100`. There is also a local halfword store of 31 at `0x2da40`. These are register observations. Their electrical or device-specific meanings are unknown.
 
-**Modeled boundary.** The [device model](../../offline/adr_monitor.py) supplies zero for both inputs in the cold replay. It records the six stores without device effects. The isolated [ARM test](../../offline/check_adr_monitor.py) varies four values per input and two initial RAM patterns, for 32 cases. It executes the literal load and the conditional block separately. It does not supply a successful helper return. Repeated reads in each test use a stable sample. These inputs are synthetic and cannot establish HoloShed's register contents, NVDIMM presence or real peripheral behavior.
+**Modeled boundary.** The [device model](../../offline/adr_monitor.py) supplies zero for both inputs in the cold replay. It records the six stores without device effects. The isolated [ARM test](../../offline/check_adr_monitor.py) varies four values per input and two initial RAM patterns, for 32 cases. It executes the literal load and the conditional block separately. It does not supply a successful helper return. Repeated reads in each test use a stable sample. These inputs are synthetic and cannot establish the server's register contents, NVDIMM presence or real peripheral behavior.
 
 ## Following the tasks
 

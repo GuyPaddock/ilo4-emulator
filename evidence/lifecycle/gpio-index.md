@@ -9,7 +9,7 @@ The [queue replay](gpio-queue.md) locates the two separate waits. The [new compa
 | All halfwords zero | Two reads at `0x10a78`, then timer 47 with 214748364 Q32 ticks remaining, about 50 simulated milliseconds. VRD remains paired and five callers wait. |
 | Successive halfwords `i << 8` for `i = 0..127` | All 128 indices match. Operation 106 selects the reply descriptor. Operation 66 copies 515 bytes to VRD. Operation 59 receives the pending 12-byte request from partition 20. |
 
-The high byte is a synthetic sequence counter. The emulator checks the firmware's R7 against the next sample number before returning the halfword. The low byte stays zero. These inputs are useful for identifying a dependency. They do not establish the actual register contents on HoloShed.
+The high byte is a synthetic sequence counter. The emulator checks the firmware's R7 against the next sample number before returning the halfword. The low byte stays zero. These inputs are useful for identifying a dependency. They do not establish the actual register contents on the server.
 
 The priority-190 `brownout` task submitted `e10b00370100000000000000`. The GPIO dispatcher issues a one-byte store of 1 at simulated physical address `0xd1000037`. The emulator records and discards this store. The kernel returns 515 bytes to the caller and selects it. No electrical effect, brownout event or change in power state is inferred from the task name or the store. At this boundary four requests remain queued, including HEALTH's. The [comparison observer](../../offline/gpio_index.py) rechecks the client tree and HEALTH pages before continuing.
 

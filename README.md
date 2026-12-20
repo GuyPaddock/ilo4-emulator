@@ -1,6 +1,6 @@
-# HoloShed iLO 4 thermal emulation
+# DL380 Gen9 iLO 4 thermal emulation
 
-This project studies how HPE iLO 4 v2.77 controls the six fans in HoloShed, a ProLiant DL380 Gen9. It combines measurements from the server with offline execution of stock ARM code. The practical question is whether a brief downward hold can reduce audible fan hunting while iLO retains immediate authority to increase cooling.
+This project studies how HPE iLO 4 v2.77 controls the six fans in a ProLiant DL380 Gen9. It combines measurements from the server with offline execution of stock ARM code. The practical question is whether a brief downward hold can reduce audible fan hunting while iLO retains immediate authority to increase cooling.
 
 ## Try the replay without firmware
 
@@ -28,6 +28,6 @@ A replay match establishes behavior under the documented inputs. It cannot estab
 
 - [Project mission](emulation-mission.md) and [HEALTH lifecycle](health-lifecycle.md) cover the engineering goals and execution boundaries.
 - [Evidence guide](evidence/README.md) separates measurements from emulator output. [The lifecycle guide](evidence/lifecycle/README.md) explains why the replay needs the ordered Python diffs.
-- [Fan investigation](holoshed-ilo4-fan-report.md) and [M40 workload measurements](m40-stock-cuda-report.md) give the hardware context.
-- [Stock reference checks](offline/recovery/README.md) and the [recovery decision tree](holoshed-recovery-decision-tree.md) cover separate integrity and service questions.
+- [Fan investigation](ilo4-fan-report.md) and [M40 workload measurements](m40-stock-cuda-report.md) give the hardware context.
+- [Stock reference checks](offline/recovery/README.md) and the [recovery decision tree](recovery-decision-tree.md) cover separate integrity and service questions.
 - [AGENTS.md](AGENTS.md) indexes contributor guidance by directory.

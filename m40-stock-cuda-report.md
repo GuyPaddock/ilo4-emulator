@@ -1,4 +1,4 @@
-# Tesla M40 load and iLO fan response on HoloShed
+# Tesla M40 load and iLO fan response on the server
 
 25 November 2026, local time. The sustained matrix multiply brought the passive M40 to the 75 °C test stop in 4 minutes 24 seconds. Fans 4–6 picked up 17 raw counts, or 6.7 percentage points. The selected Qwen2.5-3B FP16 inference ran for five minutes, peaked at 53 °C and added seven counts, or 2.7 points, on the same fans. Keep the stock curves for both PCI zones.
 
@@ -69,4 +69,4 @@ Stop conditions included 75 °C on the M40 die or either CPU package, thermal th
 
 The NDJSON files include `start`, `sample`, `stop`, `abort`, and `end` records as applicable. In a sample, `m40` contains UUID, die °C, board W, utilization %, SM MHz and three slowdown flags. `a4000` contains name, die °C, board W and utilization %. `bmc` stores [°C, elapsed seconds] for each sensor. `fan_pwm_sec` gives [raw PWM, elapsed seconds] in physical fan order. CPU readings use Linux package numbering. An early baseline probe ended before a workload started when the first NVML sample took longer than two seconds to arrive. The recorded SGEMM test waited for that first sample before starting its baseline.
 
-[SGEMM samples and stop event](evidence/m40-stock-cuda-run.ndjson) · [Qwen samples and workload timer](evidence/m40-stock-qwen-fp16.ndjson) · [Earlier diagnostic investigation](holoshed-ilo4-fan-report.md)
+[SGEMM samples and stop event](evidence/m40-stock-cuda-run.ndjson) · [Qwen samples and workload timer](evidence/m40-stock-qwen-fp16.ndjson) · [Earlier diagnostic investigation](ilo4-fan-report.md)
