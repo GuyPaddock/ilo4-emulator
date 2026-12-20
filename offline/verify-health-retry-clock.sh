@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+chif_log=false
+if [[ ${2:-} == --through-chif-logging ]]; then
+    chif_log=true
+    set -- "$1" --through-smif-start
+fi
+smif_start=false
+if [[ ${2:-} == --through-smif-start ]]; then
+    smif_start=true
+    set -- "$1" --through-sntp-start
+fi
 sntp_start=false
 if [[ ${2:-} == --through-sntp-start ]]; then
     sntp_start=true
@@ -267,9 +277,21 @@ if [[ $sntp_start == true ]]; then
     probes+=(sntp-start)
     cp offline/{sntp_start,sntp_message}.py "$scratch/offline/qualification/"
 fi
+if [[ $smif_start == true ]]; then
+    probes+=(smif-start)
+    cp offline/{smif_start,smif_memory}.py "$scratch/offline/qualification/"
+fi
+if [[ $chif_log == true ]]; then
+    probes+=(chif-log)
+    cp offline/chif_log.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $smif_start == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_smif_start "$firmware"
+fi
 if [[ $sntp_start == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_sntp_start "$firmware"
@@ -346,6 +368,12 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $chif_log == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_chif_log.py "$log"
+    fi
+    if [[ $smif_start == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_smif_trace.py "$log"
+    fi
     if [[ $sntp_start == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_sntp_trace.py "$log"
     fi

@@ -1,0 +1,200 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -558 +558,2 @@
+-    sntp_boundary = sntp_waits = 0
++    sntp_boundary = smif_boundary = lookup_waits = 0
++    chif_input = None
+@@ -607,0 +609,4 @@
++        if smif_boundary and events[-1].get("name") == "MR800F0" and events[-1].get("partition") == 11:
++            assert chif_input is None and events[-1]["response_word"] == 0
++            from smif_start import compare_input
++            chif_input = compare_input()
+@@ -715 +720 @@
+-                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), sntp_clients=sntp_clients,
++                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary), chif_input=chif_input, sntp_clients=sntp_clients,
+@@ -780,0 +786,3 @@
++        if smif_boundary and turn[-1]["event"] == "CHIF device store pending":
++            from smif_start import finish
++            finish(network_start, events, sntp_boundary, smif_boundary, chif_input)
+@@ -788,3 +796,6 @@
+-                and events[-1]["name"] == "smif_service"):
+-            from sntp_start import finish
+-            finish(network_start, events, sntp_boundary)
++                and events[-1]["name"] == "smif_service" and not smif_boundary):
++            assert events[-1]["response_word"] == 138 and lookup_waits == 3
++            assert not retry_ready and not retry_deadline
++            smif_boundary = len(events)
++            lookup_waits = 0
++            retry_intervals["smif_service"] = 1 << 29
+@@ -793 +804 @@
+-            assert platform_rpc.released and active == health and prior["name"] in ("iLOEvents", "NetworkService", "SNTPService")
++            assert platform_rpc.released and active == health and prior["name"] in ("iLOEvents", "NetworkService", "SNTPService", "smif_service")
+@@ -844,4 +855,4 @@
+-                service = "SNTPService"
+-                sntp_waits += 1
+-                attempt = sntp_waits
+-                label = "SNTP"
++                service = "smif_service" if smif_boundary else "SNTPService"
++                lookup_waits += 1
++                attempt = lookup_waits
++                label = "SMIF" if smif_boundary else "SNTP"
+@@ -863 +874 @@
+-                assert prior["name"] == service and service in ("NetworkService", "SNTPService")
++                assert prior["name"] == service and service in ("NetworkService", "SNTPService", "smif_service")
+@@ -931 +942 @@
+-                timer_name = "SNTP" if sntp_boundary else "network" if network_waits else "event"
++                timer_name = "SMIF" if smif_boundary else "SNTP" if sntp_boundary else "network" if network_waits else "event"
+@@ -934 +945 @@
+-                                   frame=list(saved_frame), attempt=sntp_waits or network_waits or retry_count + 1))
++                                   frame=list(saved_frame), attempt=lookup_waits or network_waits or retry_count + 1))
+@@ -979 +990 @@
+-            assert service == ("SNTPService" if sntp_boundary else "NetworkService" if network_waits else "iLOEvents")
++            assert service == ("smif_service" if smif_boundary else "SNTPService" if sntp_boundary else "NetworkService" if network_waits else "iLOEvents")
+@@ -981 +992 @@
+-                sntp_waits += 1
++                lookup_waits += 1
+@@ -990 +1001 @@
+-            timer_name = "SNTP" if sntp_boundary else "network" if network_waits else "event"
++            timer_name = "SMIF" if smif_boundary else "SNTP" if sntp_boundary else "network" if network_waits else "event"
+@@ -993 +1004 @@
+-                               descriptor=prior["descriptor"], attempt=sntp_waits or network_waits or retry_count + 1))
++                               descriptor=prior["descriptor"], attempt=lookup_waits or network_waits or retry_count + 1))
+@@ -1119 +1130 @@
+-                if active == health and name == "SNTPService" and retry_ready:
++                if active == health and name == ("smif_service" if smif_boundary else "SNTPService") and retry_ready:
+@@ -1222 +1233,2 @@
+-            if row is not inline_event and name in retry_intervals and status == 138 and (active != platform_child or row is turn[-1]):
++            if (row is not inline_event and name in retry_intervals and status == 138 and (active != platform_child or row is turn[-1])
++                    and (name != "smif_service" or active == health)):
+@@ -1362 +1374 @@
+-            assert partition in (2, 26, 43) and active not in provider_clients.pending
++            assert partition in (2, 26, 39, 43) and active not in provider_clients.pending
+@@ -2227 +2239 @@
+-                            network_start=None, track_sntp=False, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            network_start=None, track_sntp=False, track_smif=False, chif_input=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+@@ -2439,0 +2452 @@
++    log_transfers = []
+@@ -2766,0 +2780,20 @@
++        if track_smif and machine is guest and partition == 11 and 0x1000 <= page-prefix < 0x9000:
++            off = page - prefix - 0x1000
++            phys = 0x67fe0000 + off
++            assert page_descriptor(cpu, page) == phys | 0xff2
++            assert current == task and off in (0, 4096)
++            assert access == UC_MEM_WRITE_UNMAPPED and size == 4 and address == page
++            assert guest.reg_read(UC_ARM_REG_PC) == 0x1782b98 and value == 0
++            assert dram_base <= phys - 0x40000000 <= dram_base + ctypes.sizeof(dram) - 4096
++            guest.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + phys - 0x40000000 - dram_base)
++            pages[page] = phys | 0xff2
++            return True
++        if track_smif and machine is guest and partition == 11 and page-prefix==0x1f01000:
++            assert page_descriptor(cpu,page)==0x800f0ff2 and task==current
++            def chif_read(machine,offset,size,data):
++                assert chif_input in (0, 1)
++                assert (machine.reg_read(UC_ARM_REG_PC),offset,size)==(0x2d094,0xf12,2)
++                events.append(dict(event="CHIF register read",task=task,pc=0x2d094,physical=0x800f0f12,size=2,value=chif_input))
++                return chif_input
++            guest.mmio_map(page,4096,chif_read,None,reject_i2c_write,None)
++            return True
+@@ -2768 +2801 @@
+-                (19, 0x1f14000), (20, 0x1f10000), (29, 0x1f10000)) and (
++                (19, 0x1f14000), (20, 0x1f10000), (29, 0x1f10000), (48, 0x1f10000)) and (
+@@ -3340 +3373 @@
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+@@ -3356 +3389 @@
+-            if partition in (2, 8, 25, 26, 43):
++            if partition in (2, 8, 25, 26, 39, 43):
+@@ -3433 +3466 @@
+-                if (partition in (1, 8) or partition == 2 and handle == 62) and route["name"] == "iLOEvents" and word(desc) == 129:
++                if (partition in (1, 8) or partition == 2 and handle == 62 or track_smif and (partition, handle) == (26, 89)) and route["name"] == "iLOEvents" and word(desc) == 129:
+@@ -3451 +3484 @@
+-                    reference_event = (partition in (13, 47, 49) and route["name"] == "iLOEvents" and word(desc) == 1
++                    reference_event = ((partition in (13, 47, 49) or track_smif and partition == 45) and route["name"] == "iLOEvents" and word(desc) == 1
+@@ -3534 +3567 @@
+-            clients = (2, 5, 8, 25, 26, 43) if partition == 34 else (18,)
++            clients = (2, 5, 8, 25, 26, 39, 43) if partition == 34 else (18,)
+@@ -3539 +3572 @@
+-            if ready_tasks[remote] in (2, 5, 25, 26, 43):
++            if ready_tasks[remote] in (2, 5, 25, 26, 39, 43):
+@@ -3541 +3574 @@
+-                if ready_tasks[remote] in (2, 25, 26, 43):
++                if ready_tasks[remote] in (2, 25, 26, 39, 43):
+@@ -3543 +3576 @@
+-                if ready_tasks[remote] in (2, 26, 43):
++                if ready_tasks[remote] in (2, 26, 39, 43):
+@@ -3965,0 +3999,7 @@
++        elif track_smif and machine is guest and (
++                partition == 25 and (page - prefix == 0xf000 or 0xd8000 <= page - prefix <= 0xdc000)
++                or partition in (36, 37) and page - prefix == 0xc000):
++            from smif_memory import queue_witness
++            assert current == task
++            log_transfers.append(queue_witness(cpu, guest, task, partition, page, prefix, physical, address, access, size, events))
++            protection = 3
+@@ -4198 +4238,4 @@
+-    if track_sntp and partition in (8, 31):
++    if track_smif and partition in (8, 11):
++        from smif_start import observe
++        observe(cpu, guest, prefix, task, partition, events)
++    elif track_sntp and partition in (8, 31):
+@@ -4260,0 +4304,4 @@
++            if track_smif and events[-1]["event"] == "CHIF device store pending":
++                assert not traps and guest.reg_read(UC_ARM_REG_PC) == 0x1018c
++                return events
++            log_transfers[:] = [check for check in log_transfers if not check()]
+@@ -4345,0 +4393,3 @@
++                elif track_smif and partition == 45:
++                    assert events[-1]["event"] == "json_dsp FYI status" and events[-1]["offset"] == 176
++                    fyi.check_mapping(cpu, prefix)
+@@ -5244 +5294,5 @@
+-                    assert 0 <= resumed_pages < 4 and bool(resumed_pages) == (entry == 0x1780a24)
++                    if track_smif and resumed_pages == 4:
++                        assert acquired == 84 and local_base == 0x20f000 and entry == 0x1780a28
++                        fyi_remap = True
++                    else:
++                        assert 0 <= resumed_pages < 4 and bool(resumed_pages) == (entry == 0x1780a24)
+@@ -5250 +5304 @@
+-                    assert acquired == 74 and filename == "json_dsp.elf"
++                    assert acquired == (84 if resumed_pages == 4 else 74) and filename == "json_dsp.elf"
+@@ -5431 +5485 @@
+-                          count=16000000 if clear_record else 2000000 if usb_large_map or (is_device_binding and extent > 4095) else 200000)
++                          count=16000000 if clear_record else 2000000 if usb_large_map or (track_smif and (partition, handle, operation) == (11, 36, 21)) or (is_device_binding and extent > 4095) else 200000)
+@@ -6523,0 +6578,6 @@
++                if track_smif and (partition,handle,operation) in ((36,91,90),(37,84,90)):
++                    record = object_record(handle)
++                    assert word(record) == handle << 6 | 6 and word(record + 16) == task
++                    assert word(task + 0x158) == 0 and selected != task
++                    events.append(dict(event="log client yielded", task=task, selected=selected, handle=handle))
++                    return events
+@@ -6657,2 +6717,2 @@
+-                        if partition in (2, 26, 43):
+-                            assert provider_clients is not None and handle in {2: (103, 119), 43: (60,), 26: (124,)}[partition]
++                        if partition in (2, 26, 39, 43):
++                            assert provider_clients is not None and handle in {2: (103, 119), 43: (60,), 26: (124,), 39: (64,)}[partition]
+@@ -6671 +6731 @@
+-                    if partition in (2, 5, 25, 26, 43):
++                    if partition in (2, 5, 25, 26, 39, 43):
+@@ -6710 +6770 @@
+-                        if partition == 2 and word(object_record(handle)) == handle << 6 | 1:
++                        if (partition == 2 or track_smif and (partition, handle) in ((36, 104), (37, 102))) and word(object_record(handle)) == handle << 6 | 1:
+@@ -6715 +6775,8 @@
+-                                assert word(semaphore + 4) == slot
++                                if partition == 2:
++                                    assert word(semaphore + 4) == slot
++                                else:
++                                    head = word(semaphore + 4)
++                                    assert head != slot and word(head + 32) == semaphore
++                                    assert word(slot + 36) == word(slot + 40) == head
++                                    assert word(head + 36) == word(head + 40) == slot
++                                    assert word(semaphore) == (251 if partition == 36 else 255) << 6 | 9
+@@ -7099 +7166 @@
+-                events.append(dict(event="FUM FYI binding retained", task=task, status=result, local=fyi.local))
++                events.append(dict(event="json_dsp FYI binding retained" if partition == 45 else "FUM FYI binding retained", task=task, status=result, local=fyi.local))
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -25,0 +26,2 @@
++                      "MRSHMW": (17, 0x67fe0000, 0x67fe7fff),
++                      "MR82000": (83, 0x82000000, 0x82ffffff),
+--- a/offline/qualification/sntp_start.py
++++ b/offline/qualification/sntp_start.py
+@@ -68,0 +69 @@
++        48: (0xC0000000, {0x10DCC: (0xA0, 4)}),
