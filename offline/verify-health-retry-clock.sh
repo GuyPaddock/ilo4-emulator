@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+health_interface=false
+if [[ ${2:-} == --through-health-interface ]]; then
+    health_interface=true
+    set -- "$1" --through-smif-transfer
+fi
 smif_transfer=false
 if [[ ${2:-} == --through-smif-transfer ]]; then
     smif_transfer=true
@@ -312,9 +317,19 @@ if [[ $smif_transfer == true ]]; then
     probes+=(smif-transfer)
     cp offline/smif_transfer.py "$scratch/offline/qualification/"
 fi
+if [[ $health_interface == true ]]; then
+    probes+=(health-interface)
+    cp offline/health_interface.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $health_interface == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_health_interface "$firmware"
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_health_gpio "$firmware"
+fi
 if [[ $smif_transfer == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_smif_transfer "$firmware"
@@ -407,6 +422,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $health_interface == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_health_interface_trace.py "$log"
+    fi
     if [[ $smif_transfer == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_smif_transfer_trace.py "$log"
     fi

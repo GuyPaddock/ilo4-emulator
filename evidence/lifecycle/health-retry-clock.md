@@ -41,6 +41,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-logging
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-whea
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-smif-transfer
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-health-interface
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -141,3 +142,5 @@ Use `--through-chif-handler` to follow [CHIF and SMIF startup](chif-handler.md) 
 Use `--through-chif-whea` to compare the two [WHEA layouts](chif-whea.md) and follow the second HEALTH retry through successful SMIF endpoint acquisition. Only the synthetic offset branch reaches that lookup. Use `python3 -B offline/check_whea_trace.py` for the archived transcript checks.
 
 Use `--through-smif-transfer` to follow [the SMIF queue and HEALTH child creation](smif-transfer.md) from this branch. It stops before the parent sends its object list to the address-space error handler. Use `python3 -B offline/check_smif_transfer_trace.py` to check the archived continuation and 18 negative controls.
+
+Use `--through-health-interface` for [both HEALTH child handoffs, entries, first waits and the queued GPIO request](health-interface.md). Run `python3 -B offline/check_health_interface_trace.py` for the archived evidence and 20 negative controls.

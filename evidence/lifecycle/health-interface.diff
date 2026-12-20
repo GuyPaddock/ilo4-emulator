@@ -1,0 +1,87 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -561 +561 @@
+-    smif_record = smif = None
++    smif_record = smif = interface = None
+@@ -722 +722 @@
+-                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary), chif_input=chif_input, queued_logs=queued_logs, smif=smif, sntp_clients=sntp_clients,
++                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary), chif_input=chif_input, queued_logs=queued_logs, smif=smif, interface=interface, sntp_clients=sntp_clients,
+@@ -788,2 +788,2 @@
+-        if smif is not None and turn[-1]["event"] == "HEALTH interface handoff pending":
+-            smif.finish(network_start, events, sntp_boundary, smif_boundary)
++        if interface is not None and turn[-1]["event"] == "HEALTH GPIO request queued":
++            interface.finish(smif, network_start, events, sntp_boundary, smif_boundary)
+@@ -1140,0 +1141,3 @@
++            if interface is not None and active == health and name == "GpioService":
++                assert row["task"] == active and status == 0 and interface.binding is None
++                interface.binding = row
+@@ -1153,0 +1157,2 @@
++                        from health_interface import Interface
++                        interface = Interface(health, smif.bounds)
+@@ -2262 +2267 @@
+-                            network_start=None, track_sntp=False, track_smif=False, chif_input=None, queued_logs=None, smif=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            network_start=None, track_sntp=False, track_smif=False, chif_input=None, queued_logs=None, smif=None, interface=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+@@ -2679,0 +2685,3 @@
++        if interface is not None and interface.exchange is not None and machine is cpu and interface.exchange.map_stack(
++                cpu, prefix, dram, kernel_pages, task, handle, operation, address, access, size):
++            return True
+@@ -4348,0 +4357,3 @@
++        if task in interface.children:
++            code_start, code_length = struct.unpack_from("<I8xI", image, headers + stride * segment + 4)
++            interface.observe(cpu, guest, task, prefix, events, image[code_start:code_start+code_length])
+@@ -4351 +4362,4 @@
+-        observe(cpu, guest, prefix, task, partition, events, continue_log=chif_input == 0)
++        if interface is not None and task == interface.parent and interface.both_activated():
++            interface.observe_lookup(cpu, guest, prefix, events)
++        else:
++            observe(cpu, guest, prefix, task, partition, events, continue_log=chif_input == 0)
+@@ -4859 +4873,2 @@
+-            if smif is not None and partition == 8 and operation == 21 and handle in (109, 110):
++            if (interface is not None and task == interface.parent and operation == 21
++                    and interface.stack_mapping(cpu, guest.reg_read(UC_ARM_REG_R3), handle)):
+@@ -5617,3 +5632,8 @@
+-                if partition == 8 and (handle, operation) == (46, 152):
+-                    smif.pending_child(cpu, guest, task, prefix, events)
+-                    return events
++                if task == interface.parent and interface.binding and (handle, operation) == (interface.binding["handle"], 152):
++                    interface.gpio_request(cpu, guest, prefix, handle, ready_tasks)
++                if task == interface.parent and (handle, operation) == (46, 152):
++                    if not interface.children:
++                        smif.pending_child(cpu, guest, task, prefix, events)
++                    interface.begin(cpu, guest, prefix, events)
++                if interface.exchange and task == interface.exchange.handler and (handle, operation) == (53, 66):
++                    interface.exchange.before_reply(cpu, guest, prefix)
+@@ -5639,0 +5660,2 @@
++                if interface.exchange and task == interface.exchange.handler and (handle, operation) == (53, 66):
++                    interface.exchange.check_reply(cpu, events)
+@@ -6097,0 +6120,2 @@
++                    if interface is not None and interface.exchange and selected == interface.exchange.handler:
++                        expected_priority = 190
+@@ -6431,0 +6456,3 @@
++                    if interface is not None and partition == 34:
++                        assert handle == 43 and operation == 152
++                        notice["event"] = "BLACKBOX post-SMIF notice delivered"
+@@ -6478 +6505 @@
+-                    assert ready_tasks is not None and ready_tasks[selected] == 46
++                    assert ready_tasks is not None and ready_tasks[selected] == (33 if interface is not None else 46)
+@@ -6481 +6508 @@
+-                    receives = (122, 121) if after_health_platform_reply else (101, 100)
++                    receives = (155, 154) if interface is not None else (122, 121) if after_health_platform_reply else (101, 100)
+@@ -7064,0 +7092,8 @@
++                    if (interface is not None and task == interface.parent and interface.binding
++                            and (handle, operation) == (interface.binding["handle"], 152)):
++                        interface.gpio_queued(cpu, ready_tasks, request, events)
++                        return events
++                    if interface is not None and task == interface.parent and (handle, operation) == (46, 152):
++                        assert interface.exchange.handler == selected and interface.exchange.tx == request
++                        interface.exchange.check_delivery(cpu, events)
++                        return events
+@@ -7154,0 +7190,4 @@
++                if interface is not None:
++                    assert child not in ready_tasks and handle == 143
++                    expected_name, expected_entry, label = b"bb_chif_daemon", 0x22ba8, "CHIF"
++                    ready_tasks[child] = partition
+@@ -7262,0 +7302,3 @@
++            if interface is not None and task == interface.parent and operation == 54:
++                assert result == 0
++                interface.activate(cpu, prefix, handle, ready_tasks, events)
