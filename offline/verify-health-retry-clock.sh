@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+rom_reply=false
+if [[ ${2:-} == --through-health-rom-reply ]]; then
+    rom_reply=true
+    set -- "$1" --through-health-adr
+fi
 if [[ ${2:-} == --through-health-adr ]]; then
     adr=true
     set -- "$1" --through-health-log-queue
@@ -240,9 +245,17 @@ if [[ $adr == true ]]; then
     probes+=(health-adr)
     cp offline/adr_monitor.py "$scratch/offline/qualification/"
 fi
+if [[ $rom_reply == true ]]; then
+    probes+=(health-rom-reply)
+    cp offline/{log_queue_client,rom_exchange}.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $rom_reply == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_rom_exchange "$firmware"
+fi
 if [[ $adr == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_adr_monitor "$firmware"
@@ -307,7 +320,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
-    if [[ $adr == true ]]; then
+    if [[ $rom_reply == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_rom_trace.py "$log"
+    elif [[ $adr == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_log_queue.py "$log" --through-adr
     elif [[ $log_queue == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_log_queue.py "$log"

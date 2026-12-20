@@ -54,6 +54,10 @@ def check_request(image):
 
 def check_payload(payload):
     assert len(payload) == 1116 and payload[:2] == bytes((0xE2, 4))
+    if payload[1044:1067] == b"eeprom/eeprom_ack_poll\0":
+        assert struct.unpack_from("<4I", payload, 4) == (2, 0xA0, 0, 0)
+        assert struct.unpack_from("<I", payload, 1108) == (207,)
+        return
     assert struct.unpack_from("<4I", payload, 4) == (2, 0xA0, 8, 1)
     assert payload[20] == 0 and payload[1044:1069] == b"eeprom/eeprom_cache_init\0"
     assert struct.unpack_from("<I", payload, 1108) == (168,)
