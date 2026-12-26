@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+dhcp6_client=false
+if [[ ${2:-} == --through-dhcp6-client ]]; then
+    dhcp6_client=true
+    set -- "$1" --through-worker-delays
+fi
 worker_delays=false
 if [[ ${2:-} == --through-worker-delays ]]; then
     worker_delays=true
@@ -475,6 +480,10 @@ fi
 if [[ $worker_delays == true ]]; then
     probes+=(worker-delays)
 fi
+if [[ $dhcp6_client == true ]]; then
+    probes+=(dhcp6-client)
+    cp offline/dhcp6_buffer.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -611,6 +620,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $worker_delays == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_worker_delays_trace.py "$log"
+    fi
+    if [[ $dhcp6_client == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_dhcp6_client_trace.py "$log"
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"

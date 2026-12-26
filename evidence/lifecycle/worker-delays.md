@@ -27,7 +27,7 @@ The shared I²C worker replies to the RTC client and the messaging task with sta
 
 The [ordered harness changes](worker-delays.diff) reuse the zero selector at physical address `0x80200070` for the DIMM and millbrook workers. The busy peripheral, GPIO tags, board data and clock samples remain modeled. All elapsed times refer to that scenario. No temperature measurement, physical fan timing or acoustic outcome follows from these waits.
 
-A separate exploratory continuation stopped on an unmodeled read at kernel PC `0x200b3018` during partition 3 task `0x2256e000`'s handle 80 operation 152. The current task had changed to `0x27ffa000`. The next step is to verify the sender and receiver, byte range and address-space ownership before exposing that page. No completion of that operation is included here.
+A separate exploratory continuation stopped on an unmodeled read at kernel PC `0x200b3018` during partition 3 task `0x2256e000`'s handle 80 operation 152. The current task had changed to `0x27ffa000`. The [next checkpoint](dhcp6-client.md) verifies page ownership, both records and the resulting copy.
 
 ## Reproduction
 
