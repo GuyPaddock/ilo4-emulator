@@ -1,0 +1,34 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -806,4 +806,10 @@
+         if interface is not None and hasattr(interface, "replies") and interface.replies.direct:
+-            interface.replies.finish(events)
+-            interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++            if not hasattr(interface, "peer_start"):
++                interface.replies.finish(events)
++                interface.peer_start = len(events)
++            elif partition == 49 and turn[-1]["event"] == "service queue registration reply":
++                import json
++                print("GPIO_PEER", json.dumps(events[interface.peer_start:]), flush=True)
++                interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++            assert partition != 14 and len(events) - interface.peer_start < 500
+         if smif_boundary and turn[-1]["event"] == "CHIF unmapped record":
+@@ -4874,3 +4880,4 @@
+                                                   object_record(handle), prefix, (source, handle), 0x5000)
+-            if reload_timing and partition == 25 and task == 0x240ac000 and operation == 21:
++            peer_binding = gpio_replies and gpio_replies.direct and (partition, handle, operation) == (49, 258, 21)
++            if peer_binding or (reload_timing and partition == 25 and task == 0x240ac000 and operation == 21):
+                 from provider_syslog import returned
+@@ -4893,3 +4900,6 @@
+                 dynamic_queue = True
+-                events.append(dict(event="log queue region requested", task=task, source=source, reference=handle,
++                if peer_binding:
++                    assert region.page == prefix + 0x6b000
++                label_queue = "peer queue region requested" if peer_binding else "log queue region requested"
++                events.append(dict(event=label_queue, task=task, source=source, reference=handle,
+                                    slot=ref, owner=namespace, view=view, local=region.page - prefix))
+@@ -7577,3 +7587,3 @@
+                                    local=fyi.local, length=fyi.length))
+-            if region is not None and operation == 21 and (object_record(handle) == region.destination or partition in (9, 25) and handle == 257 and word(object_record(handle) + 32) == region.destination):
++            if region is not None and operation == 21 and (object_record(handle) == region.destination or ((partition in (9, 25) and handle == 257) or (partition, handle) == (49, 258)) and word(object_record(handle) + 32) == region.destination):
+                 assert result == 0

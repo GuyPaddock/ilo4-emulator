@@ -30,10 +30,19 @@ Use the [standard stock replay environment](health-retry-clock.md). The longer c
 ```sh
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-index
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-reply
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-peer
 python3 -B offline/check_gpio_index_trace.py
 python3 -B offline/check_gpio_reply_trace.py
 ```
 
 The last two commands check the archived evidence without Unicorn. The first rejects 15 mutations of the two retry branches. The second rejects 13 mutations of the deliveries, byte read, checked reply and subsequent switch.
 
-The reply continuation was tested from saved process state in the offline development harness. Its additional service calls remain exploratory. The next dependency is scheduling the service again for the second request, including peer queue registrations that run before its next dispatch. No physical timing, board state, boot safety or fan policy is qualified here.
+## Peer registration
+
+The [37-event continuation](gpio-peer.ndjson.gz) follows only the zero-byte branch after HEALTH blocks. Two BLACKBOX tasks run. One queues another GPIO request and the other blocks before the kernel selects partition 49's `pmci_service_task`.
+
+Treating handle 258 as a direct region left the emulator unable to service the first store. The native slot holds a reference to a different object. The replay follows the same checked reference path used by the log worker. It verifies ownership, the initially empty translation, reciprocal binding and the full coarse table. The native mapping binds source handle 145 to local page `0x6b000`. The ARM store at `0x1782b98` writes four words starting at offset 16. The existing observer checks writeback and both copies of the page against its prediction.
+
+The task submits `pmci_service_queue` with handles 145, 146 and 147. The registration returns zero and the scheduler selects `pmci_device_task`. Its first instruction and the second GPIO dispatch remain ahead. This is an exploratory schedule with synthetic inputs. It does not establish PMCI as a logical dependency of HEALTH or prove physical timing.
+
+Run `python3 -B offline/check_gpio_peer_trace.py` for the saved trace and 18 negative controls. The cold replay also checks the three earlier reply branches.

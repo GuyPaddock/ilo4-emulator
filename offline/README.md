@@ -27,7 +27,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Compare the working hold implementation with the archived expectations | `bash offline/verify-replay.sh --worktree .replay-cache/app.elf` |
 | Run application lifecycle regressions | `bash offline/verify-lifecycle.sh .replay-cache/app.elf` |
 | Include kernel and early network checks | `bash offline/verify-lifecycle.sh .replay-cache/app.elf .replay-cache/ilo4_277.bin` |
-| Follow exploratory startup through HEALTH's second GPIO request | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-gpio-reply` |
+| Follow exploratory startup through PMCI queue registration | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-gpio-peer` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
 
