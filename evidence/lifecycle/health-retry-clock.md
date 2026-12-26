@@ -56,6 +56,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-thermal-workers
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-fan-startup
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-fan-retry
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-eeprom-queue
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -180,3 +181,5 @@ Use `--through-peci-domains` for the [second target and CPU activation](peci-dom
 Use `--through-thermal-workers` to follow [CPU and DIMM execution](thermal-workers.md) through drive-temperature activation. Use `--through-fan-startup` for [native fan creation and the first lookup timer](fan-startup.md). The saved checks are `python3 -B offline/check_thermal_workers_trace.py` and `python3 -B offline/check_fan_startup_trace.py`.
 
 Use `--through-fan-retry` to follow the [fan timer return and power-manager dependency](fan-retry.md). Run `python3 -B offline/check_fan_retry_trace.py` for the archived checks alone.
+
+Use `--through-eeprom-queue` to follow the [RTC and EEPROM replies during fan retries](eeprom-queue.md). Run `python3 -B offline/check_eeprom_queue_trace.py` to check the saved queue sequence.

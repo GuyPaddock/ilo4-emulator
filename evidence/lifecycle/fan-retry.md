@@ -26,6 +26,8 @@ In `svcsHost.elf`, the call at `0x100c8` prepares `hostService_VCom` with entry 
 
 **Next observation.** The `svcsILO` messaging task at `0x240a6000` sent an [EEPROM acknowledgement poll](health-rom-reply.md). The same partition 9 worker later [blocked on timer 47](peci-timeout.md). Its last recorded deadline is 20.019 simulated milliseconds after the fan retry, before the next 125 ms fan timer. Neither task resumes in this continuation. Follow that timer and the outstanding request before assuming that publication needs a modeled success. The earlier deadline does not guarantee a wake or a successful response.
 
+The [next replay](eeprom-queue.md) resolves the ownership question. The RTC request is in service and the EEPROM poll with count eight is queued behind it.
+
 **Open dependencies.** Establish whether the `iLOService` entry can be published on this schedule. Even if the services become available, the two platform ranges remain empty on the [modeled reload branch](health-reload.md). No successful directory result or populated thermal table was injected here.
 
 ## Emulator boundaries

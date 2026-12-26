@@ -27,6 +27,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Thermal workers](thermal-workers.md) | [Worker trace](thermal-workers.ndjson.gz) follows CPU and DIMM sleeps, ROM stores and drive-temperature activation. |
 | [Fan startup](fan-startup.md) | [Fan trace](fan-startup.ndjson.gz) connects [semaphore publication](fan-publication.log) to fan ownership, empty record counts and the first lookup retry. |
 | [Fan retry](fan-retry.md) | [Continuation](fan-retry.ndjson.gz) checks native retry timing, persistent semaphore ownership and the power manager’s host-service wait. |
+| [Shared I²C queue](eeprom-queue.md) | [Continuation](eeprom-queue.ndjson.gz) checks RTC and EEPROM reply ownership during 16 more fan retries. |
 
 ## Check the saved runs
 
@@ -47,6 +48,7 @@ python3 -B offline/check_peci_domains_trace.py
 python3 -B offline/check_thermal_workers_trace.py
 python3 -B offline/check_fan_startup_trace.py
 python3 -B offline/check_fan_retry_trace.py
+python3 -B offline/check_eeprom_queue_trace.py
 ```
 
-To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers`, `--through-fan-startup` or `--through-fan-retry` for the later checkpoints. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
+To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers`, `--through-fan-startup`, `--through-fan-retry` or `--through-eeprom-queue` for the later checkpoints. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.

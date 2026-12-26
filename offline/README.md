@@ -36,6 +36,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow exploratory startup through CPU dispatch and drive-temperature activation | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-thermal-workers` |
 | Follow exploratory startup through native fan creation, dispatch and its first lookup wait | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-fan-startup` |
 | Follow the original fan through timer expiry and a second power-manager lookup | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-fan-retry` |
+| Follow the shared I²C worker through both replies and the next poll | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-eeprom-queue` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
 

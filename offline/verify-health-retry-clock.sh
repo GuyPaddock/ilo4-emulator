@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+eeprom_queue=false
+if [[ ${2:-} == --through-eeprom-queue ]]; then
+    eeprom_queue=true
+    set -- "$1" --through-fan-retry
+fi
 fan_retry=false
 if [[ ${2:-} == --through-fan-retry ]]; then
     fan_retry=true
@@ -448,6 +453,10 @@ if [[ $fan_retry == true ]]; then
     probes+=(fan-retry)
     cp offline/fan_retry.py "$scratch/offline/qualification/"
 fi
+if [[ $eeprom_queue == true ]]; then
+    probes+=(eeprom-queue)
+    cp offline/eeprom_queue.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -557,6 +566,10 @@ if [[ $fan_retry == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_power_service.py "$firmware"
 fi
+if [[ $eeprom_queue == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_poll.py "$firmware"
+fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
@@ -565,6 +578,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $eeprom_queue == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_queue_trace.py "$log"
+    fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"
     fi
