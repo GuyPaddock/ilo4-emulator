@@ -40,6 +40,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow the [GPIO backlog and next EEPROM attempt](../evidence/lifecycle/eeprom-cycles.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-eeprom-cycles` |
 | Compare [scheduled CPU and DIMM waits](../evidence/lifecycle/worker-delays.md) with four isolated sleep sites | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-worker-delays` |
 | Trace [two local DHCPv6 sends](../evidence/lifecycle/dhcp6-client.md) through callback and direct return | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-dhcp6-client` |
+| Follow [three client timers and RTC handoff](../evidence/lifecycle/client-timers.md) through EEPROM attempt two | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-client-timers` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
 

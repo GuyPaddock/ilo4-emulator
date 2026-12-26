@@ -20,7 +20,7 @@ Both operation 60 calls use request `0x225787c0`, receiver `0x2637ed00` and the 
 
 The emulator observes the kernel's selected return address and steps its existing exception return instruction when the caller resumes directly. It supplies no send result. The client then arms timer 86 and posts record 87 against it. These handles belong to the client. HEALTH's semaphore 87 belongs to a separate namespace.
 
-A successful supervisor return leaves the second send outstanding. The next checkpoint must track record 85 separately from timer record 87 across task switches. No outside network, address assignment, physical device response or causal link between DHCPv6 and the blocked power-manager lookup has been established. The earlier synthetic board, clock and peripheral inputs still apply.
+A successful supervisor return leaves the second send outstanding. The [next checkpoint](client-timers.md) tracks send record 85 separately from timer record 87 across task switches. No outside network, address assignment, physical device response or causal link between DHCPv6 and the blocked power-manager lookup has been established. The earlier synthetic board, clock and peripheral inputs still apply.
 
 ## Reproduction
 
