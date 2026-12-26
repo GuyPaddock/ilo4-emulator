@@ -1,0 +1,176 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -735 +735 @@
+-                                       poll_limit=retry_deadline if partition == 6 else 0,
++                                       poll_limit=(getattr(interface, "device_limit", 0) or retry_deadline) if partition == 6 else 0,
+@@ -837,0 +838,4 @@
++                import peci_timeout
++                peci_timeout.begin(cpu, interface, turn[-1], len(events))
++            elif hasattr(interface, "timeout") and peci_timeout.check_turn(cpu, interface, active, turn):
++                print("PECI_TIMEOUT", json.dumps(events[interface.begin:]), flush=True)
+@@ -839 +843 @@
+-            assert len(events) - interface.peer_start < 1800
++            assert len(events) - interface.peer_start < (15000 if hasattr(interface, "timeout") else 1800)
+@@ -2367,0 +2372,3 @@
++    timed = hasattr(interface, "timeout")
++    if timed:
++        import peci_timeout
+@@ -2467,0 +2475,4 @@
++    if timed and task == interface.parent:
++        assert entry == 0x17a3f04
++        callback_frame = interface.saved_frame
++        peci_timeout.observe(cpu, guest, interface, events)
+@@ -2742,0 +2754,4 @@
++        if (timed and machine is cpu and current == interface.parent and partition == 6
++                and machine.reg_read(UC_ARM_REG_PC) == 0x200b2fec):
++            peci_timeout.expose_stack(cpu, interface, dram, dram_base, address, access, size, value)
++            return True
+@@ -2815 +2830 @@
+-                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (
++                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or timed and (partition, handle, operation) == (9, 206, 152) or (
+@@ -2840 +2855,5 @@
+-                if gpio_replies and (partition == 14 or (partition, handle, operation) == (8, 143, 152)):
++                if timed and (partition, handle, operation) == (9, 206, 152):
++                    expected = (9, 14, 12)
++                elif timed and partition == 14:
++                    expected = (14, 9, 515)
++                elif gpio_replies and (partition == 14 or (partition, handle, operation) == (8, 143, 152)):
+@@ -3062,0 +3082,4 @@
++        if timed and machine is guest and ((partition == 5 and page - prefix in (0x1f00000, 0x1f14000))
++                                               or (partition == 14 and page - prefix == 0x1f00000)):
++            peci_timeout.map_gpio(cpu, guest, task, partition, page, page - prefix, events)
++            return True
+@@ -3129 +3152,3 @@
+-                    (UC_MEM_READ_UNMAPPED, 0x128, 1))
++                    (UC_MEM_READ_UNMAPPED, 0x128, 1)) or timed and (access, address - page, size) in (
++                    (UC_MEM_WRITE_UNMAPPED, 0x108, 1), (UC_MEM_READ_UNMAPPED, 0x100, 1),
++                    (UC_MEM_READ_UNMAPPED, 0x108, 1), (UC_MEM_READ_UNMAPPED, 0x1e0, 1))
+@@ -3133 +3158 @@
+-                    if size == 1 and (offset == 0x1e8 or 0x120 <= offset < 0x130):
++                    if size == 1 and (offset == 0x1e8 or timed and offset == 0x1e0 or (0x120 <= offset < 0x130 or timed and 0x100 <= offset < 0x110)):
+@@ -3148 +3173 @@
+-                    assert size == 1 and 0x120 <= offset < 0x130
++                    assert size == 1 and (0x120 <= offset < 0x130 or timed and 0x100 <= offset < 0x110)
+@@ -3596 +3621 @@
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+@@ -3612 +3637 @@
+-            if partition in (2, 8, 25, 11, 26, 39, 41, 43, 7):
++            if timed and partition == 49 or partition in (2, 8, 25, 11, 26, 39, 41, 43, 7):
+@@ -3669,0 +3695,6 @@
++        if (timed and machine is cpu and page & ~0x1ffffff != prefix
++                and (partition, handle, operation) in ((9, 191, 59), (25, 236, 152))):
++            assert event_copy is None
++            event_copy = peci_timeout.PeerCopy(cpu, task, ready_tasks, dram_base, dram, address,
++                                               access, size, kernel_pages, partition == 9)
++            return True
+@@ -3707 +3738 @@
+-                if (partition in (1, 8) or gpio_replies and gpio_replies.direct and (partition, handle) == (49, 100) or partition == 2 and handle == 62 or track_smif and (partition, handle) == (26, 89)) and route["name"] == "iLOEvents" and word(desc) == 129:
++                if (timed and (partition, handle) == (34, 131) or partition in (1, 8) or gpio_replies and gpio_replies.direct and (partition, handle) == (49, 100) or partition == 2 and handle == 62 or track_smif and (partition, handle) == (26, 89)) and route["name"] == "iLOEvents" and word(desc) == 129:
+@@ -3811,0 +3843,2 @@
++            if timed and partition == 34:
++                clients = (*clients, 49)
+@@ -3813 +3846 @@
+-            if ready_tasks[remote] in (2, 5, 25, 11, 26, 39, 41, 43, 7):
++            if timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (2, 5, 25, 11, 26, 39, 41, 43, 7):
+@@ -3835 +3868,2 @@
+-                    remote_prefix = {8: 0x18000000, 18: 0xa000000}[ready_tasks[remote]]
++                    remote_prefix = (health_payload[0] & ~0x1ffffff if timed and health_payload else
++                                     {8: 0x18000000, 18: 0xa000000}[ready_tasks[remote]])
+@@ -3849 +3883 @@
+-            elif ready_tasks[remote] == 8:
++            elif ready_tasks[remote] == 8 or timed and ready_tasks[remote] == 49 and health_payload:
+@@ -3883,0 +3918,3 @@
++                if timed and partition == 34:
++                    events.append(dict(event="BLACKBOX reply progress", task=task, tx=tx, rx=rx,
++                                       count=count, capacity=capacity))
+@@ -3944,0 +3982,3 @@
++                if timed:
++                    events.append(dict(event="queued BLACKBOX delivery", task=task, tx=prior_tx, rx=prior_rx,
++                                       source=source, length=length, digest=hashlib.sha256(sent).hexdigest()))
+@@ -3956 +3996 @@
+-            assert ready_tasks[sender] == 8 and ready_tasks[task] == 34
++            assert (ready_tasks[sender] == 8 or timed and ready_tasks[sender] == 49) and ready_tasks[task] == 34
+@@ -3960 +4000,3 @@
+-            assert address == 0x18000000 + word(tx + 36)
++            sender_prefix = {8: 0xc000000, 49: 0x8000000}[ready_tasks[sender]] if timed else 0x18000000
++            assert address == sender_prefix + word(tx + 36)
++            assert not timed or address == cpu.reg_read(UC_ARM_REG_R9)
+@@ -3968 +4010 @@
+-            health_payload = (0x18000000 + pointer, length, rx, tx)
++            health_payload = ((address & ~0x1ffffff) + pointer, length, rx, tx)
+@@ -4838,0 +4881 @@
++                first_write = None
+@@ -5716 +5759 @@
+-            if after_rdp_reply and partition in (2, 25) and (handle, operation) == (1, 168):
++            if after_rdp_reply and (partition in (2, 25) or timed and task == interface.parent) and (handle, operation) == (1, 168):
+@@ -5847,0 +5891,2 @@
++            if timed and task == interface.parent and (handle, operation) in ((2, 61), (2, 190)):
++                peci_timeout.boundary(cpu, interface, handle, operation, events)
+@@ -5911 +5956,3 @@
+-                if gpio_replies and (partition == 14 or (partition, handle, operation) == (8, 143, 152)):
++                if timed and partition == 9 and handle == 206:
++                    events.append(dict(event="RTC GPIO request", task=task, payload=service_copy.payload.hex()))
++                if gpio_replies and ((partition == 14 and not timed) or (partition, handle, operation) == (8, 143, 152)):
+@@ -6038 +6085 @@
+-                elif following_gpio and (partition, handle, operation) in ((7, 58, 152), (34, 131, 152)):
++                elif following_gpio and (partition, handle, operation) in ((7, 58, 152), (34, 131, 152), (45,87,152)):
+@@ -6042 +6089,8 @@
+-                    assert word(task + 0x158) == 21 and ((handle, operation) == (1, 56) or operation == 153)
++                    assert word(task + 0x158) == 21
++                    if timed and (partition, handle, operation) == (25, 172, 152):
++                        server = word(word(object_record(handle) + 32) + 16)
++                        assert word(task + 0x124) == request and word(request + 40) == 127
++                        assert word(request + 60) & ~3 == server + 12
++                        events.append(dict(event="I2C client queued during PECI wait", task=task, request=request))
++                    else:
++                        assert (handle, operation) == (1, 56) or operation == 153
+@@ -6079,0 +6134,2 @@
++                    if timed and interface.frame_page is not None:
++                        peci_timeout.retire_stack(cpu, interface, selected, events)
+@@ -6328,0 +6385,4 @@
++                    if timed and ready_tasks.get(selected) == 43 and bytes(
++                            cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"evt_update_task":
++                        assert word(selected + 28) in (0x13164, 0x1780a28)
++                        expected_priority = 63
+@@ -6444,0 +6505,4 @@
++                if timed and task == interface.parent:
++                    assert (handle, operation, ready_tasks[selected]) == (4, 33, 6)
++                    peci_timeout.cleanup(cpu, interface, events)
++                    return events
+@@ -6680 +6744 @@
+-                    assert ready_tasks[owner] == 8 and 0 < reply_bytes == health_reply_size
++                    assert (ready_tasks[owner] == 8 or timed and ready_tasks[owner] == 49) and 0 < reply_bytes == health_reply_size
+@@ -7155,3 +7219,3 @@
+-                        if partition in (2, 11, 26, 39, 41, 43, 7):
+-                            assert provider_clients is not None and handle in {2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
+-                            events.append(dict(event="resumed client BLACKBOX delivery", task=task, worker=owner,
++                        if timed and partition == 49 or partition in (2, 11, 26, 39, 41, 43, 7):
++                            assert provider_clients is not None and handle in {49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
++                            events.append(dict(event="PMCI BLACKBOX delivery" if partition == 49 else "resumed client BLACKBOX delivery", task=task, worker=owner,
+@@ -7169 +7233 @@
+-                    if partition in (2, 5, 25, 11, 26, 39, 41, 43, 7):
++                    if timed and partition == 49 or partition in (2, 5, 25, 11, 26, 39, 41, 43, 7):
+@@ -7362,0 +7427,9 @@
++                        if timed:
++                            endpoint = word(object_record(handle) + 32)
++                            server = word(endpoint + 16)
++                            if word(server + 12) & ~63 == request:
++                                assert word(server + 16) == endpoint and word(request + 60) & ~3 == server + 12
++                                assert word(task + 0x124) == request and word(request + 40) == 127
++                                assert word(task + 0x158) == 21 and word(request + 32) << 9 & 0xffffffff == task
++                                events.append(dict(event="PECI feeder queue root", task=task, request=request))
++                                return events
+@@ -7363,0 +7437,6 @@
++                        return events
++                    if timed and (partition, handle, operation) == (33, 106, 152):
++                        peer = word(request + 40)
++                        assert word(peer + 40) == request and word(peer + 32) << 9 & 0xffffffff == selected
++                        assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"beacon_service"
++                        events.append(dict(event="beacon service paired", task=task, tx=request, rx=peer))
+@@ -7406 +7485 @@
+-            if after_rdp_reply and partition in (2, 25) and (handle, operation) == (1, 168):
++            if after_rdp_reply and (partition in (2, 25) or timed and task == interface.parent) and (handle, operation) == (1, 168):
+@@ -7408 +7487 @@
+-                events.append(dict(event="provider callback return", task=task, operation=operation, pc=target,
++                events.append(dict(event="HEALTH callback return" if timed and task == interface.parent else "provider callback return", task=task, operation=operation, pc=target,

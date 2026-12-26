@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+peci_timeout=false
+if [[ ${2:-} == --through-peci-timeout ]]; then
+    peci_timeout=true
+    set -- "$1" --through-peci-wait
+fi
 peci_wait=false
 if [[ ${2:-} == --through-peci-wait ]]; then
     peci_wait=true
@@ -403,6 +408,10 @@ if [[ $peci_wait == true ]]; then
     probes+=(peci-wait)
     cp offline/peci_wait.py "$scratch/offline/qualification/"
 fi
+if [[ $peci_timeout == true ]]; then
+    probes+=(peci-timeout)
+    cp offline/peci_timeout.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -504,6 +513,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $peci_timeout == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_peci_timeout_trace.py "$log"
+    fi
     if [[ $peci_wait == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_peci_wait_trace.py "$log"
     fi

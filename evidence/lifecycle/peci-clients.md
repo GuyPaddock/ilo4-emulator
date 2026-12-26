@@ -10,7 +10,7 @@ The monitor uses handle 166 from its earlier `romchf_service` lookup. The destin
 
 The monitor sends command 21 followed by zeros in a 20-byte request. At HEALTH PC `0x866e0` the caller specifies 276 bytes for the response and has cleared 280 bytes of stack storage. The ROM worker presents 280 bytes. The kernel copy observer checks the declared length and actual transfer separately. The first three returned words are `21, 0, 0xffffffff`. At `0x866f4` the transport succeeded. The caller takes the third word as its result and follows the negative-result branch to the five-second retry call at `0x2e4f0`. Timer 186 has exactly `5 << 32` remaining in Q32 units. This is a service retry, unrelated to fan damping.
 
-While that exchange proceeds, the scheduler selects the feeder at `0x2f3d0`. Its stack pointer drops by 32 bytes. Its first call reaches `0x8a868` with return address `0x2f40c`. It obtains BLACKBOX handle 184, receives status 138 for the separate `BB_VCOM_MSG_Q` lookup and queues a request on the BLACKBOX endpoint. The replay checks the pending node's owner, parent and backlink. Delivery remains open.
+While that exchange proceeds, the scheduler selects the feeder at `0x2f3d0`. Its stack pointer drops by 32 bytes. Its first call reaches `0x8a868` with return address `0x2f40c`. It obtains BLACKBOX handle 184, receives status 138 for the separate `BB_VCOM_MSG_Q` lookup and queues a request on the BLACKBOX endpoint. The replay checks the pending node's owner, parent and backlink. The [timeout continuation](peci-timeout.md) observes delivery.
 
 PJFS returns 28 bytes for the directory query. The initial `i:/vol0/cfg/cpu.bin` request receives transport status zero but reply fields `0xffffffff, 0xffffffff, 2, 0`. This describes the simulated filesystem only. The parent prepares a 12-byte command-4 request to xeplat with room for a 40-byte reply. The client checkpoint ends before dispatch.
 
@@ -31,7 +31,7 @@ HEALTH then issues nine more PJFS requests in the emulator. Commands 18, 8, 8, 1
 
 ## Next dependency
 
-Follow native timer delivery with no modeled device completion. Check which request wins, how its sibling is withdrawn and whether HEALTH restores priority before another transaction. A device-success branch needs independent evidence for the register contents and completion signal. No native fan task or PWM output has been reached on this path.
+The [timeout continuation](peci-timeout.md) follows timer delivery, withdrawal of the device request and priority restoration. A device-success branch needs independent evidence for the register contents and completion signal. No native fan task or PWM output has been reached on this path.
 
 ## Reproduce
 
