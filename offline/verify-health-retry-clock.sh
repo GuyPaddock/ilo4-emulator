@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+gpio_second=false
+if [[ ${2:-} == --through-gpio-second ]]; then
+    gpio_second=true
+    set -- "$1" --through-gpio-peer
+fi
 gpio_peer=false
 if [[ ${2:-} == --through-gpio-peer ]]; then
     gpio_peer=true
@@ -359,6 +364,9 @@ fi
 if [[ $gpio_peer == true ]]; then
     probes+=(gpio-peer)
 fi
+if [[ $gpio_second == true ]]; then
+    probes+=(gpio-second)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -460,6 +468,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $gpio_second == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_gpio_second_trace.py "$log"
+    fi
     if [[ $gpio_peer == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_gpio_peer_trace.py "$log"
     fi

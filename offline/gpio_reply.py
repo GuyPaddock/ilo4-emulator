@@ -62,7 +62,7 @@ class Replies:
         else:
             expected = bytes(515)
             if partition == 8:
-                assert self.read and not self.direct
+                assert self.read and self.direct == (self.index == 6)
                 expected = bytes([0, self.sample]) + bytes(513)
                 parent = self.interface
                 compare_pages(cpu, self.pages)
@@ -74,8 +74,18 @@ class Replies:
             self.index += 1
         self.reply = not self.reply
 
+    def begin_followup(self, cpu: Uc) -> None:
+        """Predict the second reply from a separate synthetic register sample."""
+        assert self.direct and self.reply and self.index == 6 and self.read and self.sample == 0
+        self.interface.snapshot = self.interface.page.expected(cpu, [])
+        self.read = False
+        self.sample = 0x5A
+
     def map_byte(self, cpu: Uc, guest: Uc, page: int, task: int, events: list[dict]) -> None:
-        assert self.reply and not self.read and self.sequence[self.index] == (8, self.interface.packet)
+        packet = FOLLOWUP if self.direct else self.interface.packet
+        assert self.reply and not self.read and self.sequence[self.index] == (8, packet)
+        assert self.interface.page.data(cpu, self.interface.body, 12) == packet
+        register = 0x40 + int(self.direct)
         parent = self.interface
         compare_pages(cpu, parent.snapshot)
         self.pages = parent.page.expected(cpu, [
@@ -84,9 +94,9 @@ class Replies:
 
         def read(machine, offset, width, data):
             pc = machine.reg_read(UC_ARM_REG_PC)
-            assert not self.read and (pc, offset, width) == (0x100F4, 0x40, 1)
+            assert not self.read and (pc, offset, width) == (0x100F4, register, 1)
             self.read = True
-            events.append(dict(event="modeled GPIO byte read", task=task, pc=pc, physical=0x80000040,
+            events.append(dict(event="modeled GPIO byte read", task=task, pc=pc, physical=0x80000000 + register,
                                width=width, value=self.sample))
             return self.sample
 

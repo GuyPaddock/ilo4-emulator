@@ -46,6 +46,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-index
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-reply
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-peer
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-second
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -154,3 +155,5 @@ Use `--through-gpio-queue` for [two GPIO snapshots and the intervening BLACKBOX 
 Use `--through-gpio-index` for the [two retry inputs](gpio-index.md) and `--through-gpio-reply` for the exploratory HEALTH byte comparison. Check the archived traces with `python3 -B offline/check_gpio_index_trace.py` and `python3 -B offline/check_gpio_reply_trace.py`.
 
 Use `--through-gpio-peer` for [PMCI service queue registration](gpio-index.md#peer-registration) on the zero-byte continuation. Check the saved run with `python3 -B offline/check_gpio_peer_trace.py`.
+
+Use `--through-gpio-second` for the [second HEALTH reply](gpio-index.md#second-health-reply) and `python3 -B offline/check_gpio_second_trace.py` to check the recorded events.

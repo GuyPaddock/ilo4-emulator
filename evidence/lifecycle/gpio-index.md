@@ -19,7 +19,7 @@ A [further continuation](gpio-reply.ndjson.gz) branches from this point three ti
 
 1. The brownout task requeues twice using the same request record before blocking. GPIO handles those two calls, then partition 49, HEALTH, BLACKBOX and partition 25. The idle task's separate board operation uses the existing model for offset 4.
 2. HEALTH's `e10301000000000000000000` causes a byte read at `0x80000040`, PC `0x100f4`. The three inputs are `0xa5`, `0xff` and zero. The entire saved HEALTH page is checked before the read and after the kernel reply. The emulator predicts the completed length of 515 at descriptor offset 44 and the sample at reply offset 1. The native copy supplies those bytes. A zero input alone would leave the pre-zeroed sample indistinguishable from an untouched byte.
-3. The kernel eventually resumes HEALTH at `0x1780a28` with R0 zero. HEALTH reuses its buffer and sends `e10301010000000000000000`. A receive is now posted, so the kernel copies the packet immediately. HEALTH blocks for the reply and the scheduler selects BLACKBOX. This is the endpoint. The second packet has been delivered but has yet to execute in GPIO's dispatcher.
+3. The kernel eventually resumes HEALTH at `0x1780a28` with R0 zero. HEALTH reuses its buffer and sends `e10301010000000000000000`. A receive is now posted, so the kernel copies the packet immediately. HEALTH blocks for the reply and the scheduler selects BLACKBOX. This is the three-input comparison endpoint. The second packet has been delivered but has yet to execute in GPIO's dispatcher.
 
 The second packet is identical across the three sample values. The traces establish this particular control-flow result. They do not exclude later effects on platform configuration or thermal behavior. Continuous startup has yet to reach the fan constructor.
 
@@ -31,6 +31,7 @@ Use the [standard stock replay environment](health-retry-clock.md). The longer c
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-index
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-reply
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-peer
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-second
 python3 -B offline/check_gpio_index_trace.py
 python3 -B offline/check_gpio_reply_trace.py
 ```
@@ -43,6 +44,16 @@ The [37-event continuation](gpio-peer.ndjson.gz) follows only the zero-byte bran
 
 Treating handle 258 as a direct region left the emulator unable to service the first store. The native slot holds a reference to a different object. The replay follows the same checked reference path used by the log worker. It verifies ownership, the initially empty translation, reciprocal binding and the full coarse table. The native mapping binds source handle 145 to local page `0x6b000`. The ARM store at `0x1782b98` writes four words starting at offset 16. The existing observer checks writeback and both copies of the page against its prediction.
 
-The task submits `pmci_service_queue` with handles 145, 146 and 147. The registration returns zero and the scheduler selects `pmci_device_task`. Its first instruction and the second GPIO dispatch remain ahead. This is an exploratory schedule with synthetic inputs. It does not establish PMCI as a logical dependency of HEALTH or prove physical timing.
+The task submits `pmci_service_queue` with handles 145, 146 and 147. The registration returns zero and the scheduler selects `pmci_device_task`. This checkpoint ends before the device task starts. This is an exploratory schedule with synthetic inputs. It does not establish PMCI as a logical dependency of HEALTH or prove physical timing.
 
 Run `python3 -B offline/check_gpio_peer_trace.py` for the saved trace and 18 negative controls. The cold replay also checks the three earlier reply branches.
+
+## Second HEALTH reply
+
+The [79-event continuation](gpio-second.ndjson.gz) starts at the PMCI selection. It retains the synthetic zero from the first HEALTH read. Stock instructions in `pmci_device_task` use the shared `iLOEvents` reference on handle 100. The sender descriptor is type 129 with length 40 and zero consumed bytes. The earlier observer expected type 1. The existing single-descriptor observer verifies the paired records, cursor movements, unchanged source page and predicted destination page.
+
+The device task blocks on handle 151 and `pmci_device_poll` waits on handle 155. Their references resolve to opposite ends of the same pair. The replay checks the pending send's untagged queue head and tagged backlink separately. Statuses 202 and 225 occur on earlier calls and are retained without assigning error meanings. The PMCI parent suspends itself and the native scheduler selects GPIO.
+
+The emulator supplies `0x5a` at physical byte `0x80000041` to distinguish the copied value from an unchanged zero. GPIO reads it at PC `0x100f4`. The native 515-byte reply places the sample at offset 1 and advances the descriptor cursor by 16. The observer verifies the HEALTH page and the return of its original request record. Operation 66 returns zero. HEALTH is runnable with state zero while GPIO remains current. No HEALTH instruction after this reply has been observed at this checkpoint.
+
+Run `python3 -B offline/check_gpio_second_trace.py` for the archive and 17 negative controls. The synthetic values do not identify physical register contents or establish a thermal effect.

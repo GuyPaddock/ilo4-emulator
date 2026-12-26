@@ -15,8 +15,9 @@ For the GPIO runs, [verify-health-retry-clock.sh](../../offline/verify-health-re
 | [HEALTH interface](health-interface.md) | HEALTH queues a GPIO request. |
 | [GPIO queue](gpio-queue.md) | [Queue trace](gpio-queue.ndjson.gz) shows VRD paired with GPIO while five callers wait. |
 | [Indexed read](gpio-index.md) | [Index comparison](gpio-index.ndjson) contrasts all-zero reads with a synthetic sequence that lets the queue advance. |
-| [First HEALTH reply](gpio-index.md#healths-byte-read) | [Reply trace](gpio-reply.ndjson.gz) follows three synthetic inputs through delivery of HEALTH's second request. Its handler has yet to execute. |
+| [First HEALTH reply](gpio-index.md#healths-byte-read) | [Reply trace](gpio-reply.ndjson.gz) follows three synthetic inputs through delivery of HEALTH's second request. This comparison stops before the handler runs. |
 | [Peer registration](gpio-index.md#peer-registration) | [PMCI trace](gpio-peer.ndjson.gz) follows the zero-byte branch through the switch to the device task. |
+| [Second HEALTH reply](gpio-index.md#second-health-reply) | [Second trace](gpio-second.ndjson.gz) checks PMCI handoffs and the GPIO response that makes HEALTH runnable. |
 
 ## Check the saved runs
 
@@ -27,6 +28,7 @@ python3 -B offline/check_gpio_queue_trace.py
 python3 -B offline/check_gpio_index_trace.py
 python3 -B offline/check_gpio_reply_trace.py
 python3 -B offline/check_gpio_peer_trace.py
+python3 -B offline/check_gpio_second_trace.py
 ```
 
-To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply` or `--through-gpio-peer`. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
+To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer` or `--through-gpio-second`. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.

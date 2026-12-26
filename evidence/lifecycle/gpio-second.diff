@@ -1,0 +1,49 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -809,5 +809,10 @@
+                 interface.peer_start = len(events)
+-            elif partition == 49 and turn[-1]["event"] == "service queue registration reply":
++            elif not hasattr(interface, "device_start") and partition == 49 and turn[-1]["event"] == "service queue registration reply":
+                 import json
+                 print("GPIO_PEER", json.dumps(events[interface.peer_start:]), flush=True)
++                interface.device_start = len(events)
++                interface.replies.begin_followup(cpu)
++            elif partition == 14:
++                assert turn[-1]["event"] == "HEALTH second GPIO response available"
++                print("GPIO_SECOND", json.dumps(events[interface.device_start:]), flush=True)
+                 interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3012,2 +3017,2 @@
+-        if gpio_replies and gpio is not None and machine is guest and address == prefix + 0x1f00040:
++        if gpio_replies and gpio is not None and machine is guest and address == prefix + 0x1f00040 + int(gpio_replies.direct):
+             assert current == task and page_descriptor(cpu, page) == 0x80000ff2
+@@ -3632,3 +3637,3 @@
+                 route = provider_clients.resolve(cpu, task, handle)
+-                if (partition in (1, 8) or partition == 2 and handle == 62 or track_smif and (partition, handle) == (26, 89)) and route["name"] == "iLOEvents" and word(desc) == 129:
++                if (partition in (1, 8) or gpio_replies and gpio_replies.direct and (partition, handle) == (49, 100) or partition == 2 and handle == 62 or track_smif and (partition, handle) == (26, 89)) and route["name"] == "iLOEvents" and word(desc) == 129:
+                     from provider_syslog import ShortEvent
+@@ -7170,3 +7175,3 @@
+                         return events
+-                    if after_rdp_reply and (partition, handle, operation) in ((49, 102, 152), (11, 110, 152)):
++                    if after_rdp_reply and (partition, handle, operation) in ((49, 102, 152), (11, 110, 152), (49, 151, 152)):
+                         # Unlike a posted receive, a pending send is linked on the remote endpoint.
+@@ -7186,3 +7191,7 @@
+                         else:
+-                            assert word(remote + 12) == request | 1
++                            if handle == 151:
++                                assert gpio_replies and gpio_replies.direct
++                                assert word(remote + 12) == request
++                            else:
++                                assert word(remote + 12) == request | 1
+                             assert word(request + 60) == (remote + 12) | 1
+@@ -7621,2 +7630,11 @@
+                                    operation=operation, resume=resume, status=result, r3=output))
++            if partition == 14 and gpio_replies and gpio_replies.direct and gpio_replies.index == 7:
++                assert (handle, operation, result) == (53, 66, 0)
++                client = interface.parent
++                record = word(client + 0x118)
++                assert record == gpio_replies.clients[8]["request"] and word(record + 40) == 0
++                assert word(client + 0x158) == 0 and word(0x203b5b4c) == task
++                events.append(dict(event="HEALTH second GPIO response available", task=client,
++                                   request=record, running=task, state=word(client + 0x158)))
++                return events
+             if provider_posts is not None and partition == 25 and after_rdp_reply and frame_rows is None and result == 0:
