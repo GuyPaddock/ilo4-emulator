@@ -1,0 +1,75 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -759 +759 @@
+-                assert (poll["writes"], poll["reads"]) == (1, 128)
++                assert (poll["writes"], poll["reads"]) == (1, poll["requested"])
+@@ -815 +815,2 @@
+-            elif partition == 14:
++            elif not hasattr(interface, "scan") and partition == 14:
++                from gpio_scan import Scan
+@@ -817,0 +819,4 @@
++                interface.scan = Scan(interface.replies)
++                interface.scan_start = len(events)
++            elif turn[-1]["event"] == "PECI monitor ready":
++                print("GPIO_SCAN", json.dumps(events[interface.scan_start:]), flush=True)
+@@ -819 +824 @@
+-            assert partition != 14 and len(events) - interface.peer_start < 500
++            assert len(events) - interface.peer_start < 1024
+@@ -2345,0 +2351 @@
++    scan = getattr(interface, "scan", None)
+@@ -2814 +2820 @@
+-                    expected = gpio_replies.expected(operation)
++                    expected = (scan or gpio_replies).expected(operation)
+@@ -3017 +3023,6 @@
+-        if gpio_replies and gpio is not None and machine is guest and address == prefix + 0x1f00040 + int(gpio_replies.direct):
++        if scan and gpio is not None and machine is guest and scan.phase == "delivered" and address & ~4095 == prefix + 0x1f00000:
++            assert current == task and page_descriptor(cpu, page) == 0x80000ff2
++            assert access == UC_MEM_READ_UNMAPPED and size == 1
++            scan.bind_byte(cpu, guest, page, task, events)
++            return True
++        if not scan and gpio_replies and gpio is not None and machine is guest and address == prefix + 0x1f00040 + int(gpio_replies.direct):
+@@ -3031 +3042,3 @@
+-                assert struct.unpack("<3I", cpu.mem_read(location, 12)) == (2785, 0, 128)
++                count = 2 if scan else 128
++                assert not scan or scan.phase == "indexed" and tags
++                assert struct.unpack("<3I", cpu.mem_read(location, 12)) == (2785, 0, count)
+@@ -3033 +3046 @@
+-                            pc=machine.reg_read(UC_ARM_REG_PC), requested=128, reads=0, writes=0, value=0)
++                            pc=machine.reg_read(UC_ARM_REG_PC), requested=count, reads=0, writes=0, value=0)
+@@ -3035 +3048 @@
+-                    assert poll["pc"] == 0x10a9c
++                    assert poll["pc"] == (0x10a68 if scan else 0x10a9c)
+@@ -3041 +3054 @@
+-                    assert poll["writes"] == 1 and uc.reg_read(UC_ARM_REG_R7) == poll["reads"] < (128 if tags else 2)
++                    assert poll["writes"] == 1 and uc.reg_read(UC_ARM_REG_R7) == poll["reads"] < (count if tags else 2)
+@@ -4362,0 +4376,2 @@
++    if scan and task == interface.parent:
++        scan.observe(cpu, guest, prefix, events)
+@@ -5731 +5746,3 @@
+-                    if gpio_replies:
++                    if scan:
++                        scan.sending(cpu, guest, prefix)
++                    elif gpio_replies:
+@@ -5823 +5840 @@
+-                    gpio_replies.complete(cpu, service_copy, events)
++                    (scan or gpio_replies).complete(cpu, service_copy, events)
+@@ -7176 +7193 @@
+-                    if after_rdp_reply and (partition, handle, operation) in ((49, 102, 152), (11, 110, 152), (49, 151, 152)):
++                    if after_rdp_reply and (partition, handle, operation) in ((49, 102, 152), (11, 110, 152), (49, 151, 152), (49, 168, 152)):
+@@ -7192 +7209 @@
+-                            if handle == 151:
++                            if handle in (151, 168):
+@@ -7631 +7648,7 @@
+-            if partition == 14 and gpio_replies and gpio_replies.direct and gpio_replies.index == 7:
++            if scan and task == interface.parent and operation == 54 and handle in {c.handle for c in interface.children.values()}:
++                child, = [c for c in interface.children.values() if c.handle == handle]
++                assert child.name == "PECI SMBIOS update monitor" and child.activated and result == 0
++                assert scan.index == 7 and scan.consumed and word(0x203b5b4c) == task
++                events.append(dict(event="PECI monitor ready", parent=task, **child.fields()))
++                return events
++            if not scan and partition == 14 and gpio_replies and gpio_replies.direct and gpio_replies.index == 7:
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -22 +22 @@
+-ENTRIES = {"eh_intf_servicer": 0x2A480, "eh_intf_daemon": 0x2A560}
++ENTRIES = {"eh_intf_servicer": 0x2A480, "eh_intf_daemon": 0x2A560, "PECI SMBIOS update monitor": 0x2E4DC}

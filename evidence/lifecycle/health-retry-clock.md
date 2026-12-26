@@ -47,6 +47,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-reply
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-peer
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-second
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-scan
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -157,3 +158,5 @@ Use `--through-gpio-index` for the [two retry inputs](gpio-index.md) and `--thro
 Use `--through-gpio-peer` for [PMCI service queue registration](gpio-index.md#peer-registration) on the zero-byte continuation. Check the saved run with `python3 -B offline/check_gpio_peer_trace.py`.
 
 Use `--through-gpio-second` for the [second HEALTH reply](gpio-index.md#second-health-reply) and `python3 -B offline/check_gpio_second_trace.py` to check the recorded events.
+
+Use `--through-gpio-scan` for [HEALTH resumption and PECI monitor activation](gpio-index.md#health-resumes-and-activates-the-peci-monitor). Run `python3 -B offline/check_gpio_scan_trace.py` to verify the recording without Unicorn.

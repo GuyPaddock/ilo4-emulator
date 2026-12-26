@@ -32,6 +32,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-reply
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-peer
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-second
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-scan
 python3 -B offline/check_gpio_index_trace.py
 python3 -B offline/check_gpio_reply_trace.py
 ```
@@ -57,3 +58,22 @@ The device task blocks on handle 151 and `pmci_device_poll` waits on handle 155.
 The emulator supplies `0x5a` at physical byte `0x80000041` to distinguish the copied value from an unchanged zero. GPIO reads it at PC `0x100f4`. The native 515-byte reply places the sample at offset 1 and advances the descriptor cursor by 16. The observer verifies the HEALTH page and the return of its original request record. Operation 66 returns zero. HEALTH is runnable with state zero while GPIO remains current. No HEALTH instruction after this reply has been observed at this checkpoint.
 
 Run `python3 -B offline/check_gpio_second_trace.py` for the archive and 17 negative controls. The synthetic values do not identify physical register contents or establish a thermal effect.
+
+## HEALTH resumes and activates the PECI monitor
+
+The [scan trace](gpio-scan.ndjson.gz) starts with GPIO still running. BLACKBOX reuses its pending record for a different 12-byte request. It asks for **two** indexed samples at `0x800000b8`. GPIO clears the index at PC `0x10a68`, reads two synthetic tags and replies. The VRD comparison still requires 128 samples on its indexed branch.
+
+Stock HEALTH resumes at `0x1780a28` and reads the second sample, `0x5a`, at `0x84800`. Six more direct requests follow. Each includes a 12-byte packet and a 515-byte reply. The observer checks both task identities, the paired request records, the reply page, and the caller's byte load before admitting the next request.
+
+| Request index | Physical byte address | Emulator input |
+| --- | --- | --- |
+| 0 | `0x80000040` | Zero branch of the earlier three-way comparison |
+| 1 | `0x80000041` | `0x5a` from the preceding checkpoint |
+| 2–3 | `0x80000042–43` | Zero |
+| 4–7 | `0x80000060–63` | Zero |
+
+The firmware chooses the addresses. The [observer](../../offline/gpio_scan.py) checks those addresses against the exploratory run and supplies the bytes. Their physical values and significance for platform selection are unknown. The trace proves neither that GPIO values cause task creation nor that they indicate fan presence.
+
+HEALTH prepares `PECI SMBIOS update monitor` in state 4 with handle 152 and entry `0x2e4dc`. The address-space handler receives four references and replies. Operation 54 succeeds, leaving the child in state 0 at priority 127 while its parent still runs. This endpoint precedes child execution, fan construction and PWM dispatch.
+
+Run `python3 -B offline/check_gpio_scan_trace.py` for the 549 archived events, including 28 switches and their matching resumes. The checker rejects 18 altered copies. Earlier checkpoints remain selectable.
