@@ -49,6 +49,8 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-second
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-gpio-scan
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-start
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-clients
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-wait
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -163,3 +165,5 @@ Use `--through-gpio-second` for the [second HEALTH reply](gpio-index.md#second-h
 Use `--through-gpio-scan` for [HEALTH resumption and PECI monitor activation](gpio-index.md#health-resumes-and-activates-the-peci-monitor). Run `python3 -B offline/check_gpio_scan_trace.py` to verify the recording without Unicorn.
 
 Use `--through-peci-start` for [monitor execution and PECI feeder activation](peci-start.md). Verify the saved continuation with `python3 -B offline/check_peci_start_trace.py`.
+
+Use `--through-peci-clients` to stop at the prepared platform request or `--through-peci-wait` for the [first IODPECI wait](peci-clients.md). Check the recordings with `python3 -B offline/check_peci_clients_trace.py` and `python3 -B offline/check_peci_wait_trace.py`.

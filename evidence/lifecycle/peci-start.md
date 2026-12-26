@@ -24,4 +24,4 @@ The emulator checks the page descriptors and restricts the model to these access
 
 Run `python3 -B offline/check_peci_start_trace.py` from the repository root to check 92 saved events against the preceding monitor identity and reject 17 altered copies. For fresh ARM execution use [the cold replay](health-retry-clock.md) with `--through-peci-start`.
 
-A separate exploratory continuation encountered a HEALTH request for `i:/vol0/cfg` through the PJFS worker. Follow that transfer and the feeder's first dispatch next. The checkpoint makes no assumption about the directory contents or the result of the request.
+The [client and device continuations](peci-clients.md) follow the first feeder dispatch, PJFS requests, platform-name copy and device wait.

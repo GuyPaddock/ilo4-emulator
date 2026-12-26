@@ -1,0 +1,39 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -827,2 +827,11 @@
+-            elif turn[-1]["event"] == "HEALTH xeplat request prepared":
+-                print("PECI_CLIENTS", json.dumps(events[interface.clients_start:]), flush=True)
++                interface.peci_control, = (r["value"] for r in events[interface.peci_start:]
++                                           if r["event"] == "PECI simulated store" and r["physical"] == 0x8000040C)
++            elif any(r["event"] == "HEALTH xeplat request prepared" for r in turn):
++                start, = (i for i, r in enumerate(turn) if r["event"] == "HEALTH xeplat request prepared")
++                interface.wait_start = len(events) - len(turn) + start + 1
++                print("PECI_CLIENTS", json.dumps(events[interface.clients_start:interface.wait_start]), flush=True)
++            elif any(r["event"] == "HEALTH platform name copied" for r in turn):
++                assert active == health and health_platform_reply is not None
++                health_platform_reply = None
++            elif turn[-1]["event"] == "HEALTH IODPECI wait":
++                print("PECI_WAIT", json.dumps(events[interface.wait_start:]), flush=True)
+@@ -2380 +2389,5 @@
+-        health_platform_reply.observe_reads(cpu, guest, prefix, task, events)
++        if peci:
++            from peci_wait import observe_name
++            observe_name(cpu, guest, prefix, task, health_platform_reply, events)
++        else:
++            health_platform_reply.observe_reads(cpu, guest, prefix, task, events)
+@@ -3049,0 +3063,5 @@
++        if peci and task == interface.parent and machine is guest and address == prefix + 0x1f00404:
++            from peci_wait import bind
++            assert current == task and access == UC_MEM_WRITE_UNMAPPED and size == 4
++            bind(cpu, guest, page, task, interface.peci_control, events)
++            return True
+@@ -4678,2 +4696,2 @@
+-                    return events
+-                if fyi is None:
++                    assert shared_fyi and page_descriptor(cpu, prefix + 0x1BF000) == shared_fyi[0] | 0xFF2
++                elif fyi is None:
+@@ -7225,0 +7244,4 @@
++                        if peci and task == interface.parent and (handle, operation) == (191, 153):
++                            from peci_wait import wait
++                            events.append(wait(cpu, task, selected))
++                            return events

@@ -1,0 +1,70 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -825,0 +826,3 @@
++                interface.clients_start = len(events)
++            elif turn[-1]["event"] == "HEALTH xeplat request prepared":
++                print("PECI_CLIENTS", json.dumps(events[interface.clients_start:]), flush=True)
+@@ -827 +830 @@
+-            assert len(events) - interface.peer_start < 1024
++            assert len(events) - interface.peer_start < 1800
+@@ -2802,0 +2806 @@
++                peci and (partition, handle, operation) == (8, 166, 152)) or (
+@@ -2846 +2850,5 @@
+-                            assert ready_tasks[client] in (5, 9, 23, 24, 29)
++                            if peci and ready_tasks[client] == 8:
++                                assert interface.children[client].name == "PECI SMBIOS update monitor"
++                                assert bytes(cpu.mem_read(word(task + 0xc4), word(task + 0xc8))) == b"romchf_service_TASK"
++                            else:
++                                assert ready_tasks[client] in (5, 9, 23, 24, 29)
+@@ -2847,0 +2856,3 @@
++                if peci and (partition, handle, operation) == (8, 166, 152):
++                    assert interface.children[task].name == "PECI SMBIOS update monitor"
++                    expected = (8, 22, 20)
+@@ -2850,0 +2862,12 @@
++                if expected == (8, 22, 20):
++                    assert service_copy.sender == task
++                    worker = service_copy.receiver
++                    assert bytes(cpu.mem_read(word(worker + 0xc4), word(worker + 0xc8))) == b"romchf_service_TASK"
++                    events.append(dict(event="PECI ROM request paired", task=task, worker=worker, handle=handle,
++                                       request=service_copy.tx, receive=service_copy.rx, caller=service_copy.source,
++                                       destination=service_copy.destination, payload=service_copy.payload.hex()))
++                if expected == (22, 8, 280):
++                    events.append(dict(event="PECI ROM reply paired", task=task, client=client,
++                                       source=service_copy.source, destination=service_copy.destination,
++                                       output=service_copy.output_address & 0x1ffffff,
++                                       fields=list(struct.unpack_from("<3I", service_copy.payload))))
+@@ -4487,0 +4511,5 @@
++            from peci_clients import observe_monitor
++            observe_monitor(guest, prefix, task, events)
++        elif peci and task in interface.children and interface.children[task].name == "PECI bb feeder":
++            from peci_clients import observe_feeder
++            observe_feeder(cpu, guest, prefix, task, events)
+@@ -4644,0 +4673,6 @@
++                if peci and task == interface.parent and handle == 76:
++                    send = PlatformSend.capture(cpu, guest, task, prefix, guest.reg_read(UC_ARM_REG_R3))
++                    events.append(dict(event="HEALTH xeplat request prepared", task=task, handle=handle,
++                                       operation=operation, endpoint=xeplat_endpoint, request=send.request,
++                                       local=send.local, physical=send.physical, fields=list(struct.unpack("<3I", send.payload))))
++                    return events
+@@ -5040,0 +5075,2 @@
++            if peci and task == interface.parent and (handle, operation) == (67, 152):
++                is_config_request = True
+@@ -6914,0 +6951,7 @@
++                if peci and (partition, handle, operation) == (8, 166, 152):
++                    assert word(task+0x158)==21 and word(task+0x124)==request
++                    receive = word(request + 40)
++                    assert word(receive + 40) == request
++                    events.append(dict(event="PECI ROM request delivered", task=task, request=request, receive=receive,
++                                       source_cursor=word(request+36), target_cursor=word(receive+36)))
++                    return events
+@@ -7293,0 +7337,5 @@
++                        return events
++                    if peci and (partition, handle, operation) == (8, 184, 152):
++                        from peci_clients import queued
++                        assert interface.children[task].name == "PECI bb feeder"
++                        events.append(queued(cpu, task, object_record(handle), request))
+--- a/offline/qualification/single_page_service.py
++++ b/offline/qualification/single_page_service.py
+@@ -60 +60 @@
+-        declared = 276 if reply and expected == (22, 9, 280) else length
++        declared = 276 if reply and expected in ((22, 9, 280), (22, 8, 280)) else length
