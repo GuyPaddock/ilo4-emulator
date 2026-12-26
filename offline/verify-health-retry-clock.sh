@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+eeprom_cycles=false
+if [[ ${2:-} == --through-eeprom-cycles ]]; then
+    eeprom_cycles=true
+    set -- "$1" --through-eeprom-queue
+fi
 eeprom_queue=false
 if [[ ${2:-} == --through-eeprom-queue ]]; then
     eeprom_queue=true
@@ -457,6 +462,11 @@ if [[ $eeprom_queue == true ]]; then
     probes+=(eeprom-queue eeprom-frames)
     cp offline/eeprom_queue.py "$scratch/offline/qualification/"
 fi
+if [[ $eeprom_cycles == true ]]; then
+    probes+=(eeprom-cycles)
+    cp offline/gpio_backlog.py "$scratch/offline/qualification/"
+    limit=1800
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -583,6 +593,9 @@ if [[ $publication == true ]]; then
     if [[ $eeprom_queue == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_queue_trace.py "$log"
         "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_frames.py "$log"
+        if [[ $eeprom_cycles == true ]]; then
+            "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_cycles.py "$log"
+        fi
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"

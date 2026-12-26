@@ -1,6 +1,6 @@
 # What the EEPROM poll blocks
 
-The scheduled `VascomMsgSvcIlo` task is inside the initializer that precedes the `iLOService` call. The stock code can reach service setup after polling fails in an isolated experiment. The [continuous replay](eeprom-queue.md) still ends with another poll queued. It has yet to create the synchronization child or publish the service.
+The scheduled `VascomMsgSvcIlo` task is inside the initializer that precedes the `iLOService` call. The stock code can reach service setup after polling fails in an isolated experiment. The [continuous replay](eeprom-cycles.md) still ends with another poll queued. It has yet to create the synchronization child or publish the service.
 
 ## Evidence from the scheduled task
 

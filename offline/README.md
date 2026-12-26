@@ -37,6 +37,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow exploratory startup through native fan creation, dispatch and its first lookup wait | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-fan-startup` |
 | Follow the original fan through timer expiry and a second power-manager lookup | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-fan-retry` |
 | Follow both I²C replies, check the [messaging stack](../evidence/lifecycle/eeprom-frames.md) and test isolated service setup | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-eeprom-queue` |
+| Follow the [GPIO backlog and next EEPROM attempt](../evidence/lifecycle/eeprom-cycles.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-eeprom-cycles` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
 

@@ -1,0 +1,162 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -840,6 +840,10 @@
+             elif hasattr(interface, "eeprom_start"):
+                 if eeprom_queue.advance(cpu, interface, active, turn, events):
+-                    print("EEPROM_QUEUE", json.dumps(events[interface.eeprom_start:]), flush=True)
+-                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                    if not hasattr(interface, "cycles_start"):
++                        print("EEPROM_QUEUE", json.dumps(events[interface.eeprom_start:]), flush=True)
++                        interface.cycles_start = len(events)
++                    elif any(row["event"] == "EEPROM poll instruction" and row["count"] == 6 for row in turn):
++                        print("EEPROM_CYCLES", json.dumps(events[interface.cycles_start:]), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+             elif hasattr(interface, "retry_start"):
+                 if fan_retry.after_turn(cpu, interface, active, turn, events):
+@@ -876,5 +880,5 @@
+                 interface.domain_start = len(events)
+                 interface.in_device_wait = False
+-            assert len(events) - interface.peer_start < (46000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
++            assert len(events) - interface.peer_start < (92000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
+         if smif_boundary and turn[-1]["event"] == "CHIF unmapped record":
+             from chif_whea import report_layout
+@@ -2409,4 +2413,6 @@
+     thermal = domains and interface.thermal_start is not None
+     polling = thermal and hasattr(interface, "eeprom_start")
++    cycling = polling and hasattr(interface, "cycles_start")
++    indexed = cycling and getattr(interface, "gpio_indexed", False)
+     rom_clients = {166: "PECI SMBIOS update monitor"}
+     if thermal:
+@@ -2423,6 +2429,7 @@
+     regions = word(partitions + partition * 64 + 8)
+     region_count = word(partitions + partition * 64 + 4)
+-    segment, = [word(regions + index * 32 + 16) for index in range(region_count)
+-                if word(regions + index * 32) == 1 and word(regions + index * 32 + 8) == mapped_entry]
++    records = cpu.mem_read(regions, region_count * 32)
++    segment, = [index for kind, start, index in struct.iter_unpack("<I4xI4xI12x", records)
++                if kind == 1 and start == mapped_entry]
+     headers = struct.unpack_from("<I", image, 28)[0]
+     stride = struct.unpack_from("<H", image, 42)[0]
+@@ -2946,4 +2953,7 @@
+                 elif domains and (partition, handle, operation) == (25, 198, 152):
+                     expected = (25, 14, 12)
++                elif indexed and partition == 14:
++                    from gpio_backlog import gpio_transfer
++                    expected = gpio_transfer(cpu, ready_tasks, operation)
+                 elif timed and partition == 14:
+                     expected = (14, 25 if domains else 9, 515)
+@@ -3192,5 +3202,5 @@
+         if timed and machine is guest and ((partition == 5 and page - prefix in (0x1f00000, 0x1f14000))
+                                                or (partition == 14 and page - prefix == 0x1f00000)):
+-            peci_timeout.map_gpio(cpu, guest, task, partition, page, page - prefix, events)
++            peci_timeout.map_gpio(cpu, guest, task, partition, page, page - prefix, events, indexed)
+             return True
+         if peci and task == interface.parent and machine is guest and address == prefix + 0x1f00404:
+@@ -3811,4 +3821,10 @@
+             events.append(dict(event="event receive in client context", task=task, client=current, receive=post.record))
+             return True
++        if (indexed and machine is cpu and (task, current, handle, operation) == (0x240a0000, 0x240b1000, 113, 152)):
++            from gpio_backlog import local_event
++            assert event_copy is None
++            event_copy = local_event(cpu, provider_clients, task, handle, current, prefix, address,
++                                     access, size, dram, dram_base, kernel_pages)
++            return True
+         if (timed and machine is cpu and page & ~0x1ffffff != prefix
+                 and (partition, handle, operation) in ((9, 191, 59), (25, 236, 152))):
+@@ -4686,7 +4702,10 @@
+             from health_route import stack_words
+             frames = stack_words(cpu, task, prefix, machine.reg_read(UC_ARM_REG_R11))
+-            print("EEPROM_FRAMES", json.dumps(dict(
+-                task=task, pc=pc, count=machine.reg_read(UC_ARM_REG_R5),
+-                frames=frames, sp=machine.reg_read(UC_ARM_REG_SP))), flush=True)
++            snapshot = dict(task=task, pc=pc, count=machine.reg_read(UC_ARM_REG_R5),
++                            frames=frames, sp=machine.reg_read(UC_ARM_REG_SP))
++            if cycling:
++                events.append(dict(event="continued EEPROM frames", **snapshot))
++            else:
++                print("EEPROM_FRAMES", json.dumps(snapshot), flush=True)
+             events.append(dict(event="EEPROM poll instruction", task=task, pc=pc,
+                                r0=machine.reg_read(UC_ARM_REG_R0), count=machine.reg_read(UC_ARM_REG_R5),
+@@ -6089,4 +6108,7 @@
+             if local_reply is not None:
+                 events.append(local_reply.complete(cpu))
++                if indexed and local_reply.sender == 0x240a0000:
++                    assert provider_clients.pending.pop(local_reply.sender) == local_reply.request
++                    assert provider_clients.routes.pop(local_reply.sender) == local_reply.post.record
+             if usb_large_map:
+                 from provider_usb import large_view
+@@ -7307,4 +7329,10 @@
+                     events.append(dict(event="provider endpoint wait", task=task, handle=handle, endpoint=endpoint))
+                     return events
++                if cycling and (partition, handle, operation) == (4, 94, 152):
++                    from gpio_queue import rtc_pending
++                    record = rtc_pending(cpu, ready_tasks, task, request, handle)
++                    record["event"] = "RTC returns to I2C queue"
++                    events.append(record)
++                    return events
+                 if provider_clients is not None and operation == 152 and provider_clients.resolve(cpu, task, handle):
+                     events.append(provider_clients.sent(cpu, task, handle, request, ready_tasks))
+@@ -7399,4 +7427,8 @@
+                     return events
+                 if domains and (partition, handle, operation) == (25, 198, 152) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                    if cycling and partition == 5 and word(request + 40) == 127:
++                        from gpio_backlog import observe_queue
++                        events.append(observe_queue(cpu, interface, ready_tasks, task, handle, request, selected))
++                        return events
+                     copy = next(r for r in reversed(events) if r["event"] == "native single-page service copy")
+                     assert copy["task"] == task
+@@ -7611,5 +7643,7 @@
+                         return events
+                     if polling and (partition, handle, operation) == (34, 196, 152):
+-                        assert events[-2]["worker"] == selected and events[-2]["tx"] == request
++                        worker = events[-2]["worker"]
++                        assert worker == interface.pair["worker"] and events[-2]["tx"] == request
++                        assert selected == worker or indexed and selected == 0x22601000
+                         return events
+                     if (following_gpio and (partition, handle, operation) == (34, 196, 152)
+--- a/offline/qualification/peci_timeout.py
++++ b/offline/qualification/peci_timeout.py
+@@ -115,5 +115,5 @@
+
+
+-def map_gpio(cpu, guest, task, partition, page, local, events):
++def map_gpio(cpu, guest, task, partition, page, local, events, indexed=False):
+     """Model only the accesses observed while the PECI parent is asleep."""
+     board = local == 0x1F14000
+@@ -124,5 +124,8 @@
+         assert partition == 14 and not board
+
++    index = None
++
+     def record(machine, offset, width, value, store):
++        nonlocal index
+         pc = machine.reg_read(UC_ARM_REG_PC)
+         assert word(cpu, 0x203B5B4C) == task
+@@ -141,4 +144,11 @@
+                 (0x100B0, 0x40, False, 0), (0x10184, 0x11F, False, 0), (0x1018C, 0x11F, True, 255),
+                 (0x10190, 0xFF, False, 0), (0x101A0, 0xFF, True, 64), (0x101A4, 0x11F, True, 0))
++        if indexed and partition == 14 and offset == 0xB8:
++            if store:
++                index = 0
++            else:
++                assert index is not None and index == machine.reg_read(UC_ARM_REG_R7) < 128
++                value = index << 8
++                index += 1
+         events.append(dict(event="discarded GPIO store" if store else "modeled GPIO sample",
+                            task=task, pc=pc, offset=offset, width=width, value=value))
+--- a/offline/qualification/provider_usb.py
++++ b/offline/qualification/provider_usb.py
+@@ -180,5 +180,5 @@
+
+     @classmethod
+-    def capture(cls, cpu, clients, post, src, dst, access, size, low, high, direct_handle=None):
++    def capture(cls, cpu, clients, post, src, dst, access, size, low, high, direct_handle=None, switched=False):
+         from unicorn import UC_MEM_READ_UNMAPPED
+         from unicorn.arm_const import UC_ARM_REG_R6, UC_ARM_REG_R7
+@@ -193,5 +193,5 @@
+             assert clients.pending[client] == tx and clients.routes[client] == rx
+         else:
+-            assert client == word(cpu, 0x203B5B4C) and client not in clients.pending
++            assert (post.task if switched else client) == word(cpu, 0x203B5B4C) and client not in clients.pending
+             bound = clients.resolve(cpu, client, direct_handle)
+             assert bound["receive"] == rx and bound["server"] == post.endpoint
