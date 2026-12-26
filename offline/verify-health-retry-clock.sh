@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+peci_start=false
+if [[ ${2:-} == --through-peci-start ]]; then
+    peci_start=true
+    set -- "$1" --through-gpio-scan
+fi
 gpio_scan=false
 if [[ ${2:-} == --through-gpio-scan ]]; then
     gpio_scan=true
@@ -376,6 +381,10 @@ if [[ $gpio_scan == true ]]; then
     probes+=(gpio-scan)
     cp offline/gpio_scan.py "$scratch/offline/qualification/"
 fi
+if [[ $peci_start == true ]]; then
+    probes+=(peci-start)
+    cp offline/peci_start.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -477,6 +486,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $peci_start == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_peci_start_trace.py "$log"
+    fi
     if [[ $gpio_scan == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_gpio_scan_trace.py "$log"
     fi

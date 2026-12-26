@@ -1,0 +1,67 @@
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -15,0 +16 @@
++    "IODPECI": 0x200F3728,
+@@ -281,0 +283,2 @@
++        if self.name == "IODPECI":
++            reply.update(driver=driver, owner=word(cpu, target + 16), cursor=cursor)
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -22 +22 @@
+-ENTRIES = {"eh_intf_servicer": 0x2A480, "eh_intf_daemon": 0x2A560, "PECI SMBIOS update monitor": 0x2E4DC}
++ENTRIES = {"eh_intf_servicer": 0x2A480, "eh_intf_daemon": 0x2A560, "PECI SMBIOS update monitor": 0x2E4DC, "PECI bb feeder": 0x2F3D0}
+@@ -82 +82 @@
+-        assert low % 4096 == 0 and 4096 < top - low <= 8192
++        assert low % 4096 == 0 and (0 < top - low <= 4096 if name == "PECI bb feeder" else 4096 < top - low <= 8192)
+@@ -294,0 +295,6 @@
++        peci = child.name == "PECI SMBIOS update monitor"
++        if peci:
++            target, link, size = 0x866A8, 0x2E4F8, 20
++        if child.name == "PECI bb feeder":
++            target, link, size = 0x8A868, 0x2F40C, 32
++        frame_pc = child.entry + (12 if peci else 16)
+@@ -304 +310 @@
+-            elif pc == child.entry + 16:
++            elif pc == frame_pc:
+@@ -313 +319,2 @@
+-                assert (r1 == sp + 12 if servicer else r0 == 1)
++                if not peci and child.name != "PECI bb feeder":
++                    assert (r1 == sp + 12 if servicer else r0 == 1)
+@@ -318 +325 @@
+-        for pc in (child.entry, child.entry + 16, target):
++        for pc in (child.entry, frame_pc, target):
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -822,0 +823,3 @@
++                interface.peci_start = len(events)
++            elif turn[-1]["event"] == "PECI feeder ready":
++                print("PECI_START", json.dumps(events[interface.peci_start:]), flush=True)
+@@ -2351,0 +2355 @@
++    peci = hasattr(interface, "peci_start")
+@@ -3022,0 +3027,5 @@
++        if peci and task == interface.parent and machine is guest and address == prefix + 0x1f00408:
++            from peci_start import bind_registers
++            assert current == task and access == UC_MEM_WRITE_UNMAPPED and size == 4
++            bind_registers(cpu, guest, page, task, events)
++            return True
+@@ -3261,0 +3271,6 @@
++                return True
++            if peci and task == interface.parent and pc == 0x2e6e0:
++                from peci_start import bind_board
++                assert machine is guest and current == task and access == UC_MEM_READ_UNMAPPED
++                assert address == page + 0xa0 and size == 4
++                bind_board(cpu, guest, page, task, events)
+@@ -4470 +4485,4 @@
+-        if interface is not None and task == interface.parent and interface.both_activated():
++        if peci and task in interface.children and interface.children[task].name == "PECI SMBIOS update monitor":
++            from peci_start import observe_lookup
++            observe_lookup(cpu, guest, prefix, task, events)
++        elif interface is not None and task == interface.parent and interface.both_activated():
+@@ -7650 +7668,2 @@
+-                assert child.name == "PECI SMBIOS update monitor" and child.activated and result == 0
++                assert child.name == ("PECI bb feeder" if peci else "PECI SMBIOS update monitor")
++                assert child.activated and result == 0
+@@ -7652 +7671,2 @@
+-                events.append(dict(event="PECI monitor ready", parent=task, **child.fields()))
++                label = "PECI feeder ready" if peci else "PECI monitor ready"
++                events.append(dict(event=label, parent=task, **child.fields()))

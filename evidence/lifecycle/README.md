@@ -19,6 +19,7 @@ For the GPIO runs, [verify-health-retry-clock.sh](../../offline/verify-health-re
 | [Peer registration](gpio-index.md#peer-registration) | [PMCI trace](gpio-peer.ndjson.gz) follows the zero-byte branch through the switch to the device task. |
 | [Second HEALTH reply](gpio-index.md#second-health-reply) | [Second trace](gpio-second.ndjson.gz) checks PMCI handoffs and the GPIO response that makes HEALTH runnable. |
 | [Remaining scan](gpio-index.md#health-resumes-and-activates-the-peci-monitor) | [Scan trace](gpio-scan.ndjson.gz) follows the caller's byte loads and the PECI monitor handoff. |
+| [PECI startup](peci-start.md) | [Monitor and feeder trace](peci-start.ndjson.gz) checks monitor execution, modeled register access and feeder activation. |
 
 ## Check the saved runs
 
@@ -31,6 +32,7 @@ python3 -B offline/check_gpio_reply_trace.py
 python3 -B offline/check_gpio_peer_trace.py
 python3 -B offline/check_gpio_second_trace.py
 python3 -B offline/check_gpio_scan_trace.py
+python3 -B offline/check_peci_start_trace.py
 ```
 
-To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second` or `--through-gpio-scan`. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
+To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or `--through-peci-start`. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
