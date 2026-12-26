@@ -14,7 +14,7 @@
 | First pass | Mode is 2 at `0x391c0`. The read at `0x9dd70` resolves to the original released platform page at physical `0x2295c000`. Both 16-bit counts and their sum are zero at `0x9dd88`. |
 | Current wait | The fan and parent separately look up `pwrmgr_api`. Both directory replies carry 138. The fan sees that result at `0x18818bc`, arms timer 407 and blocks with `0x20000000` Q32 units remaining, exactly 125 simulated milliseconds. The scheduler selects the parent. |
 
-The observer also watches the five thermal and output sites from the staged fixture and the release path at `0x3942c`. None appeared before the stop. The 125 ms interval belongs to service discovery. It gives no estimate of the fan update cadence. The trace contains no return from the fan's timed wait.
+The observer also watches the five thermal and output sites from the staged fixture and the release path at `0x3942c`. None appeared before the stop. The 125 ms interval belongs to service discovery. It gives no estimate of the fan update cadence. The [next checkpoint](fan-retry.md) follows the return from this timed wait.
 
 ## What the platform counts mean
 

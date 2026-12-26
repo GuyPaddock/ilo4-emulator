@@ -18,7 +18,7 @@ The first two commands check recorded event sequences and deliberately altered c
 
 | Question | Evidence and limits |
 | --- | --- |
-| How far does startup run? | The exploratory [cold replay](evidence/lifecycle/fan-startup.md) follows HEALTH through native fan creation, scheduler dispatch and acquisition of semaphore 87. The first pass sees empty platform ranges and waits for a power-manager lookup retry. |
+| How far does startup run? | The exploratory [cold replay](evidence/lifecycle/fan-startup.md) follows HEALTH through native fan creation, scheduler dispatch and acquisition of semaphore 87. The first pass sees empty platform ranges. The [first retry](evidence/lifecycle/fan-retry.md) finds the power manager still waiting on the host service. |
 | Can the fan worker produce PWM? | [Staged worker tests](health-lifecycle.md) run repeated stock thermal passes and fault scenarios with prepared state. The cold replay has yet to issue its first PWM command. |
 | What does the hold change? | The [offline candidate](PROGRESS.md) delays small decreases on fans 4–6 for up to five seconds. [Qualification](hold-qualification.md) and [integration limits](firmware-integration.md) explain what remains unproven. |
 

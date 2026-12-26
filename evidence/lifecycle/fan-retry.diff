@@ -1,0 +1,67 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -839,0 +840,4 @@
++            elif hasattr(interface, "retry_start"):
++                if fan_retry.after_turn(cpu, interface, active, turn, events):
++                    print("FAN_RETRY", json.dumps(events[interface.retry_start:]), flush=True)
++                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -854 +858,2 @@
+-                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                    import fan_retry
++                    fan_retry.begin(cpu, interface, active, turn[-1], len(events))
+@@ -868 +873 @@
+-            assert len(events) - interface.peer_start < (21000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
++            assert len(events) - interface.peer_start < (27000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
+@@ -900 +905 @@
+-        if (platform_rpc and (not platform_rpc.released or active == health)
++        if (platform_rpc and not hasattr(interface, "retry_start") and (not platform_rpc.released or active == health)
+@@ -1080 +1085 @@
+-        if after_rdp_reply and active == health and any(
++        if after_rdp_reply and active == health and not hasattr(interface, "retry_start") and any(
+@@ -2814 +2819 @@
+-        if (thermal and partition == 8 and task in interface.children and interface.children[task].name == "drvtemp" and machine is guest and current == task
++        if (thermal and partition == 8 and task in interface.children and interface.children[task].name in ("drvtemp", "DIMM SPD bbx") and machine is guest and current == task
+@@ -2821 +2826 @@
+-                events.append(dict(event="HEALTH drive worker selector read", task=task, pc=pc,
++                events.append(dict(event="HEALTH drive worker selector read" if interface.children[task].name == "drvtemp" else "HEALTH SPD selector read", task=task, pc=pc,
+@@ -3100 +3105,2 @@
+-                    assert machine.reg_read(UC_ARM_REG_PC) == 0x10b44 and gpio.board_byte == 0 and value == 128
++                    assert machine.reg_read(UC_ARM_REG_PC) == 0x10b44
++                    assert (gpio.board_byte, value) == ((128, 0) if hasattr(interface, "retry_start") else (0, 128))
+@@ -3703 +3709,6 @@
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if (thermal and machine is cpu and (partition, handle, operation) == (8, 408, 152)
++                and current != task and page & ~0x1ffffff == prefix):
++            from fan_retry import map_tsod
++            map_tsod(cpu, dram, dram_base, kernel_pages, task, current, prefix, address, access, size)
++            return True
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+@@ -3954,0 +3966,6 @@
++            if thermal and hasattr(interface, "retry_start") and remote in interface.children:
++                assert partition == 34
++                expected = {"DIMM TSOD bbx": (0xc1c8000, 0x22a08ffe), "mc_poll": (0xc1d7000, 0x229f8ffe)}
++                assert (page, page_descriptor(cpu, page)) == expected[interface.children[remote].name]
++                assert word(remote + 0x1ec) <= word(rx + 36) <= word(remote + 0x1f0) - 16
++                remote_prefix = address & ~0x1ffffff
+@@ -4669,0 +4687,3 @@
++    if thermal and hasattr(interface, "retry_start") and partition in (8, 17, 20):
++        from fan_retry import observe as observe_retry
++        observe_retry(cpu, guest, task, partition, prefix, events)
+@@ -4690,0 +4711,2 @@
++        elif thermal and hasattr(interface, "retry_start") and task in interface.children and interface.children[task].name in ("DIMM TSOD bbx", "mc_poll"):
++            assert interface.children[task].activated  # BLACKBOX callers observed above.
+@@ -6213 +6235 @@
+-                elif following_gpio and (partition, handle, operation) in ((7, 58, 152), (34, 131, 152), (45,87,152)):
++                elif following_gpio and (partition, handle, operation) in ((8, 91, 152), (7, 58, 152), (34, 131, 152), (45,87,152)):
+@@ -6528,0 +6551,5 @@
++                    if thermal and selected in interface.children and interface.children[selected].name in ("DIMM TSOD bbx", "DIMM SPD bbx"):
++                        child = interface.children[selected]
++                        assert ready_tasks[selected] == 8 and child.activated and child.name.encode() == bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)))
++                        assert (child.handle, child.entry) in ((244, 0x46434), (281, 0x46570))
++                        expected_priority = 126
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -202 +202,2 @@
+-    assert partition == 11 and (name, total) in (("BLACKBOX", 298), ("xeplat_service", 299), ("uefi_api", 306))
++    assert (name, total) in {11: (("BLACKBOX", 298), ("xeplat_service", 299), ("uefi_api", 306)),
++                             8: (("BLACKBOX", 407),)}[partition]
