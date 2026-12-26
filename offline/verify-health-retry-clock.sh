@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+peci_domains=false
+if [[ ${2:-} == --through-peci-domains ]]; then
+    peci_domains=true
+    set -- "$1" --through-peci-timeout
+fi
 peci_timeout=false
 if [[ ${2:-} == --through-peci-timeout ]]; then
     peci_timeout=true
@@ -412,6 +417,10 @@ if [[ $peci_timeout == true ]]; then
     probes+=(peci-timeout)
     cp offline/peci_timeout.py "$scratch/offline/qualification/"
 fi
+if [[ $peci_domains == true ]]; then
+    probes+=(peci-domains)
+    cp offline/peci_domains.py offline/peci_peers.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -505,6 +514,10 @@ if [[ $provider_i2c == true ]]; then
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_i2c_lines.py "$firmware"
     PYTHONPATH="$scratch/offline/qualification" "${REPLAY_PYTHON:-python3}" -B offline/check_provider_i2c_lifecycle.py --kernel "$firmware"
 fi
+if [[ $peci_domains == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_peci_domains.py "$firmware"
+fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
@@ -513,6 +526,9 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $peci_domains == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_peci_domains_trace.py "$log"
+    fi
     if [[ $peci_timeout == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_peci_timeout_trace.py "$log"
     fi

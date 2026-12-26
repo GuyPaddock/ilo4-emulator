@@ -52,6 +52,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-clients
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-wait
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-timeout
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-domains
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -170,3 +171,5 @@ Use `--through-peci-start` for [monitor execution and PECI feeder activation](pe
 Use `--through-peci-clients` to stop at the prepared platform request or `--through-peci-wait` for the [first IODPECI wait](peci-clients.md). Check the recordings with `python3 -B offline/check_peci_clients_trace.py` and `python3 -B offline/check_peci_wait_trace.py`.
 
 Use `--through-peci-timeout` for [timer delivery and native cleanup](peci-timeout.md) with no simulated device completion. Check the recording with `python3 -B offline/check_peci_timeout_trace.py`.
+
+Use `--through-peci-domains` for the [second target and CPU activation](peci-domains.md). Check the saved events with `python3 -B offline/check_peci_domains_trace.py`.

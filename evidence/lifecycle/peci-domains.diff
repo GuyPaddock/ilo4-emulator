@@ -1,0 +1,142 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -465 +465,2 @@
+-    assert partition == 49 and lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV")
++    from peci_peers import channel
++    assert channel(partition, lookup.name) or partition == 49 and lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV")
+@@ -835,0 +837,5 @@
++            elif hasattr(interface, "domain_start"):
++                from peci_domains import advance
++                if advance(cpu, interface, active, turn, len(events)):
++                    print("PECI_DOMAINS", json.dumps(events[interface.domain_start:]), flush=True)
++                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -842,2 +848,3 @@
+-                interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+-            assert len(events) - interface.peer_start < (15000 if hasattr(interface, "timeout") else 1800)
++                interface.domain_start = len(events)
++                interface.in_device_wait = False
++            assert len(events) - interface.peer_start < (18000 if hasattr(interface, "timeout") else 1800)
+@@ -2372,0 +2380,4 @@
++    domains = hasattr(interface, "domain_start")
++    waiting = timed and getattr(interface, "in_device_wait", True)
++    if domains:
++        import peci_domains, peci_peers
+@@ -2475 +2486,3 @@
+-    if timed and task == interface.parent:
++    if domains and task == interface.parent:
++        peci_domains.observe(cpu, guest, prefix, task, events, dram_base, dram_base + ctypes.sizeof(dram))
++    if waiting and task == interface.parent:
+@@ -2753,0 +2767,14 @@
++        if (domains and machine is guest and partition == 8 and page == prefix + 0x1f10000
++                and machine.reg_read(UC_ARM_REG_PC) == 0x9b864):
++            assert current == task and access == UC_MEM_READ_UNMAPPED and address == page + 0x98 and size == 4
++            assert page_descriptor(cpu, page) == 0xc0000ff2
++
++            def counter_word(m, offset, width, data):
++                pc = m.reg_read(UC_ARM_REG_PC)
++                assert width == 4 and offset == {0x9b864: 0x98, 0x9b868: 0x9c, 0x9b878: 0x98, 0x9b87c: 0x9c}[pc]
++                sample = word(0xc0000000 + offset)
++                events.append(dict(event="HEALTH queue counter sample", task=task, pc=pc, value=sample))
++                return sample
++
++            guest.mmio_map(page, 4096, counter_word, None, reject_i2c_write, 0)
++            return True
+@@ -2830 +2857 @@
+-                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or timed and (partition, handle, operation) == (9, 206, 152) or (
++                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or domains and (partition, handle, operation) == (25, 198, 152) or timed and (partition, handle, operation) == (9, 206, 152) or (
+@@ -2856,0 +2884,2 @@
++                elif domains and (partition, handle, operation) == (25, 198, 152):
++                    expected = (25, 14, 12)
+@@ -2858 +2887 @@
+-                    expected = (14, 9, 515)
++                    expected = (14, 25 if domains else 9, 515)
+@@ -3025 +3054,7 @@
+-                assert size == 1 and offset == 4 and value == 0
++                assert size == 1 and offset == 4
++                if domains:
++                    assert machine.reg_read(UC_ARM_REG_PC) == 0x10b44 and gpio.board_byte == 0 and value == 128
++                    events.append(dict(event="GPIO modeled latch change", task=task, physical=0xd1000004,
++                                       previous=gpio.board_byte, value=value))
++                else:
++                    assert value == 0
+@@ -3087 +3122,4 @@
+-            from peci_wait import bind
++            if domains:
++                from peci_domains import bind
++            else:
++                from peci_wait import bind
+@@ -4311 +4349,4 @@
+-            assert guest.reg_read(UC_ARM_REG_PC) == 0x78990
++            if domains:
++                assert guest.reg_read(UC_ARM_REG_PC) == 0x789dc and guest.reg_read(UC_ARM_REG_R5) == cpu.mem_read(physical + 4095, 1)[0]
++            else:
++                assert guest.reg_read(UC_ARM_REG_PC) == 0x78990
+@@ -4319,0 +4361,5 @@
++        elif (domains and machine is guest and partition in peci_peers.CLIENTS and descriptor & 4095 == 0xff2
++              and page - prefix == peci_peers.CLIENTS[partition][-2]):
++            assert queue_finish is None
++            queue_finish = peci_peers.attach(cpu, guest, task, partition, page, prefix, physical, address, access, size, events)
++            protection = 3
+@@ -5524 +5570 @@
+-                    if after_rdp_reply and partition == 49 and resource_lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV"):
++                    if domains and peci_peers.channel(partition, resource_lookup.name) or after_rdp_reply and partition == 49 and resource_lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV"):
+@@ -5891 +5937 @@
+-            if timed and task == interface.parent and (handle, operation) in ((2, 61), (2, 190)):
++            if waiting and task == interface.parent and (handle, operation) in ((2, 61), (2, 190)):
+@@ -6087,0 +6134,5 @@
++                elif domains and (partition, handle, operation) == (11, 4, 98):
++                    slot = object_record(handle)
++                    assert word(slot) == handle << 6 | 1 and word(word(slot + 32) + 16) == task
++                    assert word(task + 0x158) == 5
++                    events.append(dict(event="CHIF initial task suspended", task=task, state=5, handle=handle))
+@@ -6185,0 +6237,2 @@
++                    elif domains and (partition, handle, operation) == (11, 1, 0):
++                        assert original[3] == 3 and saved[3] == 2
+@@ -6388,0 +6442,5 @@
++                    if domains and (partition, handle, operation) == (11, 1, 0):
++                        from health_interface import task_name
++                        assert retry_svc and ready_tasks[selected] == 11 and task_name(cpu, selected) == "AspaceErrorHandler"
++                        assert entry == 0x1780a70
++                        expected_priority = 190
+@@ -6505 +6563 @@
+-                if timed and task == interface.parent:
++                if waiting and task == interface.parent:
+@@ -7157,0 +7216,8 @@
++                    if domains and partition == 11 and not posted:
++                        from health_interface import task_name
++                        assert task_name(cpu, task) == "AspaceErrorHandler" and ready_tasks[selected] == 11
++                        assert word(selected + 28) == 0x1780a6c
++                        assert [(r["operation"], r["status"]) for r in events if r.get("handle") == 342] == [(64, 0), (59, 9)]
++                        assert all(word(object_record(h)) == h << 6 for h in (338, 342))
++                        events.append(dict(event="CHIF handler blocked after rejected post", task=task, selected=selected))
++                        return events
+@@ -7187 +7253 @@
+-                if (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                if domains and (partition, handle, operation) == (25, 198, 152) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+@@ -7308 +7374 @@
+-                        if peci and task == interface.parent and (handle, operation) == (191, 153):
++                        if peci and task == interface.parent and (handle, operation) == (193 if domains else 191, 153):
+@@ -7310 +7376,4 @@
+-                            events.append(wait(cpu, task, selected))
++                            receipt = wait(cpu, task, selected, handle)
++                            if domains:
++                                receipt["alias"] = handle
++                            events.append(receipt)
+@@ -7467,0 +7537,3 @@
++                            row = events[-1]
++                            if domains and row["name"] == "TM_SVC" and row["response_word"] == 0:
++                                events[-1] = peci_peers.busy_lookup(cpu, provider_clients, task, row, ready_tasks)
+@@ -7817 +7889 @@
+-                assert child.name == ("PECI bb feeder" if peci else "PECI SMBIOS update monitor")
++                assert child.name == ("cpu" if domains else "PECI bb feeder" if peci else "PECI SMBIOS update monitor")
+@@ -7820 +7892 @@
+-                label = "PECI feeder ready" if peci else "PECI monitor ready"
++                label = "CPU ready" if domains else "PECI feeder ready" if peci else "PECI monitor ready"
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -22 +22 @@
+-ENTRIES = {"eh_intf_servicer": 0x2A480, "eh_intf_daemon": 0x2A560, "PECI SMBIOS update monitor": 0x2E4DC, "PECI bb feeder": 0x2F3D0}
++ENTRIES = {"cpu": 0x40538, "eh_intf_servicer": 0x2A480, "eh_intf_daemon": 0x2A560, "PECI SMBIOS update monitor": 0x2E4DC, "PECI bb feeder": 0x2F3D0}
+@@ -82 +82 @@
+-        assert low % 4096 == 0 and (0 < top - low <= 4096 if name == "PECI bb feeder" else 4096 < top - low <= 8192)
++        assert low % 4096 == 0 and (0 < top - low <= 4096 if name in ("PECI bb feeder", "cpu") else 4096 < top - low <= 8192)

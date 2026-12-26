@@ -1,6 +1,6 @@
 # HEALTH returns from the first PECI timeout
 
-The [recording](peci-timeout.ndjson.gz) continues the [paired IODPECI and timer wait](peci-clients.md#platform-name-and-device-wait). With no device completion, the stock kernel delivers the timer callback. HEALTH removes the outstanding device request and returns to priority 127. This establishes a path out of the wait under the simulated inputs. The next transaction, native fan task creation and initial PWM dispatch remain open.
+The [recording](peci-timeout.ndjson.gz) continues the [paired IODPECI and timer wait](peci-clients.md#platform-name-and-device-wait). With no device completion, the stock kernel delivers the timer callback. HEALTH removes the outstanding device request and returns to priority 127. This establishes a path out of the wait under the simulated inputs. The [next checkpoint](peci-domains.md) follows the second target through CPU activation. Native fan task creation and initial PWM dispatch remain open.
 
 ## Native observations
 

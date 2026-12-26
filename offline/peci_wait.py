@@ -66,12 +66,12 @@ def bind(cpu: Uc, guest: Uc, page: int, task: int, previous: int, events: Events
     guest.mmio_map(page, 4096, read, None, write, None)
 
 
-def wait(cpu: Uc, task: int, selected: int) -> dict:
+def wait(cpu: Uc, task: int, selected: int, alias: int = 191) -> dict:
     """Check the paired device and timer requests without choosing which wakes the task."""
     namespace = word(cpu, task + 0x78)
-    original, ref, timer, pending = (local_slot(cpu, namespace, h) for h in (165, 191, 66, 190))
+    original, ref, timer, pending = (local_slot(cpu, namespace, h) for h in (165, alias, 66, 190))
     target = word(cpu, original + 32)
-    for handle, slot in ((165, original), (191, ref)):
+    for handle, slot in ((165, original), (alias, ref)):
         assert word(cpu, slot) == handle << 6 | 1
         assert word(cpu, slot + 16) == namespace and word(cpu, slot + 32) == target
     assert word(cpu, target) & 63 == 8 and word(cpu, target + 28) == 0x200F3728

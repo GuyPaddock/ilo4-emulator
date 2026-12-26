@@ -23,6 +23,7 @@ For the GPIO runs, [verify-health-retry-clock.sh](../../offline/verify-health-re
 | [PECI clients](peci-clients.md) | [Client trace](peci-clients.ndjson.gz) follows the monitor retry, feeder execution and parent filesystem requests. |
 | [Device wait](peci-clients.md#platform-name-and-device-wait) | [Wait trace](peci-wait.ndjson.gz) follows the model-name copy and timer and device queues. |
 | [PECI timeout](peci-timeout.md) | [Timeout trace](peci-timeout.ndjson.gz) follows the kernel callback through device cancellation and priority restoration. |
+| [PECI domains](peci-domains.md) | [Domain trace](peci-domains.ndjson.gz) follows a second target through timeout and CPU activation. |
 
 ## Check the saved runs
 
@@ -39,6 +40,7 @@ python3 -B offline/check_peci_start_trace.py
 python3 -B offline/check_peci_clients_trace.py
 python3 -B offline/check_peci_wait_trace.py
 python3 -B offline/check_peci_timeout_trace.py
+python3 -B offline/check_peci_domains_trace.py
 ```
 
-To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`). A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
+To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`). A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.

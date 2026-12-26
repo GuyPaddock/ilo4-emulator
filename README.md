@@ -18,7 +18,7 @@ The first two commands check recorded event sequences and deliberately altered c
 
 | Question | Evidence and limits |
 | --- | --- |
-| How far does startup run? | The [cold replay](evidence/lifecycle/gpio-index.md) follows the GPIO retry through the VRD and brownout replies. An exploratory continuation reaches HEALTH's second GPIO request with three synthetic byte inputs. On the zero-byte branch, HEALTH resumes, completes the GPIO scan and runs both PECI children and [returns from the first device timeout](evidence/lifecycle/peci-timeout.md) when no completion arrives. |
+| How far does startup run? | The [cold replay](evidence/lifecycle/gpio-index.md) follows the GPIO retry through the VRD and brownout replies. An exploratory continuation reaches HEALTH's second GPIO request with three synthetic byte inputs. On the zero-byte branch, HEALTH resumes, completes the GPIO scan and runs both PECI children and [activates the CPU worker](evidence/lifecycle/peci-domains.md) after two device timeouts. |
 | Can the fan worker produce PWM? | [Staged worker tests](health-lifecycle.md) run repeated stock thermal passes and fault scenarios with prepared state. Continuous startup has yet to create that worker and issue its first PWM command. |
 | What does the hold change? | The [offline candidate](PROGRESS.md) delays small decreases on fans 4–6 for up to five seconds. [Qualification](hold-qualification.md) and [integration limits](firmware-integration.md) explain what remains unproven. |
 

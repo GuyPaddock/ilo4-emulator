@@ -18,7 +18,7 @@ from single_page_service import backing
 def begin(cpu, interface, wait, index):
     assert wait["task"] == interface.parent
     interface.timeout = wait
-    interface.begin = index
+    interface.timeout_start = index
     interface.device_limit = wait["deadline"]
     interface.saved_frame = (word(cpu, interface.parent + 28), word(cpu, interface.parent + 24))
     assert interface.saved_frame == (0x1780A28, 0x156C14)
@@ -59,7 +59,7 @@ def expose_stack(cpu, interface, dram, base, address, access, size, value):
     assert word(cpu, task + 0x1EC) <= local < local + 76 == interface.saved_frame[1] <= word(cpu, task + 0x1F0)
     page = address & ~4095
     physical = backing(cpu, address, 76, base, base + ctypes.sizeof(dram)) & ~4095
-    assert page_descriptor(cpu, page) == 0x22928FFE and address == 0x16156BC8
+    assert page_descriptor(cpu, page) == 0x22928FFE and address == (0xC156BC8 if interface.timeout.get("alias") == 193 else 0x16156BC8)
     interface.frame_page = (page, physical, address % 4096, bytes(cpu.mem_read(physical, 4096)),
                             bytes(cpu.mem_read(0x203B5ABC, 48)))
     cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - base)
@@ -108,7 +108,7 @@ def boundary(cpu, interface, handle, op, events):
 def cleanup(cpu, interface, events):
     task, wait = interface.parent, interface.timeout
     assert word(cpu, task + 0x158) == word(cpu, wait["timer"] + 12) == word(cpu, wait["target"] + 12) == 0
-    assert word(cpu, task + 0x90) == 127 and word(cpu, wait["reference"]) == 191 << 6
+    assert word(cpu, task + 0x90) == 127 and word(cpu, wait["reference"]) == wait.get("alias", 191) << 6
     assert word(cpu, task + 0x118) == word(cpu, task + 0x124) == wait["node"]
     events.append(dict(event="HEALTH PECI timeout cleanup", task=task, node=wait["node"],
                        reference=word(cpu, wait["reference"]), now=q32(cpu, 0x200EF3DC)))

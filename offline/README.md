@@ -32,6 +32,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow exploratory startup through the first feeder dispatch and platform request | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-peci-clients` |
 | Follow exploratory startup through the first IODPECI wait | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-peci-wait` |
 | Follow exploratory startup through the first IODPECI timeout and cleanup | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-peci-timeout` |
+| Follow exploratory startup through the second domain timeout and CPU activation | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-peci-domains` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
 

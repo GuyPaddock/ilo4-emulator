@@ -7,7 +7,7 @@
 +                import peci_timeout
 +                peci_timeout.begin(cpu, interface, turn[-1], len(events))
 +            elif hasattr(interface, "timeout") and peci_timeout.check_turn(cpu, interface, active, turn):
-+                print("PECI_TIMEOUT", json.dumps(events[interface.begin:]), flush=True)
++                print("PECI_TIMEOUT", json.dumps(events[interface.timeout_start:]), flush=True)
 @@ -839 +843 @@
 -            assert len(events) - interface.peer_start < 1800
 +            assert len(events) - interface.peer_start < (15000 if hasattr(interface, "timeout") else 1800)
