@@ -182,4 +182,4 @@ Use `--through-thermal-workers` to follow [CPU and DIMM execution](thermal-worke
 
 Use `--through-fan-retry` to follow the [fan timer return and power-manager dependency](fan-retry.md). Run `python3 -B offline/check_fan_retry_trace.py` for the archived checks alone.
 
-Use `--through-eeprom-queue` to follow the [RTC and EEPROM replies during fan retries](eeprom-queue.md). Run `python3 -B offline/check_eeprom_queue_trace.py` to check the saved queue sequence.
+Use `--through-eeprom-queue` to follow the [RTC and EEPROM replies during fan retries](eeprom-queue.md). Run `python3 -B offline/check_eeprom_queue_trace.py` to check the saved queue sequence. The same runner checks [messaging task frames and isolated service setup](eeprom-frames.md). Use `python3 -B offline/check_eeprom_frames.py` for the archived frames.

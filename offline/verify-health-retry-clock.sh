@@ -454,7 +454,7 @@ if [[ $fan_retry == true ]]; then
     cp offline/fan_retry.py "$scratch/offline/qualification/"
 fi
 if [[ $eeprom_queue == true ]]; then
-    probes+=(eeprom-queue)
+    probes+=(eeprom-queue eeprom-frames)
     cp offline/eeprom_queue.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
@@ -569,6 +569,8 @@ fi
 if [[ $eeprom_queue == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_poll.py "$firmware"
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_messaging_start.py "$firmware"
 fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
@@ -580,6 +582,7 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
 if [[ $publication == true ]]; then
     if [[ $eeprom_queue == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_queue_trace.py "$log"
+        "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_frames.py "$log"
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"

@@ -17,7 +17,7 @@ The CPU workers use the same synthetic zero selector as the drive and SPD tasks.
 
 ## Separate polling experiment
 
-[Isolated ARM runs](../../offline/check_eeprom_poll.py) start at `0x179c4` with synthetic service outcomes and skip logging and sleep calls. A successful acknowledgement at any of ten positions reaches `0x177d8`. Each error requests a 5,000 µs sleep, including the last. Ten errors return one at `0x179c8`. A transport failure yields 12 at the poll instead of the reply word. The cold run supplies no synthetic acknowledgement. Check the suspended caller frame before attributing the isolated exhaustion path to this particular cold invocation.
+[Isolated ARM runs](../../offline/check_eeprom_poll.py) start at `0x179c4` with synthetic service outcomes and skip logging and sleep calls. A successful acknowledgement at any of ten positions reaches `0x177d8`. Each error requests a 5,000 µs sleep, including the last. Ten errors return one at `0x179c8`. A transport failure yields 12 at the poll instead of the reply word. The cold run supplies no synthetic acknowledgement. The [scheduled caller frames](eeprom-frames.md) identify this invocation and a separate experiment follows the failure path into service setup.
 
 ## Reproduction
 

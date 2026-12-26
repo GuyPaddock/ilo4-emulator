@@ -15,6 +15,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Pair the [fan publication log](fan-publication.log) with [fan startup](fan-startup.md). It records one observation per reload branch. Only the empty branch reaches this fan checkpoint.
 - Keep the [first retry](fan-retry.md) tied to the fan, timer and semaphore in the preceding startup trace. Isolated constructor arguments cannot establish cold service registration.
 - For [shared I²C transactions](eeprom-queue.md), match both linked records and the server queue to the previous checkpoint. A worker timer alone cannot identify the client.
+- Keep [EEPROM caller frames](eeprom-frames.md) separate from the queue stream. Check scheduled and isolated stack layouts against the same call sites and keep their service outcomes separate.
 - Keep shared fixture hashes separate from the manifest of original captures.
 
 ## Work Guidance
