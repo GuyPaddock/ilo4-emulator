@@ -81,7 +81,7 @@ def map_rom_view(cpu, guest, task, view, page, address, access, size, dram, base
 
 def network_source(cpu, task, handle, slot, refs, address, access, size, dram, base, pages, events):
     """Confirm a late reference shares the endpoint already used by other clients."""
-    assert (task, handle) == (0x2411B000, 137)
+    assert (task, handle) in ((0x2411B000, 137), (0x2477F000, 109), (0x2256E000, 79))
     assert address == cpu.reg_read(UC_ARM_REG_R9) and access == UC_MEM_READ_UNMAPPED and size == 4
     assert word(cpu, slot) == handle << 6 | 1
     endpoint = word(cpu, slot + 32)

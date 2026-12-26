@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+worker_delays=false
+if [[ ${2:-} == --through-worker-delays ]]; then
+    worker_delays=true
+    set -- "$1" --through-eeprom-cycles
+fi
 eeprom_cycles=false
 if [[ ${2:-} == --through-eeprom-cycles ]]; then
     eeprom_cycles=true
@@ -467,6 +472,9 @@ if [[ $eeprom_cycles == true ]]; then
     cp offline/gpio_backlog.py "$scratch/offline/qualification/"
     limit=1800
 fi
+if [[ $worker_delays == true ]]; then
+    probes+=(worker-delays)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -582,6 +590,10 @@ if [[ $eeprom_queue == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_messaging_start.py "$firmware"
 fi
+if [[ $worker_delays == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_worker_delays.py "$firmware"
+fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
@@ -596,6 +608,9 @@ if [[ $publication == true ]]; then
         if [[ $eeprom_cycles == true ]]; then
             "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_cycles.py "$log"
         fi
+    fi
+    if [[ $worker_delays == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_worker_delays_trace.py "$log"
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"

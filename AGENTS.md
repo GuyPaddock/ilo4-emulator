@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Develop reproducible offline iLO 4 v2.77 emulation for the DL380 Gen9. Preserve continuous HEALTH startup through the [fan retries and shared I²C queue](evidence/lifecycle/eeprom-queue.md). The current priority is progressing from the fan worker to the first PWM dispatch with grounded platform data. Keep the five-second hold a separate comparison until integration is qualified.
+Develop reproducible offline iLO 4 v2.77 emulation for the DL380 Gen9. Preserve continuous HEALTH startup through the [scheduled thermal waits and continued fan retries](evidence/lifecycle/worker-delays.md). The current priority is progressing from the fan worker to the first PWM dispatch with grounded platform data. Keep the five-second hold a separate comparison until integration is qualified.
 
 ## Ownership
 

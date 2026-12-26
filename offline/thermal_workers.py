@@ -11,12 +11,15 @@ from smif_transfer import Events
 
 # Worker name, return address in the worker, first delay in microseconds.
 FIRST_SLEEP = {"cpu": (0x4056C, 1_000_000), "DIMM temperature mon": (0x44AEC, 10_000_000)}
+# Subsequent call sites use immediate microsecond delays.
+LATER_SLEEP = {"cpu": (0x4060C, 50), "DIMM temperature mon": (0x44AF4, 1000)}
 SLEEP_ENTRY = 0x17A532C
 TIMER_CALL = 0x17A5380
 
 
-def observe_sleep(cpu: Uc, guest: Uc, prefix: int, task: int, name: str, events: Events) -> None:
-    """Pair the worker's first delay with the converted stack argument.
+def observe_sleep(cpu: Uc, guest: Uc, prefix: int, task: int, name: str, events: Events,
+                  followup: bool = False) -> None:
+    """Pair the worker's delay with the converted stack argument.
 
     Args:
         cpu: Kernel context with the current task and stack bounds.
@@ -25,9 +28,10 @@ def observe_sleep(cpu: Uc, guest: Uc, prefix: int, task: int, name: str, events:
         task: Native task owning this stack.
         name: Registered child name.
         events: Dispatch trace to receive observations.
+        followup: Also accept the worker’s short delay during continued execution.
     """
-    link, delay = FIRST_SLEEP[name]
-    pending: list[int] = []
+    allowed = (FIRST_SLEEP[name], LATER_SLEEP[name]) if followup else (FIRST_SLEEP[name],)
+    pending: list[tuple[int, int, int]] = []
 
     def observe(machine: Uc, pc: int, width: int, data: object) -> None:
         """Check the caller at entry and read the seconds and fraction before the call."""
@@ -35,16 +39,19 @@ def observe_sleep(cpu: Uc, guest: Uc, prefix: int, task: int, name: str, events:
         sp = machine.reg_read(UC_ARM_REG_SP)
         assert word(cpu, task + 0x1EC) <= sp <= word(cpu, task + 0x1F0)
         if pc == SLEEP_ENTRY:
-            assert not pending and machine.reg_read(UC_ARM_REG_LR) == link
-            assert machine.reg_read(UC_ARM_REG_R0) == delay
-            pending.append(sp)
+            link = machine.reg_read(UC_ARM_REG_LR)
+            delay = machine.reg_read(UC_ARM_REG_R0)
+            assert not pending and (link, delay) in allowed, (name, hex(link), delay)
+            pending.append((sp, link, delay))
             return
-        assert pc == TIMER_CALL and pending.pop() == sp + 36
+        saved, link, delay = pending.pop()
+        assert pc == TIMER_CALL and saved == sp + 36
         pointer = machine.reg_read(UC_ARM_REG_R0)
         assert pointer == sp + 8 and machine.reg_read(UC_ARM_REG_R1) == 0
         seconds, fraction = struct.unpack("<II", machine.mem_read(prefix + pointer, 8))
-        assert seconds * 1_000_000 == delay and fraction == 0
-        events.append(dict(event="HEALTH initial sleep", task=task, name=name, link=link, pc=pc,
+        assert (seconds << 32) + fraction == (delay << 32) // 1_000_000
+        label = "HEALTH worker sleep" if followup else "HEALTH initial sleep"
+        events.append(dict(event=label, task=task, name=name, link=link, pc=pc,
                            delay_us=delay, seconds=seconds, fraction=fraction, argument=pointer))
 
     for pc in (SLEEP_ENTRY, TIMER_CALL):
