@@ -103,7 +103,7 @@ The architectural investigation above used archived files. The subsequent ordina
 | Is it available during a valid-image startup hang? | HPE describes the symptom of an unresponsive controller. I found no public DL380 Gen9/v2.77 guarantee for a particular boot stage, including a persistent kernel-launch indication before application services are ready. A different server or a running controller stuck during an update would not demonstrate that case. |
 | Does it enforce a vendor signature? | Unverified in this operating mode. HPE explicitly documents signature validation for kernel network recovery. The v2.77 direct-mode operator notice provides no equivalent assurance. The required service state changes the protection assumptions. Neither the presence of an official signed input file nor a successful write of that file would establish rejection of an invalid signature. [HPE boot-block service conditions](https://images-na.ssl-images-amazon.com/images/I/C103wm02ehS.pdf#page=69) · [HPE network recovery validation](https://images-na.ssl-images-amazon.com/images/I/C103wm02ehS.pdf#page=355) |
 
-**Live results, normal channel only.** The host identified itself as `holo-shed`, DMI product `ProLiant DL380 Gen9`, kernel `6.18.64-gentoo-r1-gep`. The observed PCI functions were:
+**Live results, normal channel only.** The host reported DMI product `ProLiant DL380 Gen9` and kernel `6.18.64-gentoo-r1-gep`. The observed PCI functions were:
 
 | PCI function | ID | Result |
 |---|---|---|
