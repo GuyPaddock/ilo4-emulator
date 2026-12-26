@@ -53,6 +53,8 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-wait
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-timeout
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-peci-domains
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-thermal-workers
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-fan-startup
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -173,3 +175,5 @@ Use `--through-peci-clients` to stop at the prepared platform request or `--thro
 Use `--through-peci-timeout` for [timer delivery and native cleanup](peci-timeout.md) with no simulated device completion. Check the recording with `python3 -B offline/check_peci_timeout_trace.py`.
 
 Use `--through-peci-domains` for the [second target and CPU activation](peci-domains.md). Check the saved events with `python3 -B offline/check_peci_domains_trace.py`.
+
+Use `--through-thermal-workers` to follow [CPU and DIMM execution](thermal-workers.md) through drive-temperature activation. Use `--through-fan-startup` for [native fan creation and the first lookup timer](fan-startup.md). The saved checks are `python3 -B offline/check_thermal_workers_trace.py` and `python3 -B offline/check_fan_startup_trace.py`.

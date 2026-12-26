@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+fan_startup=false
+if [[ ${2:-} == --through-fan-startup ]]; then
+    fan_startup=true
+    set -- "$1" --through-thermal-workers
+fi
+thermal_workers=false
+if [[ ${2:-} == --through-thermal-workers ]]; then
+    thermal_workers=true
+    set -- "$1" --through-peci-domains
+fi
 peci_domains=false
 if [[ ${2:-} == --through-peci-domains ]]; then
     peci_domains=true
@@ -421,6 +431,14 @@ if [[ $peci_domains == true ]]; then
     probes+=(peci-domains)
     cp offline/peci_domains.py offline/peci_peers.py "$scratch/offline/qualification/"
 fi
+if [[ $thermal_workers == true ]]; then
+    probes+=(thermal-workers)
+    cp offline/thermal_workers.py "$scratch/offline/qualification/"
+fi
+if [[ $fan_startup == true ]]; then
+    probes+=(fan-startup)
+    cp offline/fan_startup.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -518,6 +536,14 @@ if [[ $peci_domains == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_peci_domains.py "$firmware"
 fi
+if [[ $thermal_workers == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_thermal_workers.py "$firmware"
+fi
+if [[ $fan_startup == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_fan_tables.py "$firmware"
+fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
@@ -526,6 +552,12 @@ timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification
     exit 1
 }
 if [[ $publication == true ]]; then
+    if [[ $fan_startup == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_fan_startup_trace.py "$log"
+    fi
+    if [[ $thermal_workers == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_thermal_workers_trace.py "$log"
+    fi
     if [[ $peci_domains == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_peci_domains_trace.py "$log"
     fi

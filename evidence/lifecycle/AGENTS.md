@@ -12,6 +12,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 
 - Match each diff to the exact source state assembled by its runner. Preserve earlier checkpoints and the runner's prerequisite order.
 - Separate observations from synthetic inputs. Identify the task, event and pending work at the stopping point. Distinguish delivery of a request from execution of its handler.
+- Pair the [fan publication log](fan-publication.log) with [fan startup](fan-startup.md). It records one observation per reload branch. Only the empty branch reaches this fan checkpoint.
 - Keep shared fixture hashes separate from the manifest of original captures.
 
 ## Work Guidance

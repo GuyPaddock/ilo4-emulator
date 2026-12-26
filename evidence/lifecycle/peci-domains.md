@@ -20,7 +20,7 @@ The HEALTH parent then prepares the `cpu` task, exchanges the creation message w
 
 ## Limits and reproduction
 
-This exploratory branch inherits the synthetic GPIO input and models a latch transition from 0 to 128 at `0xd1000004`. It supplies no successful PECI completion. Simulated deadlines do not measure hardware latency. The next check is actual CPU worker dispatch and the subsequent child registrations.
+This exploratory branch inherits the synthetic GPIO input and models a latch transition from 0 to 128 at `0xd1000004`. It supplies no successful PECI completion. Simulated deadlines do not measure hardware latency. The [next checkpoint](thermal-workers.md) checks actual CPU worker dispatch and the subsequent child registrations.
 
 Run from the checkout or the extracted post-publication bundle. The first command checks 4,169 recorded events and rejects 20 altered traces. The second uses the [cold replay inputs](health-retry-clock.md) and [ordered emulator diff](peci-domains.diff).
 

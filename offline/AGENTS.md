@@ -12,6 +12,7 @@ This directory owns the shell entry points, Python probes and helpers, trace che
 
 - Keep `REPLAY_PYTHON` usable from scratch directories. Leave assertions enabled and preserve digest checks and nonzero exits on mismatches.
 - The post-publication runner selects checkpoint prerequisites, copies helpers and applies ordered diffs to a disposable baseline. A new helper in this directory must also be available to the assembled run.
+- For HEALTH service transfers, verify actual destination stores separately from the final descriptor count. Keep isolated record-table inputs out of the continuous replay.
 - Keep standard-library trace checks usable without importing Unicorn where currently supported. Preserve the distinction between inspecting a recording and executing guest instructions.
 
 ## Work Guidance

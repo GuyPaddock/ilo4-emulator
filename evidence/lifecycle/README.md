@@ -6,7 +6,7 @@ This directory preserves how far the stock ARM code ran, what the emulator suppl
 
 These files are inputs to the replay. They describe incremental changes to the Python emulator under `offline/qualification/`. They leave firmware bytes untouched.
 
-For the GPIO runs, [verify-health-retry-clock.sh](../../offline/verify-health-retry-clock.sh) extracts a baseline source tree into a temporary directory, copies the selected helpers and applies the required diffs in order with zero fuzz. The chosen checkpoint determines which changes are needed. Sorting the filenames or applying them to the current checkout can give the wrong starting state.
+For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../offline/verify-health-retry-clock.sh) extracts a baseline source tree into a temporary directory, copies the selected helpers and applies the required diffs in order with zero fuzz. The chosen checkpoint determines which changes are needed. Sorting the filenames or applying them to the current checkout can give the wrong starting state.
 
 ## Follow one request
 
@@ -24,6 +24,8 @@ For the GPIO runs, [verify-health-retry-clock.sh](../../offline/verify-health-re
 | [Device wait](peci-clients.md#platform-name-and-device-wait) | [Wait trace](peci-wait.ndjson.gz) follows the model-name copy and timer and device queues. |
 | [PECI timeout](peci-timeout.md) | [Timeout trace](peci-timeout.ndjson.gz) follows the kernel callback through device cancellation and priority restoration. |
 | [PECI domains](peci-domains.md) | [Domain trace](peci-domains.ndjson.gz) follows a second target through timeout and CPU activation. |
+| [Thermal workers](thermal-workers.md) | [Worker trace](thermal-workers.ndjson.gz) follows CPU and DIMM sleeps, ROM stores and drive-temperature activation. |
+| [Fan startup](fan-startup.md) | [Fan trace](fan-startup.ndjson.gz) connects [semaphore publication](fan-publication.log) to fan ownership, empty record counts and the first lookup retry. |
 
 ## Check the saved runs
 
@@ -41,6 +43,8 @@ python3 -B offline/check_peci_clients_trace.py
 python3 -B offline/check_peci_wait_trace.py
 python3 -B offline/check_peci_timeout_trace.py
 python3 -B offline/check_peci_domains_trace.py
+python3 -B offline/check_thermal_workers_trace.py
+python3 -B offline/check_fan_startup_trace.py
 ```
 
-To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`). A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
+To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers` or `--through-fan-startup` for the later checkpoints. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.

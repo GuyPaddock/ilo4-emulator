@@ -1,0 +1,132 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -836,0 +837,7 @@
++            elif interface.thermal_start is not None:
++                if turn[-1]["event"] == "HEALTH thermal child ready" and turn[-1]["name"] == "drvtemp":
++                    assert active == health
++                    child = interface.children[turn[-1]["child"]]
++                    assert child.activated and not child.entered
++                    print("THERMAL_WORKERS", json.dumps(events[interface.thermal_start:]), flush=True)
++                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -841 +848 @@
+-                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                    interface.thermal_start = len(events)
+@@ -2380,0 +2388,4 @@
++    thermal = domains and interface.thermal_start is not None
++    rom_clients = {166: "PECI SMBIOS update monitor"}
++    if thermal:
++        rom_clients.update({273: "DIMM temperature mon", 201: "millbrook"})
+@@ -2549,0 +2561 @@
++    rom_stores = None
+@@ -2761 +2773 @@
+-        nonlocal event_copy, service_copy, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
++        nonlocal event_copy, service_copy, rom_stores, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+@@ -2861 +2873 @@
+-                peci and (partition, handle, operation) == (8, 166, 152)) or (
++                peci and (partition, operation) == (8, 152) and handle in rom_clients) or (
+@@ -2912 +2924 @@
+-                                assert interface.children[client].name == "PECI SMBIOS update monitor"
++                                assert interface.children[client].name in rom_clients.values()
+@@ -2917,2 +2929,2 @@
+-                if peci and (partition, handle, operation) == (8, 166, 152):
+-                    assert interface.children[task].name == "PECI SMBIOS update monitor"
++                if peci and (partition, operation) == (8, 152) and handle in rom_clients:
++                    assert interface.children[task].name == rom_clients[handle]
+@@ -2922 +2934,3 @@
+-                                                   ready_tasks, expected, operation == 66)
++                                                   ready_tasks, expected, operation == 66,
++                                                   thermal and expected == (22, 8, 280) and
++                                                   interface.children[client].name == "DIMM temperature mon")
+@@ -2930,0 +2945,3 @@
++                    if thermal:
++                        from thermal_workers import ReplyStores
++                        rom_stores = ReplyStores(cpu, service_copy)
+@@ -4613,0 +4631,8 @@
++        if thermal and task == interface.parent:
++            from thermal_workers import observe_parent
++            observe_parent(cpu, guest, task, events)
++        if thermal and task in interface.children:
++            from thermal_workers import FIRST_SLEEP, observe_sleep
++            worker_name = interface.children[task].name
++            if worker_name in FIRST_SLEEP:
++                observe_sleep(cpu, guest, prefix, task, worker_name, events)
+@@ -4621,0 +4647,3 @@
++        elif thermal and task in interface.children and interface.children[task].name in ("millbrook", "DIMM temperature mon"):
++            from peci_start import observe_lookup
++            observe_lookup(cpu, guest, prefix, task, events)
+@@ -5157,0 +5186,2 @@
++                    16: (193, 0x1f03000, 0x802f0000, "MR802F0"),
++                    20: (218, 0x1f07000, 0x804f0000, "MR804F0"),
+@@ -6001,0 +6032,3 @@
++                if rom_stores is not None:
++                    events.append(rom_stores.finish(cpu))
++                    rom_stores = None
+@@ -7091 +7124 @@
+-                if peci and (partition, handle, operation) == (8, 166, 152):
++                if peci and (partition, operation) == (8, 152) and handle in rom_clients:
+@@ -7889 +7922,5 @@
+-                assert child.name == ("cpu" if domains else "PECI bb feeder" if peci else "PECI SMBIOS update monitor")
++                if thermal:
++                    from health_interface import THERMAL_TASKS
++                    assert child.name in THERMAL_TASKS
++                else:
++                    assert child.name == ("cpu" if domains else "PECI bb feeder" if peci else "PECI SMBIOS update monitor")
+@@ -7892 +7929 @@
+-                label = "CPU ready" if domains else "PECI feeder ready" if peci else "PECI monitor ready"
++                label = "HEALTH thermal child ready" if thermal else "CPU ready" if domains else "PECI feeder ready" if peci else "PECI monitor ready"
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -18,0 +19 @@
++from thermal_workers import check_tail, unused_tail
+@@ -22 +23,8 @@
+-ENTRIES = {"cpu": 0x40538, "eh_intf_servicer": 0x2A480, "eh_intf_daemon": 0x2A560, "PECI SMBIOS update monitor": 0x2E4DC, "PECI bb feeder": 0x2F3D0}
++THERMAL_TASKS = {
++    "DIMM temperature mon": 0x44AC8,
++    "DIMM TSOD bbx": 0x46434,
++    "DIMM SPD bbx": 0x46570,
++    "millbrook": 0x50A00,
++    "drvtemp": 0x4AC14,
++}
++ENTRIES = {**THERMAL_TASKS, "cpu": 0x40538, "eh_intf_servicer": 0x2A480, "eh_intf_daemon": 0x2A560, "PECI SMBIOS update monitor": 0x2E4DC, "PECI bb feeder": 0x2F3D0}
+@@ -117,0 +126,4 @@
++        self.tail = None
++        if self.child.name == "drvtemp":
++            assert not self.free
++            self.tail = unused_tail(cpu, ns, len(self.offers))
+@@ -151 +163,4 @@
+-        assert len(set(handles)) == 4 and set(handles) <= self.free, (handles, sorted(self.free)[:8])
++        if self.tail is not None:
++            events.append(check_tail(cpu, self.namespace, self.tail, handles))
++        else:
++            assert len(set(handles)) == 4 and set(handles) <= self.free, (handles, sorted(self.free)[:8])
+@@ -223,0 +239 @@
++        self.thermal_start: int | None = None
+@@ -299,0 +316,10 @@
++        if child.name == "cpu":
++            target, link, size = 0x9B1D0, 0x40564, 68
++        if child.name in THERMAL_TASKS:
++            target, link, size = {
++                "DIMM temperature mon": (0x44A90, 0x44AE0, 36),
++                "DIMM TSOD bbx": (0x1782BFC, 0x46458, 64),
++                "DIMM SPD bbx": (0x448E4, 0x465A0, 568),
++                "millbrook": (0x509BC, 0x50A14, 32),
++                "drvtemp": (0x7E490, 0x4AC3C, 64),
++            }[child.name]
+@@ -319 +345,3 @@
+-                if not peci and child.name != "PECI bb feeder":
++                if child.name == "cpu":
++                    assert r0 == 2
++                elif child.name in ("eh_intf_servicer", "eh_intf_daemon"):
+--- a/offline/qualification/single_page_service.py
++++ b/offline/qualification/single_page_service.py
+@@ -42 +42 @@
+-                tasks: dict[int, int], expected: tuple[int, int, int], reply: bool) -> "ServiceCopy":
++                tasks: dict[int, int], expected: tuple[int, int, int], reply: bool, dimm: bool = False) -> "ServiceCopy":
+@@ -60,0 +61,3 @@
++        if dimm:
++            assert expected == (22, 8, 280) and reply
++            declared = 52
+@@ -82 +85,2 @@
+-        assert cpu.mem_read(self.output, length) == self.payload
++        copied = self.declared if self.reply and self.declared == 52 and length == 280 else length
++        assert cpu.mem_read(self.output, copied) == self.payload[:copied]

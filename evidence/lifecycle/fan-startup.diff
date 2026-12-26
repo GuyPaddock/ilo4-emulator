@@ -1,0 +1,93 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -731 +731,4 @@
+-                                       released_pages=platform_rpc.pages if (active == health or smif_boundary and partition == 11) and platform_rpc and platform_rpc.released else None,
++                                       released_pages=platform_rpc.pages if platform_rpc and platform_rpc.released and (
++                                           active == health or smif_boundary and partition == 11 or
++                                           partition == 8 and interface and active in interface.children
++                                           and interface.children[active].name == "fan") else None,
+@@ -842,0 +846,8 @@
++                    interface.fan_start = len(events)
++                elif (turn[-1]["event"] == "native peer timer wait" and active in interface.children
++                      and interface.children[active].name == "fan"):
++                    assert interface.fan_start is not None and turn[-1]["task"] == active
++                    allocations = [r for r in events[:interface.fan_start] if r.get("partition") == 8
++                                   and r.get("operation") == 93 and r.get("r3") == 87 and r.get("status") == 0]
++                    assert len(allocations) == 1 and allocations[0]["handle"] == 1
++                    print("FAN_STARTUP", json.dumps(events[interface.fan_start:]), flush=True)
+@@ -857 +868 @@
+-            assert len(events) - interface.peer_start < (18000 if hasattr(interface, "timeout") else 1800)
++            assert len(events) - interface.peer_start < (21000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
+@@ -2802,0 +2814,16 @@
++        if (thermal and partition == 8 and task in interface.children and interface.children[task].name == "drvtemp" and machine is guest and current == task
++                and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x834b4):
++            assert address == prefix + 0x1f02070 and size == 4 and page_descriptor(cpu, page) == 0x80200ff2
++
++            def read_selector(uc, offset, width, unused):
++                pc = uc.reg_read(UC_ARM_REG_PC)
++                assert (pc, offset, width) == (0x834b4, 0x70, 4)
++                events.append(dict(event="HEALTH drive worker selector read", task=task, pc=pc,
++                                   physical=0x80200070, value=RTC_SAMPLE))
++                return RTC_SAMPLE
++
++            def reject_store(uc, offset, width, sample, unused):
++                raise AssertionError((offset, width, sample))
++
++            guest.mmio_map(page, 4096, read_selector, None, reject_store, None)
++            return True
+@@ -2936 +2963 @@
+-                                                   interface.children[client].name == "DIMM temperature mon")
++                                                   interface.children[client].name in ("DIMM temperature mon", "millbrook"))
+@@ -3811 +3838 @@
+-                    reference_event = ((partition in (13, 47, 49) or track_smif and partition in (41, 45)) and route["name"] == "iLOEvents" and word(desc) == 1
++                    reference_event = ((thermal and partition == 8 and task in interface.children and interface.children[task].name == "drvtemp" or partition in (13, 47, 49) or track_smif and partition in (41, 45)) and route["name"] == "iLOEvents" and word(desc) == 1
+@@ -3927,0 +3955,6 @@
++            if thermal and remote == interface.parent:
++                assert partition == 34 and page_descriptor(cpu, page) == 0x22928FFE and page == 0xC156000
++                assert word(remote + 0x1EC) <= word(rx + 36) <= word(remote + 0x1F0) - 16
++                remote_prefix = address & ~0x1FFFFFF
++                events.append(dict(event="HEALTH log reply page", task=remote, server=task, cursor=word(rx + 36),
++                                   physical=0x22928000, prefix=remote_prefix, rx=rx, tx=tx))
+@@ -4628,0 +4662,8 @@
++    if partition == 8:
++        def publication(machine, pc, width, data):
++            from retry_lookup import local_slot
++            handle = int.from_bytes(machine.mem_read(prefix + 0xC8A6C, 4), "little")
++            record = local_slot(cpu, word(task + 0x78), handle)
++            assert width == 4 and word(record) == handle << 6 | 9
++            print("FAN_PUBLICATION", task, pc, handle, record, word(record + 28), word(record + 32), flush=True)
++        guest.hook_add(UC_HOOK_CODE, publication, begin=0x64468, end=0x64468)
+@@ -4649,0 +4691,8 @@
++        elif thermal and (task == interface.parent or
++                          task in interface.children and interface.children[task].name in ("ocsd", "fan")):
++            from fan_startup import observe_fan, observe_lookup
++            is_parent = task == interface.parent
++            ocsd = not is_parent and interface.children[task].name == "ocsd"
++            observe_lookup(cpu, guest, prefix, task, ocsd, events)
++            if not is_parent and not ocsd:
++                observe_fan(cpu, guest, prefix, task, events)
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -28,0 +29,5 @@
++    "cpu_crash": 0x436B0,
++    "fan": 0x390D0,
++    "ocsd": 0x54FD4,
++    "mc_poll": 0x703D0,
++    "encrypt_bmic": 0x63B8C,
+@@ -90 +95 @@
+-        assert low % 4096 == 0 and (0 < top - low <= 4096 if name in ("PECI bb feeder", "cpu") else 4096 < top - low <= 8192)
++        assert low % 4096 == 0 and (0 < top - low <= 4096 if name in ("PECI bb feeder", "cpu", "cpu_crash") else 4096 < top - low <= 8192)
+@@ -127 +132 @@
+-        if self.child.name == "drvtemp":
++        if self.child.name in ("drvtemp", "encrypt_bmic", "mc_poll", "ocsd", "cpu_crash", "fan"):
+@@ -239,0 +245 @@
++        self.fan_start: int | None = None
+@@ -324,0 +331,5 @@
++                "cpu_crash": (0x9B8F4, 0x436C8, 380),
++                "fan": (0x9B1D0, 0x39104, 60),
++                "mc_poll": (0x7E490, 0x703EC, 2204),
++                "ocsd": (0x51F1C, 0x54FFC, 84),
++                "encrypt_bmic": (0x9B234, 0x63BC8, 44),
+@@ -326 +337 @@
+-        frame_pc = child.entry + (12 if peci else 16)
++        frame_pc = child.entry + (12 if peci else 20 if child.name == "mc_poll" else 16)
