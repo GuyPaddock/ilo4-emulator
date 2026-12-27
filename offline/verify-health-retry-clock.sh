@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+dvi_services=false
+if [[ ${2:-} == --through-dvi-services ]]; then
+    dvi_services=true
+    set -- "$1" --through-fan-rearm
+fi
 fan_rearm=false
 if [[ ${2:-} == --through-fan-rearm ]]; then
     fan_rearm=true
@@ -677,6 +682,9 @@ if [[ $fan_rearm == true ]]; then
     probes+=(fan-rearm)
     cp offline/usb_service.py "$scratch/offline/qualification/"
 fi
+if [[ $dvi_services == true ]]; then
+    probes+=(dvi-services)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -854,6 +862,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $dvi_services == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_dvi_services.py "$log"
     fi
     if [[ $fan_rearm == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_rearm.py "$log"

@@ -21,6 +21,7 @@ This directory owns the shell entry points, Python probes and helpers, trace che
 - For the [USB listener](usb_listener.py), verify the semaphore behind each reference and the exact CD-ROM access sequence. Bind both IPC replies to their sender and receiver records. Keep deadline checks scoped to the selected checkpoint.
 - At the [keyboard checkpoint](../evidence/lifecycle/usb-keyboard.md), distinguish pending InetServer records from callback completion. Retain native region and semaphore evidence across queue removal and registration. Bound instruction continuations to observed PCs.
 - At fan rearm, retain the timer record across expiry and both fan selections. Check shared queue identity through the physical page and owning reference links. A view ID need not be a local handle.
+- For [DVI services](../evidence/lifecycle/dvi-services.md), verify the original verb, released slot, retained peer and directory tag. Keep paired blocking sends distinct from completed local exchanges.
 - For timer callbacks, compare the saved register block and surrounding stack page. Distinguish the frame address from the aligned dispatch SP. Preserve earlier call-site restrictions when adding worker delays.
 - Keep standard-library trace checks usable without importing Unicorn where currently supported. Preserve the distinction between inspecting a recording and executing guest instructions.
 

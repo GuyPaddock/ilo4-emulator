@@ -37,6 +37,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - At the [USB listener](usb-listener.md), distinguish synthetic halfwords, scheduled IPC and elapsed simulated time. Internal NetworkService traffic cannot establish external connectivity.
 - For [keyboard queue registration](usb-keyboard.md), link the callback return to its saved PC and SP. Track the pending request separately and distinguish instruction budgets from simulated elapsed time.
 - For [fan rearm](fan-rearm.md), compare the last prior clock delivery and first crossing against the original deadline. Keep the fan lookup distinct from other HEALTH clients and isolate constructor sizing from service publication.
+- At [DVI publication](dvi-services.md), distinguish queue and service endpoints. Link partition 26 to the published object before claiming delivery. Preserve request ownership across the blocked InetServer send.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed idle delivery. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

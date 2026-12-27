@@ -1,0 +1,174 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "retry_turns"):
++        if hasattr(interface, "dvi_turns"):
++            interface.dvi_turns.extend(turn)
++        elif hasattr(interface, "retry_turns"):
+             interface.retry_turns.extend(turn)
+@@ -994,5 +996,9 @@
+                     interface.retry_turns = []
+-                elif (hasattr(interface, "retry_turns") and active == 0x224a0000
++                elif (hasattr(interface, "retry_turns") and not hasattr(interface, "dvi_turns") and active == 0x224a0000
+                       and turn[-1]["event"] == "runtime resource lookup reply" and turn[-1]["name"] == "IODDVC"):
+                     print("FAN_REARM", json.dumps(interface.retry_turns), flush=True)
++                    interface.dvi_turns = []
++                elif (hasattr(interface, "dvi_turns") and active == 0x2264b000
++                      and any(e["event"] == "native task switch" and e["next_task"] == 0x24118000 for e in turn)):
++                    print("DVI_SERVICES", json.dumps(interface.dvi_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -4127,3 +4133,3 @@
+         host_log = machine is cpu and (task, partition, handle, operation) in ((0x2360d000, 17, 156, 152), (0x235fd000, 17, 207, 152))
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+@@ -4143,3 +4149,3 @@
+                         bb_buffers.append((address & ~0x1ffffff | ptr, length))
+-            if host_log or i2c_log or timed and partition == 49 or partition in (2, 8, 25, 11, 26, 39, 41, 43, 7):
++            if host_log or i2c_log or timed and partition == 49 or partition in (1, 2, 8, 25, 11, 26, 39, 41, 43, 7):
+                 assert ready_tasks[owner] == 34 and len(bb_buffers) == 1
+@@ -4277,3 +4283,3 @@
+                 else:
+-                    reference_event = ((thermal and partition == 8 and task in interface.children and interface.children[task].name == "drvtemp" or partition in (13, 47, 49) or track_smif and partition in (41, 45)) and route["name"] == "iLOEvents" and word(desc) == 1
++                    reference_event = ((thermal and partition == 8 and task in interface.children and interface.children[task].name == "drvtemp" or (partition, task) == (1, 0x22479000) or partition in (13, 47, 49) or track_smif and partition in (41, 45)) and route["name"] == "iLOEvents" and word(desc) == 1
+                                        and word(service_backing(cpu, src, 48, dram_base, dram_base + ctypes.sizeof(dram)) + 16) == 67)
+@@ -4365,3 +4371,3 @@
+                 assert remote in (0x2360d000, 0x235fd000) and operation == 66
+-            clients = (2, 5, 8, 25, 11, 26, 39, 41, 43, 7, 17) if partition == 34 else (18,)
++            clients = (1, 2, 5, 8, 25, 11, 26, 39, 41, 43, 7, 17) if partition == 34 else (18,)
+             if platform_rpc and partition == 46 and remote == platform_rpc.health:
+@@ -4376,7 +4382,7 @@
+             assert ready_tasks is not None and ready_tasks[remote] in clients
+-            if i2c_reply or timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
++            if i2c_reply or timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
+                 assert reply_pages is not None and rx in reply_pages
+-                if ready_tasks[remote] in (2, 25, 11, 26, 39, 41, 43, 7, 17):
++                if ready_tasks[remote] in (1, 2, 25, 11, 26, 39, 41, 43, 7, 17):
+                     assert operation == 66
+-                if remote == perstat.LOGGER or i2c_reply or ready_tasks[remote] in (2, 11, 26, 39, 41, 43, 7, 17):
++                if remote == perstat.LOGGER or i2c_reply or ready_tasks[remote] in (1, 2, 11, 26, 39, 41, 43, 7, 17):
+                     from provider_queue import LogReply
+@@ -4767,5 +4773,7 @@
+                 return True
+-            if (task == 0x23490000 and partition == 15 and current == inet_server and handle == 303
++            network_buffers = {(15, 0x23490000, 303): (0x189ef0, "listener"), (1, 0x22495000, 146): (0x60384, "DVI")}
++            if ((partition, task, handle) in network_buffers and current == inet_server
+                     and operation == 152 and pc == 0x200b3018):
+-                assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == prefix + 0x189ef0
++                local_buffer, label = network_buffers[partition, task, handle]
++                assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == prefix + local_buffer
+                 assert address == machine.reg_read(UC_ARM_REG_R1) and machine.reg_read(UC_ARM_REG_LR) == 0x200a7558
+@@ -4773,3 +4781,3 @@
+                 assert word(task + 0x1ec) <= buffer_descriptor <= word(task + 0x1f0) - 16
+-                assert struct.unpack("<4I", guest.mem_read(prefix + buffer_descriptor, 16)) == (65, 0x189ef0, 28, 0)
++                assert struct.unpack("<4I", guest.mem_read(prefix + buffer_descriptor, 16)) == (65, local_buffer, 28, 0)
+                 pte = page_descriptor(cpu, page)
+@@ -4780,3 +4788,3 @@
+                 kernel_pages.append(page)
+-                events.append(dict(event="listener InetServer buffer", task=task, request=request,
++                events.append(dict(event=f"{label} InetServer buffer", task=task, request=request,
+                                    local=address - prefix, length=28, physical=physical, pc=pc))
+@@ -5795,3 +5803,3 @@
+                                                   prefix, (source, handle), 0x6000)
+-            if usb_client is not None and (handle, operation) == (259, 21):
++            if (usb_client is not None and (handle, operation) == (259, 21) or (task, handle, operation) == (0x224a0000, 260, 21)):
+                 from provider_syslog import referenced_queue_region
+@@ -5799,2 +5807,6 @@
+                 region = referenced_queue_region(cpu, task, prefix, source, handle, events, dram_base, dram_base + ctypes.sizeof(dram))
++                if handle == 260:
++                    assert region.page == prefix + 0x47000
++                    events.append(dict(event="DVI service queue view", task=task, reference=handle, source=source,
++                                       physical=region.physical, page=region.page, target=region.destination))
+                 dynamic_queue = True
+@@ -6221,4 +6233,8 @@
+                         packet = bytes(guest.mem_read(prefix+ptr,size))
+-                        assert packet.startswith(b"reglink name=") and packet.endswith(bytes(1))
+-                        registration_name = packet[13:-1].decode("ascii")
++                        if (partition, task) == (1, 0x224a0000) and packet.startswith(b"register name="):
++                            assert packet == b"register name=IRC_CLIPBOARD_TX\0"
++                            registration_name = "IRC_CLIPBOARD_TX"
++                        else:
++                            assert packet.startswith(b"reglink name=") and packet.endswith(bytes(1))
++                            registration_name = packet[13:-1].decode("ascii")
+                         if syslog_phase and offered and word(object_record(offered)) == offered << 6 | 9:
+@@ -6233,2 +6249,13 @@
+                             assert word(peer) == offered << 6 | 2 and word(server) & 63 == 2 and word(server+16) == peer
++                        if (partition, task) == (1, 0x224a0000):
++                            command, retained = {"IRC_CLIPBOARD_TX": ("register", 187), "vcom_dvi_svc": ("reglink", 206)}[registration_name]
++                            assert packet == f"{command} name={registration_name}\0".encode("ascii")
++                            assert server == object_record(retained) and peer == object_record(offered)
++                            assert word(server) == retained << 6 | 2 and word(server + 16) == peer
++                            directory_base = word(0x20009c00)
++                            directory = bytes(cpu.mem_read(directory_base, 102400))
++                            key = registration_name.encode("ascii") + bytes(1)
++                            assert not any(directory.startswith(key, i) for i in range(0, len(directory), 100))
++                            events.append(dict(event="DVI endpoint offer", task=task, command=command, name=registration_name,
++                                               offered=offered, slot=peer, retained=retained, server=server))
+                         registration_handle, registration_label = offered, registration_name
+@@ -6283,2 +6310,4 @@
+                     message = f"reglink name={registration_name}\0".encode("ascii")
++                    if registration_name == "IRC_CLIPBOARD_TX":
++                        message = b"register name=IRC_CLIPBOARD_TX\0"
+                     physical = page_descriptor(cpu, prefix + (local & ~4095))
+@@ -6876,2 +6905,14 @@
+                 inet_request = 0
++            if inet_request and (task, handle, operation) == (0x22495000, 146, 152) and word(task + 0x158) == 21:
++                assert switched and word(task + 0x118) == 0 and word(task + 0x124) == inet_request
++                assert inet_request == request and word(request + 32) << 9 & 0xffffffff == task
++                slot = object_record(handle)
++                assert word(slot) == handle << 6 | 2 and word(word(slot + 16) + 16) == slot
++                receiver = word(request + 40)
++                assert receiver == 0x2637f6c0 and word(receiver + 40) == request
++                assert word(request + 36) == 0x6cec
++                assert word(receiver + 32) << 9 & 0xffffffff == inet_server
++                events.append(dict(event="DVI InetServer send blocked", task=task, handle=handle, request=request,
++                                   receiver=receiver, cursor=word(request + 36), server=inet_server))
++                inet_request = 0
+             if inet_request:
+@@ -7365,2 +7406,6 @@
+                         expected_priority = uhci_power.activation(cpu, handle, object_record(handle), selected, entry)
++                    if (task, handle, operation, selected) == (0x22495000, 146, 152, 0x2247c000):
++                        assert ready_tasks[selected] == 1 and word(selected + 28) == 0x11f6c
++                        assert cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)) == b"engine"
++                        expected_priority = 120
+                     if priority != expected_priority:
+@@ -8272,6 +8317,9 @@
+                         assert expected == result and word(table + 28) == length
+-                        if (task, partition, handle) in ((perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (2, 11, 26, 39, 41, 43, 7):
+-                            assert provider_clients is not None and handle in {25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
++                        if (task, partition, handle) in ((perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (1, 2, 11, 26, 39, 41, 43, 7):
++                            assert provider_clients is not None and handle in {1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
+                             events.append(dict(event="host monitor BLACKBOX delivery" if partition == 17 else "I2C BLACKBOX delivery" if partition == 9 else "PMCI BLACKBOX delivery" if partition == 49 else "resumed client BLACKBOX delivery", task=task, worker=owner,
+                                                length=length, handle=handle, digest=hashlib.sha256(result).hexdigest()))
++                            if partition == 1:
++                                assert task == 0x224a0000 and owner == 0x24c05000
++                                events[-1].update(event="DVI BLACKBOX delivery", request=request, receive=word(request + 40))
+                             second_copy = None
+@@ -8286,3 +8334,3 @@
+                     label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
+-                    if i2c_logger and handle == 224 or timed and partition == 49 or partition in (2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
++                    if i2c_logger and handle == 224 or timed and partition == 49 or partition in (1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
+                         assert reply_pages is not None and request not in reply_pages
+@@ -8582,2 +8630,5 @@
+                         return events
++                    if (task, handle, operation, selected) == (0x22495000, 146, 152, 0x2247c000):
++                        assert word(task + 0x158) == 21 and events[-3]["event"] == "DVI InetServer send blocked"
++                        return events
+                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
+@@ -8596,2 +8647,15 @@
+                         assert cpu.mem_read(physical & ~4095, 4096) == link_page
++                        if (partition, task) == (1, 0x224a0000):
++                            assert word(0x20009c00) == directory_base
++                            directory = bytes(cpu.mem_read(directory_base, 102400))
++                            offset, = (i for i in range(0, len(directory), 100) if directory.startswith(key, i))
++                            record = struct.unpack_from("<I", directory, offset + 88)[0]
++                            assert word(record) == {"register": 130, "reglink": 131}[command]
++                            endpoint = word(record + 4)
++                            assert object_record(registration_handle) == peer and word(peer) == registration_handle << 6
++                            assert endpoint != peer and word(endpoint) & 63 == 2
++                            assert object_record(retained) == server and word(server) == retained << 6 | 2
++                            assert word(endpoint + 16) == server and word(server + 16) == endpoint
++                            events.append(dict(event="DVI directory endpoint", task=task, name=registration_name,
++                                               index=offset // 100, tag=word(record), released=peer, endpoint=endpoint, server=server))
+                         if registration_name in ("iLOService", "hostService"):

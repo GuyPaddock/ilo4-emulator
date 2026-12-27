@@ -27,9 +27,7 @@ The first selection leads to the fan's service lookup. A different HEALTH task, 
 
 The next selected task is `dvcnet` at task address `0x22495000`. Continue scheduled service exchanges toward the [power-manager wake](power-delay.md). Keep the synthetic board and clock inputs separate from measured platform behavior.
 
-### Exploratory continuation outside the recording
-
-A disposable continuation admitted DVI handle 169 to the existing BLACKBOX copy and reply checks and allowed a DVI type 67 reference in the event path. It observed nine BLACKBOX delivery/reply pairs, then stopped at a 31-byte `register name=IRC_CLIPBOARD_TX` request from task `0x224a0000` on handle 5, operation 152. The current observer expects `reglink`. Verify the offered object (186), its ownership transfer and directory reply before extending the observer. No registration result was supplied. This continuation is a lead for the next run and is excluded from the replay and timing claims.
+The [DVI service replay](dvi-services.md) now follows the selected task and checks the clipboard registration through its directory reply.
 
 ## Reproduce
 
