@@ -1,6 +1,6 @@
 # From EEPROM exhaustion to a successful host-task lookup
 
-The same partition 17 task that received 138 for `iLOService` during the [first fan retry](fan-retry.md) now receives a reference to the published endpoint. Its lookup descriptor and saved return chain match the earlier attempt. This is the first successful lookup by that task in the continuous replay. The host task still has to use the reference and initialize `hostService` before we can resolve the power manager's dependency.
+The same partition 17 task that received 138 for `iLOService` during the [first fan retry](fan-retry.md) now receives a reference to the published endpoint. Its lookup descriptor and saved return chain match the earlier attempt. This is the first successful lookup by that task in the continuous replay. The [next checkpoint](host-service.md) follows the reference through `hostService` registration.
 
 ## Execution boundaries
 
@@ -31,7 +31,7 @@ Each of the four stopping points was reproduced from a clean extraction with the
 
 The board inputs, configuration SRAM, GPIO tags, peripheral busy samples and simulated clock remain exploratory. All service exchanges here are local to the emulated system. No external SNMP traffic or host OS request is involved. The same fan still owns semaphore 87 at the last sampled boundary. These traces contain no initial PWM dispatch.
 
-A separate exploratory continuation reached the partition 17 send on handle 118 and stopped on a receiver descriptor read at `0x0607a9e4`. The next check must resolve the service's posted receive and verify both records, transfer lengths, page ownership and reply before claiming a successful host transaction. The subsequent `hostService` and `pwrmgr_api` publications remain open.
+An earlier probe stopped at the receiver descriptor read at `0x0607a9e4`. The [host exchange replay](host-service.md) now verifies both copies and records. Power-manager publication remains open.
 
 ## Reproduction
 

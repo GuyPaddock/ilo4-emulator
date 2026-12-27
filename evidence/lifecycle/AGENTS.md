@@ -23,6 +23,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Link [partition 35](ers-wait.md) to its posted timer and endpoint in the USB trace. Compare the frame base with aligned SP and check the RTC waiter before accepting a switch into kernel idle.
 - For the [scheduled poll return](eeprom-return.md), match the caller PC and SP to the live stack. Separate transport status, reply status and the caller result. Count fan lookups by task.
 - For [service publication](ilo-client.md), distinguish the client semaphore, queue and endpoint. Track object types across handle reuse and both waiters on the worker semaphore. Compare the host lookup with the first retry stack and the published object before tracing delivery.
+- For the [host exchange](host-service.md), verify paired and queued receives separately, both destination pages and the changed waiter order. Keep modeled register values distinct from physical observations.
 - Keep shared fixture hashes separate from the manifest of original captures.
 
 ## Work Guidance

@@ -67,6 +67,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ilo-call
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ilo-endpoint
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ilo-client
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-host-service
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -207,3 +208,5 @@ Use `--through-ers-wait` to follow [the final EEPROM request](ers-wait.md). Run 
 Use `--through-eeprom-return` to follow [the final reply to the original caller](eeprom-return.md). Run `python3 -B offline/check_eeprom_return.py` for the archived checks.
 
 The [service publication and client report](ilo-client.md) covers the next four checkpoints. Use `--through-ilo-client` for the scheduled lookup or stop at sync activation, constructor entry or directory registration with the preceding switches.
+
+Use `--through-host-service` for the [first host exchange and registration](host-service.md). The archived check is `python3 -B offline/check_host_service.py`.

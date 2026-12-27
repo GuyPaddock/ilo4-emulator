@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+host_service=false
+if [[ ${2:-} == --through-host-service ]]; then
+    host_service=true
+    set -- "$1" --through-ilo-client
+fi
 ilo_client=false
 if [[ ${2:-} == --through-ilo-client ]]; then
     ilo_client=true
@@ -540,6 +545,10 @@ fi
 if [[ $ilo_client == true ]]; then
     probes+=(ilo-client)
 fi
+if [[ $host_service == true ]]; then
+    probes+=(host-service)
+    cp offline/host_service.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -700,6 +709,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $ilo_client == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_ilo_client.py "$log"
+    fi
+    if [[ $host_service == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_host_service.py "$log"
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"

@@ -36,6 +36,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Final EEPROM request](ers-wait.md) | [ERS and RTC dispatches](ers-wait.ndjson.gz) cover 24 further fan retries through count one. |
 | [Scheduled poll return](eeprom-return.md) | [The final reply and delay](eeprom-return.ndjson.gz) lead to the original caller after another 24 fan retries. |
 | [Service registration and host lookup](ilo-client.md) | [Sync child](eeprom-sync.ndjson.gz), [service call](ilo-call.ndjson.gz), [directory publication](ilo-endpoint.ndjson.gz) and [the resulting client reference](ilo-client.ndjson.gz) are separate checkpoints. |
+| [Host exchange and registration](host-service.md) | [Transfers and publication](host-service.ndjson.gz) cover the request, reply, child activation and directory entry. |
 
 ## Check the saved runs
 
@@ -68,6 +69,7 @@ python3 -B offline/check_eeprom_sync.py
 python3 -B offline/check_ilo_call.py
 python3 -B offline/check_ilo_endpoint.py
 python3 -B offline/check_ilo_client.py
+python3 -B offline/check_host_service.py
 ```
 
-To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers`, `--through-fan-startup`, `--through-fan-retry`, `--through-eeprom-queue`, `--through-eeprom-cycles`, `--through-worker-delays`, `--through-dhcp6-client`, `--through-client-timers`, `--through-ers-wait` and `--through-eeprom-return` for the later polls. The [service checkpoints](ilo-client.md) continue through `--through-ilo-client`. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
+To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers`, `--through-fan-startup`, `--through-fan-retry`, `--through-eeprom-queue`, `--through-eeprom-cycles`, `--through-worker-delays`, `--through-dhcp6-client`, `--through-client-timers`, `--through-ers-wait` and `--through-eeprom-return` for the later polls. The [service checkpoints](ilo-client.md) continue through `--through-ilo-client` and [host publication](host-service.md) with `--through-host-service`. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.

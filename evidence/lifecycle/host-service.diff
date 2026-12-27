@@ -1,0 +1,209 @@
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -147,9 +147,10 @@
+
+
+-def device_wait(kernel, task, selected, reference):
++def device_wait(kernel, task, selected, reference, *, handle=131, driver=DRIVER, event="CHIF waiting on doorbell"):
++    """Validate a blocked request against its device reference and kernel driver."""
+     target = word(kernel, reference + 32)
+-    assert word(kernel, reference) == 131 << 6 | 1
++    assert word(kernel, reference) == handle << 6 | 1
+     assert word(kernel, reference + 16) == word(kernel, task + 0x78)
+-    assert word(kernel, target) & 63 == 8 and word(kernel, target + 28) == DRIVER
++    assert word(kernel, target) & 63 == 8 and word(kernel, target + 28) == driver
+     node = word(kernel, task + 0x124)
+     assert not word(kernel, task + 0x118) and word(kernel, task + 0x158) == 21
+@@ -157,6 +158,6 @@
+     assert (word(kernel, node + 32) << 9) & 0xFFFFFFFF == task
+     assert word(kernel, node + 40) == word(kernel, task + 0x90) == 127
+-    return dict(event="CHIF waiting on doorbell", task=task, selected=selected, reference=reference,
+-                target=target, driver=DRIVER, request=node)
++    return dict(event=event, task=task, selected=selected, reference=reference,
++                target=target, driver=driver, request=node)
+
+
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -3,4 +3,5 @@
+ import ctypes
+ import hashlib
++import host_service
+ import linecache
+ import struct
+@@ -751,5 +752,7 @@
+                                        health_platform=board_lookup_reported and active == health,
+                                        svcsilo_board_word=svcsilo_board_word if is_exploratory_provider else None,
+-                                       asm_sram=asm_sram if is_exploratory_provider or smif_boundary and partition == 11 else None,
++                                       asm_sram=asm_sram if (is_exploratory_provider or smif_boundary and partition == 11
++                                                             or hasattr(interface, "endpoint_start") and active in (
++                                                                 host_service.WORKERS[0], host_service.HOST)) else None,
+                                        xeplat_selector=platform_selector, platform_task=platform_child,
+                                        platform_attributes=platform_attributes if platform_selector is not None else None,
+@@ -878,8 +881,15 @@
+                     print("ILO_ENDPOINT", json.dumps(events[interface.queue_registration_start:]), flush=True)
+                     interface.endpoint_start = len(events)
+-                elif (hasattr(interface, "endpoint_start") and turn[-1]["event"] == "runtime resource lookup reply"
+-                      and turn[-1]["name"] == "iLOService" and turn[-1]["response_word"] == 0):
+-                    assert active == 0x2361e000 and partition == 17
+-                    print("ILO_CLIENT", json.dumps(events[interface.endpoint_start:]), flush=True)
++                elif (hasattr(interface, "endpoint_start") and active == host_service.HOST and any(
++                        row["event"] == "runtime resource lookup reply" and row["name"] == "iLOService"
++                        and row["response_word"] == 0 for row in turn)):
++                    assert partition == 17 and not hasattr(interface, "host_start")
++                    interface.host_start = next(i for i in range(interface.endpoint_start, len(events))
++                                                if events[i]["event"] == "runtime resource lookup reply"
++                                                and events[i]["name"] == "iLOService" and events[i]["response_word"] == 0) + 1
++                    print("ILO_CLIENT", json.dumps(events[interface.endpoint_start:interface.host_start]), flush=True)
++                elif turn[-1]["event"] == "hostService registration reply":
++                    assert active == 0x23607000 and partition == 17
++                    print("HOST_SERVICE", json.dumps(events[interface.host_start:]), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif interface.continued is not None and any(
+@@ -2682,5 +2692,5 @@
+     eeprom_reply = None
+     from peer_buffer import BufferCopy, begin_clear, check_clear
+-    rom_stores = None
++    transfer_stores = None
+     service_copy: ServiceCopy | EepromReply | BufferCopy | None = None
+     bb_buffers = []
+@@ -2896,5 +2906,5 @@
+         """Expose an observed small-page translation using the constructor's physical DRAM."""
+         nonlocal usb
+-        nonlocal event_copy, service_copy, rom_stores, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
++        nonlocal event_copy, service_copy, transfer_stores, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+         nonlocal rom_expected
+         nonlocal deferred_copy, repost_client, repost_path, client_log_reply, split_destination, queue_finish
+@@ -3037,5 +3047,8 @@
+                            address, access, size, dram, dram_base, kernel_pages, events)
+             return True
+-        if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and (
++        host_copy = (machine is cpu and hasattr(interface, "endpoint_start")
++                     and (task, partition, handle, operation) in (
++                         (host_service.HOST, 17, 118, 152), (host_service.PROVIDER, 25, 67, 66)))
++        if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and (host_copy or
+                 (task, partition, handle, operation) == (0x24092000, 25, 227, 152) or (partition, handle, operation) in (
+                 (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or domains and (partition, handle, operation) == (25, 198, 152) or timed and (partition, handle, operation) == (9, 206, 152) or (
+@@ -3108,4 +3121,6 @@
+                     assert interface.children[task].name == rom_clients[handle]
+                     expected = (8, 22, 20)
++                if host_copy:
++                    expected = (25, 17, 268) if operation == 66 else (17, 25, 268)
+                 assert expected is not None
+                 service_copy = ServiceCopy.capture(cpu, access, address, size, dram_base, dram_base + ctypes.sizeof(dram),
+@@ -3113,4 +3128,7 @@
+                                                    thermal and expected == (22, 8, 280) and
+                                                    interface.children[client].name in ("DIMM temperature mon", "millbrook"))
++                if host_copy:
++                    assert transfer_stores is None
++                    transfer_stores = host_service.HostStores(cpu, service_copy)
+                 if expected == (8, 22, 20):
+                     assert service_copy.sender == task
+@@ -3123,5 +3141,5 @@
+                     if thermal:
+                         from thermal_workers import ReplyStores
+-                        rom_stores = ReplyStores(cpu, service_copy)
++                        transfer_stores = ReplyStores(cpu, service_copy)
+                     events.append(dict(event="PECI ROM reply paired", task=task, client=client,
+                                        source=service_copy.source, destination=service_copy.destination,
+@@ -3493,4 +3511,12 @@
+             guest.mmio_map(page, 4096, read_xeplat_peer, physical, reject_i2c_write, 0)
+             return True
++        if machine is guest and hasattr(interface, "endpoint_start"):
++            if (task, page - prefix) in ((host_service.WORKERS[0], 0x1000), (host_service.HOST, 0x7f000)):
++                host_service.map_asm(cpu, guest, task, page, prefix, address, access, size, asm_sram, events)
++                pages[page] = page_descriptor(cpu, page)
++                return True
++            if task in (host_service.HOST, host_service.LOG_DATA) and page == prefix + 0x1f00000:
++                host_service.map_registers(cpu, guest, task, page, events)
++                return True
+         if svcsilo_board_word is not None and machine is guest:
+             assert synthetic_sram is not None and synthetic_sram.filled and asm_sram is not None
+@@ -6404,7 +6430,7 @@
+                         assert service_copy.payload == bytes(515)
+                 events.append(service_copy.complete(cpu))
+-                if rom_stores is not None:
+-                    events.append(rom_stores.finish(cpu))
+-                    rom_stores = None
++                if transfer_stores is not None:
++                    events.append(transfer_stores.finish(cpu))
++                    transfer_stores = None
+                 if timed and partition == 9 and handle == 206:
+                     events.append(dict(event="RTC GPIO request", task=task, payload=service_copy.payload.hex()))
+@@ -7332,5 +7358,6 @@
+                     assert word(node + 40) == word(task + 0x90) and not word(task + 0x118)
+                     assert (word(node + 32) << 9) & 0xffffffff == task
+-                    if task == 0x24088000 and handle == 233:
++                    if handle == 233 and (task == 0x24088000 or (
++                            task == 0x2408d000 and hasattr(interface, "endpoint_start"))):
+                         head = word(semaphore + 12) & ~3
+                         assert word(semaphore + 12) == head | 1 and word(head + 60) & ~3 == semaphore + 12
+@@ -7338,5 +7365,6 @@
+                         assert word(node + 52) == word(node + 56) == 0
+                         first = (word(head + 32) << 9) & 0xffffffff
+-                        assert first == 0x2408d000 and word(first + 0x124) == head and word(first + 0x158) == 21
++                        assert (first, task) in (host_service.WORKERS, host_service.WORKERS[::-1])
++                        assert word(first + 0x124) == head and word(first + 0x158) == 21
+                         assert word(semaphore + 28) == 0xfffffffe and not word(semaphore + 32)
+                         events.append(dict(event="second iLOService worker waiting", task=task, handle=handle,
+@@ -7678,4 +7706,7 @@
+                     posted = [e for e in events if e.get("operation") == 59 and e["status"] == 0]
+                     print("RECEIVE_STATE", partition, hex(task), hex(selected), events[-8:], flush=True)
++                    if not posted and task == host_service.PROVIDER:
++                        events.append(host_service.provider_wait(cpu, provider_posts, selected))
++                        return events
+                     if not posted and partition == 25:
+                         from provider_receive import waiting_receive
+@@ -7719,5 +7750,6 @@
+                                        sha256=hashlib.sha256(pair.payload).hexdigest()))
+                     return events
+-                if (task, handle, operation) == (0x24092000, 227, 152) or domains and (partition, handle, operation) == (25, 198, 152) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                if (task, handle, operation) in (
++                        (host_service.HOST, 118, 152), (host_service.PROVIDER, 67, 66), (0x24092000, 227, 152)) or domains and (partition, handle, operation) == (25, 198, 152) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     if cycling and partition == 5 and word(request + 40) == 127:
+                         from gpio_backlog import observe_queue
+@@ -7852,4 +7884,9 @@
+                                 receipt["alias"] = handle
+                             events.append(receipt)
++                            return events
++                        if (task, handle, operation) == (host_service.LOG_DATA, 144, 153):
++                            from chif_handler import device_wait
++                            events.append(device_wait(cpu, task, selected, object_record(handle), handle=handle,
++                                                      driver=host_service.DPT, event="svcsHost DPT wait"))
+                             return events
+                         from provider_usb import endpoint_wait
+@@ -8009,9 +8046,10 @@
+                         struct.pack_into("<8I", link_page, local % 4096 + 16, 66, registration_handle, 0, 1, 128, 0, 1024, 1)
+                         assert cpu.mem_read(physical & ~4095, 4096) == link_page
+-                        if registration_name == "iLOService":
+-                            assert partition == 25 and task == interface.poll_client
++                        if registration_name in ("iLOService", "hostService"):
++                            assert (partition, task) == {"iLOService": (25, interface.poll_client),
++                                                        "hostService": (17, 0x23607000)}[registration_name]
+                             assert word(offered) == registration_handle << 6
+                             directory = bytes(cpu.mem_read(word(0x20009c00), 102400))
+-                            index, = (i for i in range(0, len(directory), 100) if directory.startswith(b"iLOService\0", i))
++                            index, = (i for i in range(0, len(directory), 100) if directory.startswith(registration_name.encode("ascii") + bytes(1), i))
+                             registration = struct.unpack_from("<I", directory, index + 88)[0]
+                             assert word(registration) == 131
+@@ -8019,5 +8057,5 @@
+                             assert endpoint != offered and word(endpoint) & 63 == 2 and word(peer) & 63 == 2
+                             assert word(endpoint + 16) == peer and word(peer + 16) == endpoint
+-                            events.append(dict(event="iLOService directory endpoint", task=task, slot=index // 100,
++                            events.append(dict(event=f"{registration_name} directory endpoint", task=task, slot=index // 100,
+                                                handle=registration_handle, offered=offered, endpoint=endpoint, peer=peer))
+                         elif registration_label == registration_name:
+@@ -8223,5 +8261,4 @@
+                 if task == 0x2361e000 and resource_lookup.name == "iLOService" and resource_lookup.service_endpoint:
+                     assert partition == 17 and events[-1]["target"] == resource_lookup.service_endpoint
+-                    return events
+                 if resource_lookup.name == "SAWBASE":
+                     assert resource_lookup.linked_semaphore and readings_lookup[1] == resource_lookup.linked_semaphore
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -15,4 +15,5 @@
+ ROOT_DEVICE_DRIVERS = {
+     "IODPECI": 0x200F3728,
++    "IODDPT": 0x200EF62C,
+     "IODDOORBELL": 0x200ef4a8,
+     "IODMAC0": 0x200f18a8,
