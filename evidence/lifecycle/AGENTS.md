@@ -20,6 +20,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Match [later worker sleeps](worker-delays.md) to the registered child, call site, converted argument and native timer. A delay reached in isolation is insufficient evidence of a scheduled wait.
 - Keep the [DHCPv6 callback](dhcp6-client.md), pending send and timer distinct. Verify reciprocal record links and the selected native return address before interpreting a send result.
 - For [client timer replays](client-timers.md), join the previous partial poll to the new events before counting a full EEPROM cycle. Check RTC semaphore ownership at each wait and release. Either worker can block.
+- Link [partition 35](ers-wait.md) to its posted timer and endpoint in the USB trace. Compare the frame base with aligned SP and check the RTC waiter before accepting a switch into kernel idle.
 - Keep shared fixture hashes separate from the manifest of original captures.
 
 ## Work Guidance

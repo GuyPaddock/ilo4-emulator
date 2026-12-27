@@ -1,0 +1,239 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -585,5 +585,5 @@
+     stack_peer = rom_exchange = network_start = None
+     # The busy device still executes every poll. Bound the extra four directory cycles.
+-    for _ in range((2048 if svcsilo_board_word is not None else 16) * len(tasks)):
++    for _ in range((2560 if svcsilo_board_word is not None else 16) * len(tasks)):
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+         partition = tasks[active]
+@@ -851,4 +851,8 @@
+                             row["event"] == "EEPROM poll instruction" and row["count"] == 2 for row in turn):
+                         print("CLIENT_TIMERS", json.dumps(events[interface.dhcp6_start:]), flush=True)
++                        interface.ers_start = len(events)
++                    elif interface.ers_start is not None and any(
++                            row["event"] == "EEPROM poll instruction" and row["count"] == 1 for row in turn):
++                        print("ERS_WAIT", json.dumps(events[interface.ers_start:]), flush=True)
+                         interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif interface.continued is not None and any(
+@@ -895,5 +899,5 @@
+                 interface.domain_start = len(events)
+                 interface.in_device_wait = False
+-            assert len(events) - interface.peer_start < (260000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
++            assert len(events) - interface.peer_start < (350000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
+         if smif_boundary and turn[-1]["event"] == "CHIF unmapped record":
+             from chif_whea import report_layout
+@@ -2407,4 +2411,26 @@
+         return local_slot(cpu, word(task + 0x78), handle)
+
++    def rtc_blocked(selected: int) -> None:
++        """Check the linked waiter and owner before following the selected task."""
++        slot = object_record(handle)
++        node = word(task + 0x124)
++        owner_task = word(slot + 32)
++        assert {task, owner_task} == {0x225a5000, 0x225a2000}
++        assert word(task + 0x158) == 21 and word(slot) == handle << 6 | 9
++        assert word(slot + 12) == node != 0 and word(slot + 28) == 1
++        timer, pending_rtc = object_record(96), object_record(95)
++        assert word(timer) == 96 << 6 | 7 and word(timer + 12) == pending_rtc
++        assert word(pending_rtc) == 95 << 6 | 5
++        if task == 0x225a5000:
++            interface.rtc_wait = peci_timeout.TimerWait(
++                task, (word(task + 28), word(task + 24)), dict(pending=pending_rtc, timer=timer, target=slot))
++        else:
++            # The timer belongs to the selected worker, not the new waiter.
++            assert selected == owner_task and node == 0x225ad540
++            assert interface.rtc_wait is not None and interface.rtc_wait.frame_page is None
++            interface.rtc_wait = None
++        events.append(dict(event="RTC semaphore occupied", task=task, handle=handle, slot=slot,
++                           node=node, owner=owner_task, selected=selected, operation=operation))
++
+     timer_slice = resumed and lookups is None and ready_tasks is None and timer_waiters is None and (task_pair is None or partition == 49)
+     expects_reply = (partition == 49 and not resumed) or (timer_slice and bool(pending))
+@@ -2549,4 +2575,8 @@
+     callback_frame = None
+     returned_timer = None
++    ers_client = followup and interface.ers_start is not None and task == 0x24f5b000
++    if ers_client and entry == 0x17a3f04:
++        assert interface.ers_wait.parent == task and partition == 35
++        callback_frame = interface.ers_wait.saved_frame
+     if dhcp6_client and entry == 0x17a3f04:
+         timer_request = interface.dhcp6_wait.timeout["pending"]
+@@ -2948,4 +2978,10 @@
+             usb = UsbStartup(task, prefix, events)
+             usb.bind(cpu, guest, page)
++            return True
++        if (followup and machine is cpu and current == 0x24f5b000 and (partition, handle, operation) == (6, 55, 153)
++                and machine.reg_read(UC_ARM_REG_PC) == 0x200b2fec):
++            assert interface.ers_start is not None and interface.ers_wait is None and ready_tasks[current] == 35
++            interface.ers_wait = peci_timeout.ers_wait(cpu, current)
++            peci_timeout.expose_stack(cpu, interface.ers_wait, dram, dram_base, address, access, size, value)
+             return True
+         if (followup and machine is cpu and current == 0x2256e000 and (partition, handle, operation) == (6, 55, 153)
+@@ -4460,5 +4496,5 @@
+                 sender = machine.reg_read(UC_ARM_REG_R7)
+                 receiver = machine.reg_read(UC_ARM_REG_R6)
+-                if (partition == 2 or dhcp6_client and handle in (85, 89, 93, 97)) and operation == 60:
++                if (partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60:
+                     assert sender == object_record(handle) and word(sender) == handle << 6 | 5
+                     assert (word(task + 0x118) & ~3) == sender
+@@ -4473,5 +4509,5 @@
+                     assert inet_request in (0, sender)
+                     if operation == 60:
+-                        assert partition == 2 or dhcp6_client and handle in (85, 89, 93, 97)
++                        assert partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)
+                         if dhcp6_client:
+                             assert address - prefix == (0x43d8c if handle == 85 else 0x43e28)
+@@ -4731,5 +4767,5 @@
+         nonlocal switched, reached_idle, target
+         mode = machine.reg_read(UC_ARM_REG_SPSR) & 31
+-        if (dhcp6_client and handle in (85, 89, 93, 97) and operation == 60 and target != resume and mode == 16
++        if (dhcp6_client and handle in (85, 89, 93, 97, 101) and operation == 60 and target != resume and mode == 16
+                 and word(0x203b5b4c) == task and machine.reg_read(UC_ARM_REG_LR) == resume):
+             # Native return selected the caller instead of entering its callback.
+@@ -6042,10 +6078,10 @@
+             frame_rows = None
+             target = resume
+-            if after_rdp_reply and ((partition, handle, operation) == (25, 180, 59) or (partition == 2 or dhcp6_client and handle in (85, 89, 93, 97)) and operation == 60):
++            if after_rdp_reply and ((partition, handle, operation) == (25, 180, 59) or (partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60):
+                 assert callback_frame is None
+                 target, enabled = struct.unpack("<II", cpu.mem_read(task + 0x13c, 8))
+                 assert (target, enabled) == (0x17a3f04, 1)
+                 callback_frame = (resume, guest.reg_read(UC_ARM_REG_SP))
+-            if after_rdp_reply and (partition in (2, 25) or dhcp6_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
++            if after_rdp_reply and (partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
+                 assert callback_frame and resume == 0x17a3f2c
+                 target = callback_frame[0]
+@@ -6180,5 +6216,5 @@
+             cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait or xeplat_listen else target,
+                           count=16000000 if clear_record else 2000000 if usb_large_map or (track_smif and (partition, handle, operation) == (11, 36, 21)) or (is_device_binding and extent > 4095) else 200000)
+-            if dhcp6_client and handle in (85, 89, 93, 97) and operation == 60 and target == resume:
++            if dhcp6_client and handle in (85, 89, 93, 97, 101) and operation == 60 and target == resume:
+                 assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0b0c and callback_frame is not None
+                 cpu.emu_start(0x200b0b0c, resume, count=1)
+@@ -6394,4 +6430,7 @@
+                     events.append(dict(event="provider IdleTask queued before kernel idle", task=task,
+                                        request=request, endpoint=target, handle=handle, priority=1))
++                elif followup and (partition, handle, operation) == (4, 64, 150):
++                    assert task == 0x225a5000 and word(0x203b5b4c) == idle
++                    rtc_blocked(idle)
+                 elif following_gpio and (partition, handle, operation) == (4, 94, 152):
+                     from gpio_queue import rtc_pending
+@@ -6501,4 +6540,6 @@
+                 if followup and interface.dhcp6_wait is not None and interface.dhcp6_wait.frame_page is not None:
+                     peci_timeout.retire_stack(cpu, interface.dhcp6_wait, selected, events)
++                if followup and interface.ers_wait is not None and interface.ers_wait.frame_page is not None:
++                    peci_timeout.retire_stack(cpu, interface.ers_wait, selected, events)
+                 if followup and interface.rtc_wait is not None and interface.rtc_wait.frame_page is not None:
+                     peci_timeout.retire_stack(cpu, interface.rtc_wait, selected, events, rtc=True)
+@@ -7457,23 +7498,5 @@
+                     return events
+                 if followup and (partition, handle, operation) == (4, 64, 150):
+-                    slot = object_record(handle)
+-                    node = word(task + 0x124)
+-                    owner_task = word(slot + 32)
+-                    assert {task, owner_task} == {0x225a5000, 0x225a2000}
+-                    assert word(task + 0x158) == 21 and word(slot) == handle << 6 | 9
+-                    assert word(slot + 12) == node != 0 and word(slot + 28) == 1
+-                    timer, pending_rtc = object_record(96), object_record(95)
+-                    assert word(timer) == 96 << 6 | 7 and word(timer + 12) == pending_rtc
+-                    assert word(pending_rtc) == 95 << 6 | 5
+-                    if task == 0x225a5000:
+-                        interface.rtc_wait = peci_timeout.TimerWait(
+-                            task, (word(task + 28), word(task + 24)), dict(pending=pending_rtc, timer=timer, target=slot))
+-                    else:
+-                        # The timer belongs to the selected worker, not the new waiter.
+-                        assert selected == owner_task and node == 0x225ad540
+-                        assert interface.rtc_wait is not None and interface.rtc_wait.frame_page is None
+-                        interface.rtc_wait = None
+-                    events.append(dict(event="RTC semaphore occupied", task=task, handle=handle, slot=slot,
+-                                       node=node, owner=owner_task, selected=selected, operation=operation))
++                    rtc_blocked(selected)
+                     return events
+                 if cycling and (partition, handle, operation) == (4, 94, 152):
+@@ -7899,8 +7922,11 @@
+                 guest.context_restore(cpu.context_save())
+                 continue
+-            if after_rdp_reply and (partition in (2, 25) or dhcp6_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
++            if after_rdp_reply and (partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
+                 assert (word(task + 28), cpu.reg_read(UC_ARM_REG_SP)) == callback_frame
+                 events.append(dict(event="HEALTH callback return" if timed and task == interface.parent else "provider callback return", task=task, operation=operation, pc=target,
+                                    sp=cpu.reg_read(UC_ARM_REG_SP)))
++                if ers_client:
++                    assert callback_frame == interface.ers_wait.saved_frame
++                    interface.ers_wait = None
+                 if dhcp6_client and interface.dhcp6_wait is not None:
+                     assert callback_frame == interface.dhcp6_wait.saved_frame
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -249,4 +249,6 @@
+         self.dhcp6_start: int | None = None
+         self.dhcp6_wait = None
++        self.ers_wait = None
++        self.ers_start: int | None = None
+         self.bounds = bounds
+         self.exchange: Exchange | None = None
+--- a/offline/qualification/peci_timeout.py
++++ b/offline/qualification/peci_timeout.py
+@@ -64,5 +64,5 @@
+     assert task == 0x2256E000
+     namespace = word(cpu, task + 0x78)
+-    assert handle in (87, 91, 95)
++    assert handle in (87, 91, 95, 99)
+     send, timer, pending = (local_slot(cpu, namespace, h) for h in range(handle - 2, handle + 1))
+     assert word(cpu, send) == (handle - 2) << 6 | 5
+@@ -88,9 +88,23 @@
+
+
++def ers_wait(cpu: Uc, task: int) -> TimerWait:
++    """Join the ERS timer to its earlier posted record and endpoint wait."""
++    assert task == 0x24F5B000
++    namespace = word(cpu, task + 0x78)
++    timer, pending, endpoint = (local_slot(cpu, namespace, h) for h in (47, 57, 62))
++    assert word(cpu, timer) == 47 << 6 | 7 and word(cpu, timer + 12) == 0
++    assert word(cpu, pending) == 57 << 6 | 5 and word(cpu, pending + 12) == 0x17D8710
++    assert word(cpu, endpoint) == 62 << 6 | 1 and word(cpu, endpoint + 12) == 0
++    assert word(cpu, task + 0x118) == word(cpu, task + 0x124) == pending
++    saved = word(cpu, task + 28), word(cpu, task + 24)
++    assert saved == (0x1780A28, 0x1FEC80)
++    return TimerWait(task, saved, dict(pending=pending, timer=timer, target=endpoint, handle=57))
++
++
+ def expose_stack(cpu, interface, dram, base, address, access, size, value, rtc=False):
+     task = interface.parent
+     assert interface.frame_page is None and access == UC_MEM_WRITE_UNMAPPED and size == 4
+     dhcp6 = task == 0x2256E000
+-    assert word(cpu, 0x203B5B4C) == task and value == (interface.timeout["handle"] if dhcp6 else 95 if rtc else 190)
++    assert word(cpu, 0x203B5B4C) == task and value == (interface.timeout["handle"] if isinstance(interface, TimerWait) and not rtc else 95 if rtc else 190)
+     assert (word(cpu, task + 28), word(cpu, task + 24)) == interface.saved_frame
+     assert [cpu.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
+@@ -100,5 +114,7 @@
+     page = address & ~4095
+     physical = backing(cpu, address, 76, base, base + ctypes.sizeof(dram)) & ~4095
+-    if dhcp6:
++    if task == 0x24F5B000:
++        assert not rtc and page_descriptor(cpu, page) == 0x24E13FFE and address == 0x1C1FEC34
++    elif dhcp6:
+         assert not rtc and page_descriptor(cpu, page) == 0x2256FFFE and address & 0x1FFFFFF == 0x4B38
+         check_send(cpu, interface)
+@@ -120,13 +136,18 @@
+     assert selected == interface.parent and word(cpu, selected + 28) == 0x17A3F04
+     sp = word(cpu, selected + 24)
+-    assert sp + (80 if rtc else 76) == interface.saved_frame[1]
++    assert sp == ((interface.saved_frame[1] - 76) & ~7)
+     after = bytes(cpu.mem_read(physical, 4096))
+     frame = after[offset:offset + 76]
+     assert after == before[:offset] + frame + before[offset + 76:]
+     dhcp6 = selected == 0x2256E000
+-    handle = interface.timeout["handle"] if dhcp6 else 95 if rtc else 190
++    handle = interface.timeout["handle"] if isinstance(interface, TimerWait) and not rtc else 95 if rtc else 190
+     assert struct.unpack_from("<4I", frame) == (handle, word(cpu, interface.timeout["pending"] + 12), 127 if dhcp6 else 2, 1)
+     assert frame[16:64] == registers
+     assert struct.unpack_from("<2I", frame, 56) == interface.saved_frame[::-1]
++    if selected == 0x24F5B000:
++        events.append(dict(event="ERS timer callback frame", task=selected, sp=sp, frame=frame.hex(),
++                           local=interface.saved_frame[1] - len(frame), timer=interface.timeout["timer"],
++                           pending=interface.timeout["pending"], endpoint=interface.timeout["target"]))
++        return
+     if dhcp6:
+         events.append(dict(event="DHCPv6 timer callback frame", task=selected, sp=sp, frame=frame.hex(),

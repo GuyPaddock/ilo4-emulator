@@ -33,6 +33,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Thermal worker delays](worker-delays.md) | [Scheduled continuation](worker-delays.ndjson.gz) covers the short DIMM wait, RTC timeout and 41 fan retries. |
 | [DHCPv6 client](dhcp6-client.md) | [Local send trace](dhcp6-client.ndjson.gz) distinguishes a callback from a pending send. |
 | [Client timers](client-timers.md) | [Scheduled continuation](client-timers.ndjson.gz) follows three callbacks, the RTC handoff and the next 56 fan retries. |
+| [Final EEPROM request](ers-wait.md) | [ERS and RTC dispatches](ers-wait.ndjson.gz) cover 24 further fan retries through count one. |
 
 ## Check the saved runs
 
@@ -59,6 +60,7 @@ python3 -B offline/check_eeprom_cycles.py
 python3 -B offline/check_worker_delays_trace.py
 python3 -B offline/check_dhcp6_client_trace.py
 python3 -B offline/check_client_timers.py
+python3 -B offline/check_ers_wait.py
 ```
 
-To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers`, `--through-fan-startup`, `--through-fan-retry`, `--through-eeprom-queue`, `--through-eeprom-cycles`, `--through-worker-delays`, `--through-dhcp6-client` or `--through-client-timers` for the later checkpoints. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
+To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers`, `--through-fan-startup`, `--through-fan-retry`, `--through-eeprom-queue`, `--through-eeprom-cycles`, `--through-worker-delays`, `--through-dhcp6-client`, `--through-client-timers` or `--through-ers-wait` for the later checkpoints. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.

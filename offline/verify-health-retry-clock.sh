@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+ers_wait=false
+if [[ ${2:-} == --through-ers-wait ]]; then
+    ers_wait=true
+    set -- "$1" --through-client-timers
+fi
 client_timers=false
 if [[ ${2:-} == --through-client-timers ]]; then
     client_timers=true
@@ -492,6 +497,9 @@ fi
 if [[ $client_timers == true ]]; then
     probes+=(client-timers)
 fi
+if [[ $ers_wait == true ]]; then
+    probes+=(ers-wait)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -634,6 +642,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $client_timers == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_client_timers.py "$log"
+    fi
+    if [[ $ers_wait == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_ers_wait.py "$log"
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"
