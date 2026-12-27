@@ -1,0 +1,98 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1034,5 +1034,9 @@
+                     interface.ers_storage = []
++                    interface.ers_writes = {}
+                 elif (hasattr(interface, "ers_storage") and active == 0x24f5b000
+-                      and turn[-1]["event"] == "ERS filesystem operation pending"):
+-                    print("ERS_STORAGE", json.dumps(interface.ers_storage), flush=True)
++                      and turn[-1]["event"] == "ERS next service pending"):
++                    rows = interface.ers_storage
++                    end = next(i for i, row in enumerate(rows) if row["event"] == "ERS filesystem operation pending") + 1
++                    print("ERS_STORAGE", json.dumps(rows[:end]), flush=True)
++                    print("ERS_READBACK", json.dumps(rows[end:]), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -2746,2 +2750,5 @@
+             guest.hook_add(UC_HOOK_CODE, observe_filesystem, begin=point, end=point)
++    if task == 0x22d3f000 and hasattr(interface, "ers_storage"):
++        from ers_command import observe
++        observe(cpu, guest, task, prefix, events)
+     if observe_tcpip_retry:
+@@ -5478,2 +5485,9 @@
+             resume = guest.reg_read(UC_ARM_REG_PC)
++            if (task, handle, operation) == (0x24f5b000, 50, 152) and hasattr(interface, "ers_writes"):
++                descriptor = guest.reg_read(UC_ARM_REG_R3)
++                assert (descriptor, resume, object_record(handle)) == (0x1fece4, 0x1780a28, 0x24c13f00)
++                assert set(interface.ers_writes) == {1292}
++                events.append(dict(event="ERS next service pending", task=task, handle=handle, operation=operation,
++                                   descriptor=descriptor, resume=resume, slot=object_record(handle)))
++                return events
+             if usb is not None and not usb.handle:
+@@ -6018,4 +6032,4 @@
+                                            capacity=capacity, data_length=data_length))
+-                        return events
+-                    if backup_directory:
++                        assert local == 0x1fecfc and hasattr(interface, "ers_storage")
++                    elif backup_directory:
+                         assert (command, capacity) in ((18, 28), (8, 0), (16, 1024), (9, 0))
+@@ -6023,3 +6037,3 @@
+                         assert command in (4, 8, 9, 12, 13, 18, 20)
+-                    assert 0 <= path_length <= 256 and bool(path_length) == (command in (8, 18, 20))
++                    assert 0 <= path_length <= 256 and bool(path_length) == (command in (8, 10, 18, 20))
+                     assert bool(data_length) == (command == 13)
+@@ -6106,2 +6120,5 @@
+                     runtime_filesystem_sends.append(replace(submission, path=filesystem_path))
++                    if task == 0x24f5b000 and hasattr(interface, "ers_writes") and command == 13:
++                        assert data_length in (1292, 2048, 72) and data_length not in interface.ers_writes
++                        interface.ers_writes[data_length] = submission.request_data
+                     if usb_phase and submission.request_data:
+@@ -9132,2 +9149,12 @@
+                 events.append(reply.completed(cpu))
++                client = reply.receive.client
++                if client.task == 0x24f5b000 and hasattr(interface, "ers_writes") and reply.final_length:
++                    length = reply.final_length
++                    assert client.header[:4] == struct.pack("<I", 12) and client.capacity == length
++                    assert (length, client.destination) in ((2048, 0x1fe5e4), (72, 0x1fede4))
++                    assert client.destination // 4096 == client.descriptor // 4096
++                    assert client.destination % 4096 + length <= 4096
++                    assert cpu.mem_read(client.physical + client.destination % 4096, length) == interface.ers_writes.pop(length)
++                    events.append(dict(event="ERS readback matched", task=client.task, worker=task, length=length,
++                                       destination=client.destination, source_pages=1 + int(reply.extra_seen)))
+                 return events
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -60,3 +60,4 @@
+         if count == 72:
+-            assert task == 0x234B9000 and destination == 0x1785C8
++            assert (task, destination) == (0x234B9000, 0x1785C8) or (
++                task, local, destination) == (0x24F5B000, 0x1FE40C, 0x1FEDE4)
+         if count == 1024:
+@@ -66,3 +67,4 @@
+             command, = struct.unpack_from("<I", page, payload - base)
+-            assert command in runtime_commands[count]
++            assert command in runtime_commands[count] or (
++                task, local, count, command) == (0x24F5B000, 0x1FECFC, 0, 10)
+         if count == 0:
+@@ -246,5 +248,20 @@
+             if self.mapped == 2:
+-                assert not self.resumed and client.task == 0x2384a000
++                assert not self.resumed
++                assert client.task in (0x2384a000, 0x24f5b000)
+                 assert self.header_dest // 4096 == client.destination // 4096 == client.descriptor // 4096
+-                assert client.destination % 4096 + self.final_length > 4096
++                if client.task == 0x2384a000:
++                    assert client.destination % 4096 + self.final_length > 4096
++                else:
++                    assert (receive.worker, receive.descriptor) == (0x22d3f000, 0x45624)
++                    assert (client.descriptor, self.header_dest, client.destination) == (0x1fe40c, 0x1fe53c, 0x1fe5e4)
++                    assert (self.final_length, address, physical) == (2048, 0x16046000, 0x22d17000)
++                    assert word(cpu, 0x203b5b4c) == receive.worker
++                    assert word(cpu, receive.request + 40) == client.request
++                    assert word(cpu, client.request + 40) == receive.request
++                    first = cpu.reg_read(UC_ARM_REG_R0) - 0x0e1fe5e4
++                    assert first == 1312
++                    start = client.destination % 4096
++                    partial = bytearray(self.after_header[client.physical])
++                    partial[start:start + first] = self.expected[client.physical][start:start + first]
++                    assert cpu.mem_read(client.physical, 4096) == partial
+             else:

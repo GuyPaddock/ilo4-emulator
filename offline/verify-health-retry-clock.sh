@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+ers_readback=false
+if [[ ${2:-} == --through-ers-readback ]]; then
+    ers_readback=true
+    set -- "$1" --through-ers-storage
+fi
 ers_storage=false
 if [[ ${2:-} == --through-ers-storage ]]; then
     ers_storage=true
@@ -741,6 +746,10 @@ fi
 if [[ $ers_storage == true ]]; then
     probes+=(ers-storage)
 fi
+if [[ $ers_readback == true ]]; then
+    cp offline/ers_command.py "$scratch/offline/qualification/"
+    probes+=(ers-readback)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -930,6 +939,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $ers_readback == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_ers_readback.py "$log"
     fi
     if [[ $ers_storage == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_ers_storage.py "$log"
