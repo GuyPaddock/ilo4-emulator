@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+eeprom_return=false
+if [[ ${2:-} == --through-eeprom-return ]]; then
+    eeprom_return=true
+    set -- "$1" --through-ers-wait
+fi
 ers_wait=false
 if [[ ${2:-} == --through-ers-wait ]]; then
     ers_wait=true
@@ -500,6 +505,9 @@ fi
 if [[ $ers_wait == true ]]; then
     probes+=(ers-wait)
 fi
+if [[ $eeprom_return == true ]]; then
+    probes+=(eeprom-return)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -645,6 +653,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $ers_wait == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_ers_wait.py "$log"
+    fi
+    if [[ $eeprom_return == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_return.py "$log"
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"

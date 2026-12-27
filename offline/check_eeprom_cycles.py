@@ -17,7 +17,7 @@ FRAME = "continued EEPROM frames"
 LOCAL = "local event reply"
 
 
-def check_cycle(rows: Rows, queue: dict, start: dict, count: int) -> None:
+def check_attempt(rows: Rows, queue: dict, start: dict, count: int, end_state: int) -> tuple[dict, dict]:
     client, worker, rtc = queue["client"], queue["worker"], queue["rtc"]
     request, rx, tx = queue["request"], queue["rx"], queue["tx"]
     first = single(rows, COPY, task=worker, worker=rtc, tx=rx, rx=tx, length=1032,
@@ -31,22 +31,31 @@ def check_cycle(rows: Rows, queue: dict, start: dict, count: int) -> None:
     failed = single(rows, POLL, task=client, pc=0x175F0, count=count, r0=29)
     timer, = [r for r in rows if r["event"] in (WAIT, BLOCK) and r["task"] == client]
     assert timer["handle"] == 189 and timer["remaining_q32"] == 21474836
-    sending = single(rows, POLL, task=client, pc=0x175EC, count=count - 1, r0=2, caller=207)
-    requeued = single(rows, RETRYING, task=client, request=request)
     before, after = matching(rows, BOUNDARY)
+    assert before["state"] == 21 and after["state"] == end_state
     for edge in (before, after):
         assert edge["owner"] == edge["fan"] == start["fan"]
-        assert edge["semaphore"] == start["semaphore"] and edge["task"] == client and edge["state"] == 21
+        assert edge["semaphore"] == start["semaphore"] and edge["task"] == client
     assert start["now"] < before["now"] < after["now"]
     assert timer["remaining_q32"] <= after["now"] - before["now"] < 6 * (1 << 32) // 1000
-    assert rows[-1] is after
-    ordered(rows, first, ack, returned, second, again, result, failed, timer, before, sending, requeued, after)
+    ordered(rows, first, ack, returned, second, again, result, failed, timer, before, after)
     fan = start["fan"]
     requests = matching(rows, LOOKUP, task=fan, name="pwrmgr_api")
     waits = [r for r in rows if r["event"] in (WAIT, BLOCK) and r["task"] == fan]
     assert len(requests) == len(waits) > 0 and all(r["response_word"] == 138 for r in requests)
     assert all(r["handle"] == 407 and r["remaining_q32"] == DELAY for r in waits)
     assert not matching(rows, "HEALTH fan output or release site")
+    return before, after
+
+
+def check_cycle(rows: Rows, queue: dict, start: dict, count: int) -> None:
+    before, after = check_attempt(rows, queue, start, count, 21)
+    client, request = queue["client"], queue["request"]
+    sending = single(rows, POLL, task=client, pc=0x175EC, count=count - 1, r0=2, caller=207)
+    requeued = single(rows, RETRYING, task=client, request=request)
+    assert rows[-1] is after
+    ordered(rows, before, sending, requeued, after)
+
 
 
 def check_gpio(rows: Rows) -> None:

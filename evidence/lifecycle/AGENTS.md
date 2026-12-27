@@ -21,6 +21,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Keep the [DHCPv6 callback](dhcp6-client.md), pending send and timer distinct. Verify reciprocal record links and the selected native return address before interpreting a send result.
 - For [client timer replays](client-timers.md), join the previous partial poll to the new events before counting a full EEPROM cycle. Check RTC semaphore ownership at each wait and release. Either worker can block.
 - Link [partition 35](ers-wait.md) to its posted timer and endpoint in the USB trace. Compare the frame base with aligned SP and check the RTC waiter before accepting a switch into kernel idle.
+- For the [scheduled poll return](eeprom-return.md), match the caller PC and SP to the live stack. Separate transport status, reply status and the caller result. Count fan lookups by task.
 - Keep shared fixture hashes separate from the manifest of original captures.
 
 ## Work Guidance

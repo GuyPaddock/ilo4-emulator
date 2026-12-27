@@ -62,6 +62,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-dhcp6-client
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-client-timers
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ers-wait
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-eeprom-return
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -198,3 +199,5 @@ Use `--through-dhcp6-client` to follow [the local DHCPv6 sends](dhcp6-client.md)
 Use `--through-client-timers` to follow [the callbacks and the RTC handoff](client-timers.md). Run `python3 -B offline/check_client_timers.py` to check the saved continuation.
 
 Use `--through-ers-wait` to follow [the final EEPROM request](ers-wait.md). Run `python3 -B offline/check_ers_wait.py` to check its recording.
+
+Use `--through-eeprom-return` to follow [the final reply to the original caller](eeprom-return.md). Run `python3 -B offline/check_eeprom_return.py` for the archived checks.
