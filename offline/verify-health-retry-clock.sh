@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+provider_config=false
+if [[ ${2:-} == --through-provider-config ]]; then
+    provider_config=true
+    set -- "$1" --through-second-log
+fi
+second_log=false
+if [[ ${2:-} == --through-second-log ]]; then
+    second_log=true
+    set -- "$1" --through-media
+fi
 media=false
 case ${2:-} in
     --through-media|--through-media-set)
@@ -581,6 +591,13 @@ if [[ $media == true ]]; then
     probes+=(media-boot)
     cp offline/media_boot.py "$scratch/offline/qualification/"
 fi
+if [[ $second_log == true ]]; then
+    probes+=(second-log)
+    cp offline/second_log.py "$scratch/offline/qualification/"
+fi
+if [[ $provider_config == true ]]; then
+    probes+=(provider-config)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -750,6 +767,12 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $provider_config == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_provider_config.py "$log"
+    fi
+    if [[ $second_log == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_second_log.py "$log"
     fi
     if [[ $media == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_media_boot.py "$log" "$REPLAY_MEDIA"

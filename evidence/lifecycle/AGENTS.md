@@ -27,7 +27,10 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - For [monitor startup](host-monitors.md), distinguish the selected task from the service client. Tie semaphore lookups to their broker records. Compare [kernel regions](region-catalog.md) by name and preserve distinct static and runtime bounds.
 - Compare the [PERSTAT runs](perstat.md) up to the sampled read and at the shared timer deadline. Keep the logger exchange counts separate. Preserve the difference between a recorded guest store and a hardware effect.
 - Keep [scheduled media branches](media-boot.md) on the zero PERSTAT path. Distinguish the clear branch’s modeled board byte and outstanding timer from the set branch’s pending device read.
+- For the [second log publication](second-log.md), compare each page with its most recent producer or consumer. Check the prepared and published page separately. Preserve same-partition descriptor checks.
+- Tie [configuration readback](provider-config.md) to the submitted bytes, each caller’s destination and the registered service objects. A simulated file cannot establish the physical configuration.
 - Keep shared fixture hashes separate from the manifest of original captures.
+- For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed idle delivery. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance
 

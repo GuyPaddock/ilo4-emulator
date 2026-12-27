@@ -29,6 +29,6 @@ The first command checks the two recordings with the standard library. Each full
 
 Two clean extractions independently reproduced the 338-event clear branch and the 335-event set branch. Both passed the preceding startup checks, including the 2,059-event zero PERSTAT stream.
 
-## Exploratory continuation
+## Next checkpoint
 
-Beyond the clear checkpoint a separate temporary run observed a queued host `iLOEvents` request, then a synchronous `LogService` lookup and a 280-byte transfer between tasks in partition 25. The existing cross-partition checker needs a narrowly scoped same-partition case here. A later visit to `lcq_health` at physical `0x2409b000` began with the exact page digest from the [earlier publication](smif-start.md). The stock writer used the next 512-byte slot starting at offset 584. Future checks should verify the second record and the full page across the two store stages before continuing. These observations relied on temporary observers and are outside both archived runs.
+The [second publication](second-log.md) follows the clear branch through both log service transfers and the subsequent GPIO exchange.

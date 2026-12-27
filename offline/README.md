@@ -48,6 +48,8 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Check [host monitor startup](../evidence/lifecycle/host-monitors.md) and the [kernel catalog](../evidence/lifecycle/region-catalog.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-host-monitors` |
 | Compare [PERSTAT register samples](../evidence/lifecycle/perstat.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-perstat` and repeat with `--through-perstat-high` |
 | Compare [scheduled media status samples](../evidence/lifecycle/media-boot.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-media` and repeat with `--through-media-set` |
+| Follow the [second log publication](../evidence/lifecycle/second-log.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-second-log` |
+| Verify [configuration readback and partition 26](../evidence/lifecycle/provider-config.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-provider-config` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
 

@@ -73,6 +73,8 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-perstat-high
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-media
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-media-set
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-second-log
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-config
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -221,3 +223,5 @@ Use `--through-host-monitors` for [monitor startup](host-monitors.md) and the [k
 Use `--through-perstat` and `--through-perstat-high` for the [logger comparison](perstat.md). Check both saved streams with `python3 -B offline/check_perstat.py`.
 
 Use `--through-media` and `--through-media-set` for [scheduled embedded-media startup](media-boot.md) after the zero PERSTAT sample. Check both saved traces with `python3 -B offline/check_media_boot.py`.
+
+The clear branch continues through [log publication](second-log.md) with `--through-second-log` and [configuration readback](provider-config.md) with `--through-provider-config`. The archived checks are `python3 -B offline/check_second_log.py` and `python3 -B offline/check_provider_config.py`. Run `python3 -B offline/check_fan_deadline.py` for the remaining simulated interval at the last recorded idle delivery.
