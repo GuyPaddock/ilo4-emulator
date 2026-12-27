@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+task_monitor=false
+if [[ ${2:-} == --through-task-monitor ]]; then
+    task_monitor=true
+    set -- "$1" --through-service-post
+fi
+service_post=false
+if [[ ${2:-} == --through-service-post ]]; then
+    service_post=true
+    set -- "$1" --through-dvi-services
+fi
 dvi_services=false
 if [[ ${2:-} == --through-dvi-services ]]; then
     dvi_services=true
@@ -685,6 +695,14 @@ fi
 if [[ $dvi_services == true ]]; then
     probes+=(dvi-services)
 fi
+if [[ $service_post == true ]]; then
+    probes+=(service-post)
+    cp offline/local_exchange.py "$scratch/offline/qualification/"
+fi
+if [[ $task_monitor == true ]]; then
+    probes+=(task-monitor)
+    cp offline/task_monitor.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -862,6 +880,12 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $task_monitor == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_task_monitor.py "$log"
+    fi
+    if [[ $service_post == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_service_post.py "$log"
     fi
     if [[ $dvi_services == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_dvi_services.py "$log"

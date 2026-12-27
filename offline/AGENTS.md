@@ -22,6 +22,7 @@ This directory owns the shell entry points, Python probes and helpers, trace che
 - At the [keyboard checkpoint](../evidence/lifecycle/usb-keyboard.md), distinguish pending InetServer records from callback completion. Retain native region and semaphore evidence across queue removal and registration. Bound instruction continuations to observed PCs.
 - At fan rearm, retain the timer record across expiry and both fan selections. Check shared queue identity through the physical page and owning reference links. A view ID need not be a local handle.
 - For [DVI services](../evidence/lifecycle/dvi-services.md), verify the original verb, released slot, retained peer and directory tag. Keep paired blocking sends distinct from completed local exchanges.
+- For [service publication](../evidence/lifecycle/service-post.md), validate both directory pages and distinguish whole-page comparisons from individual store checks. For [monitor calls](../evidence/lifecycle/task-monitor.md), compare declared length with receiver capacity and track the original receive through reposts. Keep payloads, paths and payload digests out of these traces.
 - For timer callbacks, compare the saved register block and surrounding stack page. Distinguish the frame address from the aligned dispatch SP. Preserve earlier call-site restrictions when adding worker delays.
 - Keep standard-library trace checks usable without importing Unicorn where currently supported. Preserve the distinction between inspecting a recording and executing guest instructions.
 

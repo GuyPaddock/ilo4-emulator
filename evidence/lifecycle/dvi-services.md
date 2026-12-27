@@ -24,15 +24,13 @@ Queue registration is separate. Reference 260 maps source 199 at local `0x47000`
 
 The task names, keyboard attachment and clipboard endpoint support a remote-console role for DVI. Local IPC cannot demonstrate a network address, external connection or working console. The replay retains the earlier synthetic board, configuration and clock inputs. The clean comparison establishes repeatability under those inputs.
 
-## Next dependency
+## Continuation
 
-In a **separate exploratory continuation**, partition 26 handle 147 referred to the new `vcom_dvi_svc` endpoint. The existing single-page checker observed a 36-byte request from record `0x2412bac0` to `0x2249c400` and a 64-byte return on the reversed pair via DVI handle 198. Verify the actual stores and link this request back to the directory entry before accepting it in the next checkpoint.
-
-Further temporary observations included a partition 19 host exchange, two modeled zero counter words at offsets `0x88` and `0x8c`, and two 22-byte filesystem reads. The observer then stopped at a directory reply spanning two pages (descriptor `0xbf54`, nested field `0xc04c`). These observations are outside the archive's coverage. The next observer must establish the second page's backing before accepting the reply.
+The [next checkpoint](service-post.md) links partition 26 to the published object, checks the 36-byte request and 64-byte reply, and follows partition 19 across a two-page directory response.
 
 ## Reproduce
 
-Run the [cold replay](health-retry-clock.md) with `--through-dvi-services`. The [fan deadline check](../../offline/check_fan_deadline.py) covers 22 consecutive recordings. For the archived checks alone, run
+Run the [cold replay](health-retry-clock.md) with `--through-dvi-services`. The [fan deadline check](../../offline/check_fan_deadline.py) includes this checkpoint and its continuations. For the archived checks alone, run
 
 ```sh
 python3 -B offline/check_fan_rearm.py
