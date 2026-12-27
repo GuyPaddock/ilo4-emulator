@@ -57,6 +57,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow [USB power startup and the second GPIO reply](../evidence/lifecycle/uhci-power.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-uhci-power` |
 | Compare [power and fan timer deadlines](../evidence/lifecycle/power-delay.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-power-delay` |
 | Follow the [USB listener](../evidence/lifecycle/usb-listener.md) through two internal NetworkService replies | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-usb-listener` |
+| Check [asynchronous returns and USB keyboard queue registration](../evidence/lifecycle/usb-keyboard.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-usb-keyboard` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
 

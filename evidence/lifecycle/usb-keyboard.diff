@@ -1,0 +1,224 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "listener_turns"):
++        if hasattr(interface, "keyboard_turns"):
++            interface.keyboard_turns.extend(turn)
++        elif hasattr(interface, "listener_turns"):
+             interface.listener_turns.extend(turn)
+@@ -980,3 +982,3 @@
+                     interface.listener_turns = []
+-                elif (hasattr(interface, "listener_turns") and active == 0x2250f000
++                elif (hasattr(interface, "listener_turns") and not hasattr(interface, "keyboard_turns") and active == 0x2250f000
+                       and any(row["event"] == "NetworkService reply delivered" and row["receiver"] == 0x23490000
+@@ -984,2 +986,7 @@
+                     print("USB_LISTENER", json.dumps(interface.listener_turns), flush=True)
++                    interface.keyboard_turns = []
++                elif (hasattr(interface, "keyboard_turns") and active == 0x234b9000
++                      and turn[-1]["event"] == "runtime resource lookup reply"
++                      and turn[-1]["name"] == "secmgr_service"):
++                    print("USB_KEYBOARD", json.dumps(interface.keyboard_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3175,3 +3182,3 @@
+             return True
+-        if (machine is cpu and hasattr(interface, "ip_turns") and (task, partition, handle, operation) in ((0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
++        if (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in ((0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+                 and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
+@@ -4747,2 +4754,18 @@
+                 return True
++            if (task == 0x23490000 and partition == 15 and current == inet_server and handle == 303
++                    and operation == 152 and pc == 0x200b3018):
++                assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == prefix + 0x189ef0
++                assert address == machine.reg_read(UC_ARM_REG_R1) and machine.reg_read(UC_ARM_REG_LR) == 0x200a7558
++                buffer_descriptor = word(request + 36)
++                assert word(task + 0x1ec) <= buffer_descriptor <= word(task + 0x1f0) - 16
++                assert struct.unpack("<4I", guest.mem_read(prefix + buffer_descriptor, 16)) == (65, 0x189ef0, 28, 0)
++                pte = page_descriptor(cpu, page)
++                physical = pte & ~4095
++                assert pte & 4095 == 0xffe and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++                assert pages[page] == pte and guest.mem_read(page, 4096) == cpu.mem_read(physical, 4096)
++                cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
++                kernel_pages.append(page)
++                events.append(dict(event="listener InetServer buffer", task=task, request=request,
++                                   local=address - prefix, length=28, physical=physical, pc=pc))
++                return True
+             assert pc == 0x200a38a0 or (sender_packet is not None and pc in copy_loads)
+@@ -4772,3 +4795,3 @@
+                 receiver = machine.reg_read(UC_ARM_REG_R6)
+-                if (partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60:
++                if ((task, handle) == (0x23490000, 308) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60:
+                     assert sender == object_record(handle) and word(sender) == handle << 6 | 5
+@@ -4785,4 +4808,7 @@
+                     if operation == 60:
+-                        assert partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)
+-                        if dhcp6_client:
++                        assert (task, handle) == (0x23490000, 308) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)
++                        if task == 0x23490000:
++                            assert address - prefix == 0x18a1ac and list(struct.iter_unpack("<4I", guest.mem_read(address, 80))) == [
++                                (0,36,0,0),(1,1614448,32,0),(65,1613824,20,0),(0,0,0,0),(129,1613824,20,0)]
++                        elif dhcp6_client:
+                             assert address - prefix == (0x43d8c if handle == 85 else 0x43e28)
+@@ -5048,3 +5074,3 @@
+         mode = machine.reg_read(UC_ARM_REG_SPSR) & 31
+-        if (dhcp6_client and handle in (85, 89, 93, 97, 101) and operation == 60 and target != resume and mode == 16
++        if (((task, handle) == (0x23490000, 308) or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60 and target != resume and mode == 16
+                 and word(0x203b5b4c) == task and machine.reg_read(UC_ARM_REG_LR) == resume):
+@@ -5325,2 +5351,8 @@
+                 print("BLACKBOX_END", hex(task), index, hex(guest.reg_read(UC_ARM_REG_PC)), traps, flush=True)
++            if hasattr(interface, "keyboard_turns") and not traps and task == 0x234b9000:
++                pause = guest.reg_read(UC_ARM_REG_PC)
++                assert (index, pause) in ((5, 0x1ad8200), (6, 0x19a7e50))
++                guest.emu_start(pause, 0, count=8000000)
++                events.append(dict(event="USB parent continued slice", task=task, index=index,
++                                   pause=pause, resume=guest.reg_read(UC_ARM_REG_PC)))
+             assert traps == [2]
+@@ -5333,3 +5365,3 @@
+                 usb.before_wait(cpu, guest, handle)
+-            if operation == 54 and (after_rdp_reply and partition == 25 or task == 0x234b9000 and handle in (155, 174, 192, 243)):
++            if operation == 54 and (after_rdp_reply and partition == 25 or task == 0x234b9000 and handle in (155, 174, 192, 243, 317)):
+                 slot = object_record(handle)
+@@ -5520,3 +5552,23 @@
+                                    endpoint=lookups.endpoint))
+-            if smif is not None and task == smif.worker and (handle, operation) == (5, 152) and first_verified:
++            if hasattr(interface, "keyboard_turns") and task == 0x234b9000 and (handle, operation) == (5, 152) and first_verified:
++                assert region.page == prefix + 0xf000 and region.physical == 0x2348c000
++                assert guest.mem_read(region.page, 4096) == cpu.mem_read(region.physical, 4096)
++                interface.usb_queue = region, [row for row in events if row.get("operation") in (93, 85)]
++                first_verified = False
++                first_write = None
++            elif task == 0x234b9000 and (handle, operation) == (5, 152) and getattr(interface, "usb_queue", None):
++                from provider_syslog import QueueRegistration
++                region, earlier = interface.usb_queue
++                local = guest.reg_read(UC_ARM_REG_R3)
++                registration = QueueRegistration.capture(cpu, guest, task, prefix, local, region, pages, earlier)
++                assert registration.name == "USB_KB_Mouse_Queue"
++                interface.usb_queue = None
++                dynamic_queue = True
++                queue_name = registration.name
++                registration_pte = registration.physical | 0xffe
++                registration_page = bytearray(registration.before)
++                events.append(registration.submitted(task, local))
++                sender_packet = registration.packet
++                copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
++            elif smif is not None and task == smif.worker and (handle, operation) == (5, 152) and first_verified:
+                 smif.save_queue(cpu, guest, region, events)
+@@ -5716,3 +5768,3 @@
+                                                   prefix, (source, handle), 0x6000)
+-            if syslog_phase and operation == 21 and (task == 0x24074000 and handle == 388 or task == 0x240a6000 and handle == 69 or smif is not None and task == smif.worker or following_gpio and partition == 33 or partition == 37 or (
++            if syslog_phase and operation == 21 and (hasattr(interface, "keyboard_turns") and task == 0x234b9000 and handle == 257 or task == 0x24074000 and handle == 388 or task == 0x240a6000 and handle == 69 or smif is not None and task == smif.worker or following_gpio and partition == 33 or partition == 37 or (
+                     usb_phase and partition in (2, 4, 31, 36, 47)
+@@ -5725,3 +5777,9 @@
+                         assert word(object_record(handle) + 60) == 0
+-                    region = queue_region(cpu, task, prefix, source, handle, events, dram_base, dram_base + ctypes.sizeof(dram))
++                    if task == 0x234b9000:
++                        view = word(object_record(handle) + 32)
++                        assert word(object_record(handle)) == handle << 6 | 1
++                        region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(source), view,
++                                                          prefix, (source, word(view) >> 6), 0xf000)
++                    else:
++                        region = queue_region(cpu, task, prefix, source, handle, events, dram_base, dram_base + ctypes.sizeof(dram))
+                     dynamic_queue = True
+@@ -5780,3 +5838,4 @@
+                 is_config_request = pjfs_client and word(object_record(handle) + 32) == pjfs_client
+-            if (task, handle, operation) == (0x23490000, 62, 152):
++            if ((task == 0x23490000 or task == 0x234b9000 and hasattr(interface, "keyboard_turns"))
++                    and (handle, operation) == (62, 152)):
+                 assert partition == 15 and word(object_record(handle)+32) == pjfs_client
+@@ -6462,3 +6521,3 @@
+             target = resume
+-            if after_rdp_reply and ((partition, handle, operation) == (25, 180, 59) or (partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60):
++            if after_rdp_reply and ((partition, handle, operation) == (25, 180, 59) or ((task, handle) == (0x23490000, 308) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60):
+                 assert callback_frame is None
+@@ -6467,3 +6526,3 @@
+                 callback_frame = (resume, guest.reg_read(UC_ARM_REG_SP))
+-            if after_rdp_reply and (partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
++            if after_rdp_reply and (task == 0x23490000 or partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
+                 assert callback_frame and resume == 0x17a3f2c
+@@ -6613,2 +6672,13 @@
+                 events.append(exrom.complete(cpu))
++            if (task, handle, operation) == (0x23490000, 308, 60) and target == resume:
++                assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0b0c and callback_frame is not None
++                cpu.emu_start(0x200b0b0c, resume, count=1)
++                assert cpu.reg_read(UC_ARM_REG_PC) == resume and inet_request == object_record(308)
++                assert word(task + 0x118) == word(task + 0x124) == request == 0x234b6740
++                assert word(inet_request + 40) == 0x2637f240 and word(0x2637f240 + 40) == inet_request
++                assert word(inet_request + 36) == 0x18a1dc
++                events.append(dict(event="USB InetServer pending", task=task, request=inet_request,
++                                   receiver=0x2637f240, cursor=word(inet_request + 36)))
++                callback_frame = None
++                inet_request = 0
+             if dhcp6_client and handle in (85, 89, 93, 97, 101) and operation == 60 and target == resume:
+@@ -6757,5 +6827,7 @@
+             if inet_request and operation == 60:
+-                assert (partition == 2 or dhcp6_client) and callback_frame is not None
++                assert ((task, handle) == (0x23490000, 308) or partition == 2 or dhcp6_client) and callback_frame is not None
+                 assert word(task + 0x118) == inet_request | 1 and word(task + 0x124) == inet_request
+-                if dhcp6_client:
++                if task == 0x23490000:
++                    expected_cursor = 0x18a1fc
++                elif dhcp6_client:
+                     expected_cursor = 0x43ddc if handle == 85 else 0x43e78
+@@ -6765,3 +6837,3 @@
+                 assert word(task + 0x158) == 0 and word(0x203b5b4c) == task
+-                events.append(dict(event="DHCPv6 immediate transfer" if dhcp6_client else "STACKVAS asynchronous transfer", task=task, handle=handle,
++                events.append(dict(event="USB InetServer immediate" if task == 0x23490000 else "DHCPv6 immediate transfer" if dhcp6_client else "STACKVAS asynchronous transfer", task=task, handle=handle,
+                                    request=inet_request, cursor=word(inet_request + 36), server=inet_server))
+@@ -6909,2 +6981,10 @@
+                         events.append(dict(event=label, task=task, request=request))
++                    elif hasattr(interface, "keyboard_turns") and (partition, handle, operation) == (5, 139, 152):
++                        from provider_clients import queued as pending_clients
++                        endpoint = word(object_record(handle) + 32)
++                        server = word(endpoint + 16)
++                        assert word(task + 0x124) == request and word(request + 40) == 127
++                        assert endpoint == 0x2637d440 and server == 0x240bbd80 and word(server + 16) == endpoint
++                        assert pending_clients(cpu, server, ready_tasks, (1, 127, 190))[request] == task
++                        events.append(dict(event="iLOEvents client queued into idle", task=task, handle=handle, endpoint=endpoint, request=request))
+                     else:
+@@ -7240,3 +7320,6 @@
+                     assert word(selected + 0x158) == 0
+-                    if task == 0x234b9000 and operation == 54 and handle in (155, 174, 192, 243):
++                    if hasattr(interface, "keyboard_turns") and (task, handle, operation, selected) == (0x240b1000, 110, 66, 0x234a1000):
++                        assert ready_tasks[selected] == 15 and bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8))) == b"UHCI Wait Power Events"
++                        expected_priority = 190
++                    if task == 0x234b9000 and operation == 54 and handle in (155, 174, 192, 243, 317):
+                         import uhci_power
+@@ -8429,3 +8512,3 @@
+                         return events
+-                    if (task, handle, operation) in ((0x2260b000, 143, 152), (0x22613000, 145, 152)):
++                    if (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, handle, operation) in ((0x22610000, 141, 152), (0x2260b000, 143, 152), (0x22613000, 145, 152)):
+                         assert word(task + 0x158) == 21 and word(task + 0x124) == request
+@@ -8526,3 +8609,3 @@
+                 continue
+-            if after_rdp_reply and (partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
++            if after_rdp_reply and (task == 0x23490000 or partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
+                 assert (word(task + 28), cpu.reg_read(UC_ARM_REG_SP)) == callback_frame
+@@ -8858,3 +8941,3 @@
+                                    local=fyi.local, length=fyi.length))
+-            if region is not None and operation == 21 and (object_record(handle) == region.destination or ((partition in (9, 25) and handle == 257) or (partition, handle) == (49, 258)) and word(object_record(handle) + 32) == region.destination):
++            if region is not None and operation == 21 and (object_record(handle) == region.destination or ((partition in (9, 15, 25) and handle == 257) or (partition, handle) == (49, 258)) and word(object_record(handle) + 32) == region.destination):
+                 assert result == 0
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -53,6 +53,8 @@
+         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
+-        assert (kind, done) == (129, 0) and count in (0, 6, 12, 18, 28, 40, 64, 68, 128, 144, 512, 1024, 2048)
++        assert (kind, done) == (129, 0) and count in (0, 6, 12, 18, 28, 40, 64, 68, 72, 128, 144, 512, 1024, 2048)
++        if count == 72:
++            assert task == 0x234B9000 and destination == 0x1785C8
+         if count == 1024:
+             assert task == 0x22B55000 and destination == 0x43B4C
+-        runtime_commands = {1024: (16,), 0: (4, 6, 8, 9, 13, 14), 6: (12,), 12: (12,), 18: (12,), 144: (12,), 2048: (12,), 68: (12,), 28: (18,), 128: (20,)}
++        runtime_commands = {1024: (16,), 0: (4, 6, 8, 9, 13, 14), 6: (12,), 12: (12,), 18: (12,), 144: (12,), 2048: (12,), 68: (12,), 72: (12,), 28: (18,), 128: (20,)}
+         if count in runtime_commands:
+@@ -267,3 +269,3 @@
+                         assert client.header[:4] == struct.pack("<I", 12)
+-                        assert client.capacity == self.final_length and self.final_length in (12, 68, 144, 2048)
++                        assert client.capacity == self.final_length and self.final_length in (12, 68, 72, 144, 2048)
+                     assert word(cpu, receive.request + 40) == client.request
+--- a/offline/qualification/uhci_power.py
++++ b/offline/qualification/uhci_power.py
+@@ -15,2 +15,3 @@
+     243: (0x23497000, 0x1E8F4, b"USB FLOPPY EP0", 135),
++    317: (0x2348D000, 0x1E8F4, b"USB KB EP0", 203),
+     192: (0x2349D000, 0x17D88, b"UHCI List Walker ", 202),

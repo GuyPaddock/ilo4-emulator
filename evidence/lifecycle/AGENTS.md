@@ -35,6 +35,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - For [power manager messages](power-host.md), keep the supplemental OEM event separate from the older trace. Match replies to both request records. Distinguish [GPIO delivery](power-gpio.md) from client interpretation and hardware effects.
 - At [USB power startup](uhci-power.md), check both device identities and the bounded volatile copy. Keep [timer arguments](power-delay.md), actual kernel deadlines and scheduled resumptions distinct. Match handles within their owning namespace.
 - At the [USB listener](usb-listener.md), distinguish synthetic halfwords, scheduled IPC and elapsed simulated time. Internal NetworkService traffic cannot establish external connectivity.
+- For [keyboard queue registration](usb-keyboard.md), link the callback return to its saved PC and SP. Track the pending request separately and distinguish instruction budgets from simulated elapsed time.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed idle delivery. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

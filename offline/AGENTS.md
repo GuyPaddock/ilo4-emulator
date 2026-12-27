@@ -19,6 +19,7 @@ This directory owns the shell entry points, Python probes and helpers, trace che
 - For [hostService](power_host.py), verify reciprocal endpoints, descriptor ownership, backing pages and ordered stores in both directions. Retire pending events only after observed completion. Keep [USB inputs](power_gpio.py) explicit and reject additional accesses.
 - At [USB startup](uhci_power.py), verify the scheduled child and its device or event wait. Keep the [volatile EXROM copy](exrom_transfer.py) separate from DRAM aliases and check all source pages and stores. Compare [power delays](power_delay.py) with the fan timer only on the same clock.
 - For the [USB listener](usb_listener.py), verify the semaphore behind each reference and the exact CD-ROM access sequence. Bind both IPC replies to their sender and receiver records. Keep deadline checks scoped to the selected checkpoint.
+- At the [keyboard checkpoint](../evidence/lifecycle/usb-keyboard.md), distinguish pending InetServer records from callback completion. Retain native region and semaphore evidence across queue removal and registration. Bound instruction continuations to observed PCs.
 - For timer callbacks, compare the saved register block and surrounding stack page. Distinguish the frame address from the aligned dispatch SP. Preserve earlier call-site restrictions when adding worker delays.
 - Keep standard-library trace checks usable without importing Unicorn where currently supported. Preserve the distinction between inspecting a recording and executing guest instructions.
 

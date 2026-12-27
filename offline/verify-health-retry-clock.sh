@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+usb_keyboard=false
+if [[ ${2:-} == --through-usb-keyboard ]]; then
+    usb_keyboard=true
+    set -- "$1" --through-usb-listener
+fi
 usb_listener=false
 if [[ ${2:-} == --through-usb-listener ]]; then
     usb_listener=true
@@ -660,6 +665,9 @@ if [[ $usb_listener == true ]]; then
     probes+=(usb-listener)
     cp offline/usb_listener.py "$scratch/offline/qualification/"
 fi
+if [[ $usb_keyboard == true ]]; then
+    probes+=(usb-keyboard)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -837,6 +845,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $usb_keyboard == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_usb_keyboard.py "$log"
     fi
     if [[ $usb_listener == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_usb_listener.py "$log"

@@ -18,6 +18,8 @@ The CD-ROM and floppy workers block through references 277 and 302. The observer
 
 Two native lookups grow the USB object table from 305 to 306 entries for `IODNETCFG`, then to 307 for `NetworkService`. The harness checks the existing leaf, next free slot and new count. The latter reply reaches the next page at local address `0x21800c`. Reference 307 points to the existing service endpoint. Two 860-byte requests and matching replies use reciprocal records. The second reply lands at `0x218118`. These are internal IPC exchanges. They establish neither an assigned IP address nor a working external network.
 
+The [keyboard queue continuation](usb-keyboard.md) records the next eight clock deliveries. The deadline command below follows the latest trace. The listener checker stops at the second NetworkService reply.
+
 ## Reproduction
 
 Use [the cold replay](health-retry-clock.md) with `--through-usb-listener`. The [checker](../../offline/check_usb_listener.py) compares the full event sequence and rejects nine individual mutations. To inspect only the recordings, run
