@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 import struct
 
+from unicorn import Uc
+
 from initial_task_services import page_descriptor
 from retry_lookup import word, local_slot
 from startup_region import SenderPacket, StartupRegion
@@ -23,6 +25,30 @@ def queue_region(cpu, task, prefix, source, view, events, low, high):
     assert 4096 <= address <= (1 << 25) - 4096
     assert low <= word(cpu, physical + 24) <= high - 4096
     return StartupRegion.before_map(cpu, namespace, physical, virtual, prefix, (source, view), address)
+
+
+def referenced_queue_region(cpu: Uc, task: int, prefix: int, source: int, reference: int,
+                            events: list[dict], low: int, high: int) -> StartupRegion:
+    """Check a single-reference view whose identifier is separate from its local slot."""
+    namespace = word(cpu, task + 0x78)
+    slot = local_slot(cpu, namespace, reference)
+    assert word(cpu, slot) == reference << 6 | 1 and word(cpu, slot + 16) == namespace
+    target = word(cpu, slot + 32)
+    assert low <= target <= high - 64 and target % 64 == 0
+    identifier = word(cpu, target)
+    assert identifier & 63 == 4
+    view = identifier >> 6
+    assert word(cpu, target + 4) == slot
+    assert word(cpu, slot + 36) == word(cpu, slot + 40) == slot
+    assert word(cpu, target + 48) == word(cpu, target + 60) == 0
+
+    assert returned(events, 19, source) and source != reference
+    physical = local_slot(cpu, namespace, source)
+    assert word(cpu, physical + 52) == 0
+    assert low <= word(cpu, physical + 24) <= high - 4096
+    address = word(cpu, target + 24)
+    assert 4096 <= address <= (1 << 25) - 4096
+    return StartupRegion.before_map(cpu, namespace, physical, target, prefix, (source, view), address)
 
 
 @dataclass(frozen=True)

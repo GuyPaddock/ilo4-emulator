@@ -8,7 +8,8 @@ import unittest
 
 from unicorn import UC_ARCH_ARM, UC_MODE_ARM, Uc
 
-from provider_syslog import QueueRegistration, ShortEvent, queue_region, repost_label
+from provider_syslog import QueueRegistration, ShortEvent, queue_region, referenced_queue_region, repost_label
+from startup_region import StartupRegion
 
 
 class WorkerQueueTests(unittest.TestCase):
@@ -47,6 +48,38 @@ class WorkerQueueTests(unittest.TestCase):
 
     def before(self):
         return queue_region(self.cpu, self.task, self.prefix, 1, 2, self.events, 0x10000, 0x20000)
+
+    def test_reference_resolves_a_view_outside_the_local_handle_range(self) -> None:
+        reference = self.slots + 4 * 64
+        view = self.slots + 64
+        self.put(self.ns + 0x38, 5, self.slots, 5, 0)
+        self.put(reference, 5 << 6 | 1)
+        self.put(reference + 16, self.ns)
+        self.put(reference + 32, view, reference, reference)
+        self.put(view, 9947 << 6 | 4, reference)
+
+        def resolve() -> StartupRegion:
+            return referenced_queue_region(self.cpu, self.task, self.prefix, 1, 5, self.events,
+                                           0x10000, 0x20000)
+
+        self.assertEqual(resolve().destination, view)
+        duplicate = self.slots + 5 * 64
+        self.cpu.mem_write(duplicate, bytes(self.cpu.mem_read(view, 64)))
+        self.put(duplicate + 4, reference + 64)
+        for address, value in (
+            (reference, 5 << 6 | 4), (reference + 16, self.ns + 64),
+            (reference + 32, duplicate), (reference + 32, view + 4),
+            (reference + 32, 0x20000), (view + 20, self.ns + 64),
+            (reference + 36, 0), (reference + 40, 0), (view + 4, 0),
+            (view + 48, self.slots), (view + 60, 1), (self.slots + 52, view),
+            (self.slots + 24, 0x20000),
+        ):
+            original = bytes(self.cpu.mem_read(address, 4))
+            self.put(address, value)
+            with self.subTest(address=address, value=value), self.assertRaises(AssertionError):
+                resolve()
+            self.cpu.mem_write(address, original)
+        self.assertEqual(resolve().destination, view)
 
     def bind(self):
         self.region = self.before()

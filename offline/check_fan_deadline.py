@@ -38,6 +38,50 @@ def remaining(arm: dict, later: Rows) -> int:
     return arm["deadline"] - now
 
 
+def rearmed_wait(arm: dict, earlier: Rows, rows: Rows) -> tuple[dict, int]:
+    """Follow the old deadline through dispatch, the failed lookup and the next wait."""
+    now = arm["deadline"] - remaining(arm, earlier)
+    clock = "idle clock delivery"
+    selected = matching(rows, "native task switch", next_task=FAN)
+    assert len(selected) == 2 and selected[0]["pc"] == arm["resume"]
+    first = rows.index(selected[0])
+    assert all(r.get("task") != FAN and r.get("selected") != FAN for r in rows[:first])
+    clocks = matching(rows[:first], clock)
+    for sample in clocks[:-1]:
+        assert now <= sample["now"] < arm["deadline"]
+        now = sample["now"]
+    wake = clocks[-1]["now"]
+    assert arm["deadline"] <= wake and wake - arm["deadline"] == 188978
+    for switch in selected:
+        index = rows.index(switch)
+        resumed = next(r for r in rows[index + 1:] if r["event"] == "partition resumed with verified initial mapping")
+        assert resumed["task"] == FAN and resumed["entry"] == switch["pc"]
+    lookup = matching(rows, "runtime resource lookup reply", task=FAN, name="pwrmgr_api")
+    assert len(lookup) == 1 and lookup[0]["response_word"] == 138
+    waits = matching(rows, "native peer timer wait", task=FAN, handle=TIMER)
+    assert len(waits) == 1
+    wait = waits[0]
+    index = rows.index(wait)
+    result, posted, switch = rows[index - 3:index]
+    assert first < rows.index(lookup[0]) < rows.index(selected[1]) < index - 3
+    assert result["event"] == "HEALTH service lookup result" and result["task"] == FAN
+    assert result["name"] == "pwrmgr_api" and result["result"] == 138
+    assert posted["event"] == "initial task supervisor reply" and posted["partition"] == 8
+    assert (posted["handle"], posted["operation"], posted["status"]) == (TIMER, 70, 0)
+    assert switch["event"] == "native task switch" and switch["task"] == FAN
+    assert (switch["handle"], switch["operation"], switch["state"]) == (TIMER, 153, 21)
+    assert not matching(rows[first:index], clock)
+    assert wait["record"] == arm["record"] and wait["now"] == wake
+    assert wait["deadline"] - wake == wait["remaining_q32"] == 1 << 29
+    now = wake
+    for row in rows[index + 1:]:
+        assert FAN not in (row.get("next_task"), row.get("selected"), row.get("task"))
+        if row["event"] == clock:
+            assert now <= row["now"] < wait["deadline"]
+            now = row["now"]
+    return wait, wait["deadline"] - now
+
+
 if __name__ == "__main__":
     assert __debug__
     arm, later = pending_wait()
@@ -50,5 +94,7 @@ if __name__ == "__main__":
         except AssertionError:
             continue
         raise AssertionError(changed)
-    print(f"Fan timer {TIMER} has {gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) "
-          f"remaining at the last recorded idle delivery across {len(PATH)} traces.")
+    rows = load_rows(EXPECTED.with_name("fan-rearm.ndjson.gz"))
+    wait, gap = rearmed_wait(arm, later, rows)
+    print(f"Fan timer {TIMER} rearmed to {wait['deadline']}. At the latest idle delivery "
+          f"{gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) remain across {len(PATH) + 1} traces.")

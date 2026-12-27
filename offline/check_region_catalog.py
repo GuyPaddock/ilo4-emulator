@@ -18,6 +18,7 @@ END = 0x200BE6F4
 DIFFERENCES = {
     "MRSHMW": ((0, 0x7FFF), (0x67FE0000, 0x67FE7FFF)),
     "MRDVCBUF": ((0, 0xFFFF), (0x67FC0000, 0x67FCFFFF)),
+    "MRDVCCRC": ((0, 0x3FFFF), (0x67F00000, 0x67F3FFFF)),
     "MRFYIRAM": ((0, 0x3FFF), (0x67FF0000, 0x67FF3FFF)),
     "MREXROM": ((0, 0xFFFF), (0x67FB0000, 0x67FBFFFF)),
     "MRDOWNLOAD": ((0x207BC000, 0x221BC000), (0x607BC000, 0x621BC000)),
@@ -71,6 +72,8 @@ if __name__ == "__main__":
     controls = ["MR80200", "MR802F0", "MRFYIRAM", "MRDOWNLOAD"]
     if "MREXROM" in PHYSICAL_RESOURCES:
         controls.append("MREXROM")
+    if "MRDVCCRC" in PHYSICAL_RESOURCES:
+        controls.append("MRDVCCRC")
     for name in controls:
         low, high = catalog[name]
         try:

@@ -24,8 +24,9 @@ The replay checks resource lookups against a separate runtime table of 20-byte r
 | MRDVCBUF | `0–0xffff` | `0x67fc0000–0x67fcffff` |
 | MRSHMW | `0–0x7fff` | `0x67fe0000–0x67fe7fff` |
 | MREXROM (USB power extension) | `0–0xffff` | `0x67fb0000–0x67fbffff` |
+| MRDVCCRC ([fan rearm](fan-rearm.md)) | `0–0x3ffff` | `0x67f00000–0x67f3ffff` |
 
-Each difference preserves the distance between the two bounds. The checker requires each exact pair. It makes no general relocation assumption. This comparison covers the emulator's named expectations. It does not prove all 26 lookups executed, establish access permissions, identify peripheral side effects or justify returning zero from a register.
+The DVI lookup extends the comparison to 28 named resources with six differences. Each difference preserves the distance between the two bounds. The checker requires each exact pair. It makes no general relocation assumption. This comparison covers the emulator's named expectations. It does not prove all named lookups executed, establish access permissions, identify peripheral side effects or justify returning zero from a register.
 
 Run the [host monitor replay](host-monitors.md) for the expanded table. A quick check against the 12 names in the unextended checkout uses the following command with the replay Python environment active.
 

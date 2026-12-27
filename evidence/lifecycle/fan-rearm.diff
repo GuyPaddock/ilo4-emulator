@@ -1,0 +1,198 @@
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -203,3 +203,3 @@
+     allowed = {
+-        8: (("BLACKBOX", 407),),
++        8: (("BLACKBOX", 407), ("hostService", 411)),
+         15: (("IODNETCFG", 305), ("NetworkService", 306)),
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -470,3 +470,3 @@
+     from peci_peers import channel
+-    assert channel(partition, lookup.name) or partition == 49 and lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV")
++    assert (partition, task, lookup.name) == (1, 0x224a0000, "USB_KB_Mouse_Queue") or channel(partition, lookup.name) or partition == 49 and lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV")
+     directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "keyboard_turns"):
++        if hasattr(interface, "retry_turns"):
++            interface.retry_turns.extend(turn)
++        elif hasattr(interface, "keyboard_turns"):
+             interface.keyboard_turns.extend(turn)
+@@ -987,3 +989,3 @@
+                     interface.keyboard_turns = []
+-                elif (hasattr(interface, "keyboard_turns") and active == 0x234b9000
++                elif (hasattr(interface, "keyboard_turns") and not hasattr(interface, "retry_turns") and active == 0x234b9000
+                       and turn[-1]["event"] == "runtime resource lookup reply"
+@@ -991,2 +993,6 @@
+                     print("USB_KEYBOARD", json.dumps(interface.keyboard_turns), flush=True)
++                    interface.retry_turns = []
++                elif (hasattr(interface, "retry_turns") and active == 0x224a0000
++                      and turn[-1]["event"] == "runtime resource lookup reply" and turn[-1]["name"] == "IODDVC"):
++                    print("FAN_REARM", json.dumps(interface.retry_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -2806,2 +2812,4 @@
+     queue_client = queue_finish = None
++    usb_client = None
++    dvi_removed = False
+     log_transfers = []
+@@ -2899,2 +2907,4 @@
+                            (BLACKBOX_CLOCK_READS, "BLACKBOX boot clock sample"))
++        if (partition, task) == (1, 0x224a0000):
++            accesses, label = {0x12830: (0xa0, 4)}, "DVI board sample"
+         if partition == 2:
+@@ -3182,3 +3192,3 @@
+             return True
+-        if (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in ((0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
++        if (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in ((0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+                 and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
+@@ -3746,2 +3756,5 @@
+                 reader = clock_reader(cpu, task, events)
++            elif (partition, task, pc) == (1, 0x224a0000, 0x12830):
++                assert address == page + 0xa0 and size == 4
++                reader = read_boot_board
+             elif track_sntp and partition == 2 and pc == 0x2177c:
+@@ -4879,2 +4892,10 @@
+             events.append(dict(event="first region store", address=address, value=value, size=size))
++        elif (machine is guest and task == 0x224a0000 and page == prefix + 0xe000 and usb_client is not None):
++            assert current == task and access == UC_MEM_READ_UNMAPPED and size == 4 and address == page
++            assert descriptor == 0x2348cff2 and machine.reg_read(UC_ARM_REG_PC) == 0x40c8c
++            row = usb_client.verify(cpu, handle, page - prefix, physical)
++            row["event"] = "USB queue client mapping"
++            events.append(row)
++            queue_finish = usb_client.observe_attach(cpu, guest, page, physical, events, offset=80)
++            protection = 3
+         elif track_smif and machine is guest and partition == 11 and page - prefix == 0x136000:
+@@ -5252,2 +5273,8 @@
+         observe(cpu, guest, prefix, task, partition, events)
++    if hasattr(interface, "retry_turns") and (partition, task) == (15, 0x23485000):
++        import usb_service
++        usb_service.observe(cpu, guest, prefix, events)
++    # This task already executed the shared store routine before creating its own queue.
++    if task == 0x224a0000 and hasattr(interface, "retry_turns"):
++        guest.hook_add(UC_HOOK_CODE, after_first_store, begin=0x1782b9c, end=0x1782b9c)
+     if observe_network_retry and not track_sntp:
+@@ -5586,3 +5613,3 @@
+                 copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
+-            elif first_verified and sender_packet is None:
++            elif first_verified and sender_packet is None and (usb_client is None or dvi_removed):
+                 assert region is not None and (handle, operation) == (5, 152)
+@@ -5768,2 +5795,11 @@
+                                                   prefix, (source, handle), 0x6000)
++            if usb_client is not None and (handle, operation) == (259, 21):
++                from provider_syslog import referenced_queue_region
++                source = guest.reg_read(UC_ARM_REG_R3)
++                region = referenced_queue_region(cpu, task, prefix, source, handle, events, dram_base, dram_base + ctypes.sizeof(dram))
++                dynamic_queue = True
++            if (hasattr(interface, "retry_turns") and (partition, task, handle, operation) == (15, 0x23485000, 258, 21)):
++                source = guest.reg_read(UC_ARM_REG_R3)
++                region = usb_service.before_map(cpu, prefix, source, events, dram_base, dram_base + ctypes.sizeof(dram))
++                dynamic_queue = True
+             if syslog_phase and operation == 21 and (hasattr(interface, "keyboard_turns") and task == 0x234b9000 and handle == 257 or task == 0x24074000 and handle == 388 or task == 0x240a6000 and handle == 69 or smif is not None and task == smif.worker or following_gpio and partition == 33 or partition == 37 or (
+@@ -6285,3 +6321,3 @@
+                         record_lookup(cpu, guest, task, prefix)
+-                    if domains and peci_peers.channel(partition, resource_lookup.name) or after_rdp_reply and partition == 49 and resource_lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV"):
++                    if hasattr(interface, "retry_turns") and (partition, task, resource_lookup.name) == (1, 0x224a0000, "USB_KB_Mouse_Queue") or domains and peci_peers.channel(partition, resource_lookup.name) or after_rdp_reply and partition == 49 and resource_lookup.name in ("MCTP_PKT_I2C_SEND", "MCTP_PKT_I2C_RECV"):
+                         queue_slots = {h for h, item in namespace_slots(cpu, word(task + 0x78)) if word(item) == h << 6}
+@@ -6988,2 +7024,4 @@
+                         assert pending_clients(cpu, server, ready_tasks, (1, 127, 190))[request] == task
++                        # Track the request now so the later provider receive can verify its peer.
++                        provider_clients.sent(cpu, task, handle, request, ready_tasks)
+                         events.append(dict(event="iLOEvents client queued into idle", task=task, handle=handle, endpoint=endpoint, request=request))
+@@ -7846,2 +7884,6 @@
+                     wait = peer_wait(cpu, task, handle, object_record(handle))
++                    if hasattr(interface, "retry_turns") and (task, handle) == (0x229ee000, 407):
++                        wait.update(record=object_record(handle), now=q32(cpu, 0x200ef3dc),
++                                    deadline=q32(cpu, object_record(handle) + 32))
++                        assert wait["deadline"] - wait["now"] == wait["remaining_q32"] == 1 << 29
+                     if hasattr(interface, "delay_turns") and (task, handle) == (0x23990000, 47):
+@@ -8512,3 +8554,3 @@
+                         return events
+-                    if (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, handle, operation) in ((0x22610000, 141, 152), (0x2260b000, 143, 152), (0x22613000, 145, 152)):
++                    if (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, handle, operation) in ((0x229f4000, 412, 152), (0x22610000, 141, 152), (0x2260b000, 143, 152), (0x22613000, 145, 152)):
+                         assert word(task + 0x158) == 21 and word(task + 0x124) == request
+@@ -8576,3 +8618,3 @@
+                             events.append(resource_lookup.complete(cpu, task, request, partition,
+-                                          include_physical_reference=bool(tcpip_endpoint and (partition in (8, 17, 25) or resource_lookup.name in ("MR80108", "MRDVCBUF", "MREXROM")))))
++                                          include_physical_reference=bool(tcpip_endpoint and (partition in (8, 17, 25) or resource_lookup.name in ("MR80108", "MRDVCBUF", "MRDVCCRC", "MREXROM")))))
+                             row = events[-1]
+@@ -8731,3 +8773,3 @@
+                 return events
+-            if (partition == 17 or partition == 8 and released_pages) and sender_packet is not None and (handle, operation) == (5, 152):
++            if (usb_client is not None and first_verified and not dvi_removed or partition == 17 or partition == 8 and released_pages) and sender_packet is not None and (handle, operation) == (5, 152):
+                 assert result == 0 and copied and copy_hook is not None
+@@ -8737,3 +8779,6 @@
+                     assert cpu.mem_read(physical & ~4095, 4096) == removal_page
+-                    events.append(dict(event="xeplat name removal reply", task=task, name=removed_name, response_word=138))
++                    if usb_client is not None:
++                        assert removed_name == "P84_IRC_QUEUE"
++                        dvi_removed = True
++                    events.append(dict(event="DVI name removal reply" if usb_client is not None else "xeplat name removal reply", task=task, name=removed_name, response_word=138))
+                     cpu.hook_del(copy_source_hook)
+@@ -8781,4 +8826,10 @@
+                 assert result == 0 and word(0x203b5b4c) == task
+-                events.append(resource_lookup.complete(cpu, task, request, partition,
+-                                                       include_physical_reference=resource_lookup.name == "MR81000"))
++                if queue_slots is not None:
++                    events.append(check_queue_reply(cpu, task, request, partition, resource_lookup, queue_slots))
++                    if partition == 1:
++                        from log_queue_client import QueueClient
++                        usb_client = QueueClient(resource_lookup.name, task, resource_lookup.descriptor, 103).returned(cpu, guest, prefix, request)
++                else:
++                    events.append(resource_lookup.complete(cpu, task, request, partition,
++                                                           include_physical_reference=resource_lookup.name == "MR81000"))
+                 if task == 0x2361e000 and resource_lookup.name == "iLOService" and resource_lookup.service_endpoint:
+@@ -8941,6 +8992,7 @@
+                                    local=fyi.local, length=fyi.length))
+-            if region is not None and operation == 21 and (object_record(handle) == region.destination or ((partition in (9, 15, 25) and handle == 257) or (partition, handle) == (49, 258)) and word(object_record(handle) + 32) == region.destination):
++            if region is not None and operation == 21 and (object_record(handle) == region.destination or ((partition in (9, 15, 25) and handle == 257) or (partition, handle) in ((49, 258), (15, 258), (1, 259))) and word(object_record(handle) + 32) == region.destination):
+                 assert result == 0
+                 region.verify_mapping(cpu)
+-                guest.hook_add(UC_HOOK_CODE, after_first_store, begin=0x1782b9c, end=0x1782b9c)
++                if usb_client is None:
++                    guest.hook_add(UC_HOOK_CODE, after_first_store, begin=0x1782b9c, end=0x1782b9c)
+                 events.append(dict(event="private RAM region mapped", owner=region.owner, source=region.source,
+--- a/offline/qualification/log_queue_client.py
++++ b/offline/qualification/log_queue_client.py
+@@ -74,6 +74,6 @@
+
+-    def observe_attach(self, cpu, guest, page, physical, events):
++    def observe_attach(self, cpu, guest, page, physical, events, offset=32):
+         expected = bytearray(cpu.mem_read(physical, 4096))
+-        assert struct.unpack_from("<I", expected, 32) == (1,)
+-        struct.pack_into("<I", expected, 32, 2)
++        assert struct.unpack_from("<I", expected, offset) == (1,)
++        struct.pack_into("<I", expected, offset, 2)
+         stores = []
+@@ -82,3 +82,3 @@
+             assert not stores and machine.reg_read(UC_ARM_REG_PC) == 0x1782F44
+-            assert (address - page, size, value) == (32, 4, 2)
++            assert (address - page, size, value) == (offset, 4, 2)
+             stores.append(address)
+@@ -86,6 +86,6 @@
+         def finish():
+-            assert stores == [page + 32]
++            assert stores == [page + offset]
+             assert guest.mem_read(page, 4096) == cpu.mem_read(physical, 4096) == expected
+-            events.append(dict(event="log queue client store verified", task=self.task, name=self.name,
+-                               pc=0x1782F44, physical=physical, offset=32, previous=1, value=2))
++            events.append(dict(event="USB queue client store verified" if offset == 80 else "log queue client store verified", task=self.task, name=self.name,
++                               pc=0x1782F44, physical=physical, offset=offset, previous=1, value=2))
+
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -17,3 +17,3 @@
+ RETURN = 4364
+-CLIENTS = {0x22613000: 145, 0x2260B000: 143, POWER: 93, 0x22610000: 141, 0x247D3000: 64, 0x23568000: 89, 0x2471A000: 78, 0x23B43000: 114}
++CLIENTS = {0x229F4000: 412, 0x22613000: 145, 0x2260B000: 143, POWER: 93, 0x22610000: 141, 0x247D3000: 64, 0x23568000: 89, 0x2471A000: 78, 0x23B43000: 114}
+
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -15,2 +15,3 @@
+ ROOT_DEVICE_DRIVERS = {
++    "IODDVC": 0x200ef7b0,
+     "IODEXT": 0x200EFA78,
+@@ -32,2 +33,3 @@
+                       "MR82000": (83, 0x82000000, 0x82ffffff),
++                      "MRDVCCRC": (12, 0x67f00000, 0x67f3ffff),
+                       "MRDVCBUF": (15, 0x67fc0000, 0x67fcffff),

@@ -29,7 +29,7 @@ The parent opens the modeled `usbvms.bin` and requests 72 bytes at `0x1785c8`. T
 
 At two observed PCs the parent exhausts the ordinary instruction slice before its next supervisor call. The harness permits one bounded continuation of up to eight million instructions per observed pair of slice index and PC. It resumes at the current PC, checks the native supervisor trap and leaves the replay clock unchanged by the allowance itself. This is an execution budget, not a measurement of physical task latency.
 
-The last lookup of `secmgr_service` returns 138. The scheduler selects task `0x23485000` at `0x1d218`. A separate exploratory continuation encountered a first store at local `0x6f01c` after a mapping operation on handle 258. Establish ownership of this view and its source before accepting that store. Its backing and role are outside the recorded checkpoint. The lookup status alone does not identify what blocks the next fan retry.
+The last lookup of `secmgr_service` returns 138. The scheduler selects task `0x23485000` at `0x1d218`. The [next replay](fan-rearm.md) establishes ownership of reference 258 before accepting the store at local `0x6f01c`. The lookup status alone does not identify what blocks the next fan retry.
 
 ## Reproduction
 

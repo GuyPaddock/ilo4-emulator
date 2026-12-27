@@ -1,4 +1,4 @@
-"""Check the stock power-manager and host service arguments on isolated mappings."""
+"""Check stock power, USB and host service arguments on isolated mappings."""
 
 from pathlib import Path
 import struct
@@ -6,7 +6,8 @@ import sys
 
 from unicorn import Uc
 from unicorn.arm_const import (
-    UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP,
+    UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
+    UC_ARM_REG_R6, UC_ARM_REG_R8, UC_ARM_REG_SP,
 )
 
 from check_health_route import application
@@ -45,6 +46,29 @@ def check_service(image: bytes, entry: int) -> None:
     execute(machine, 0x1CD9C, 0x1881164)
     assert arguments(machine) == (name, 0x1A2A0, 484, 1096)
     assert machine.reg_read(UC_ARM_REG_LR) == 0x1CDB0
+    check_queue_size(machine)
+
+
+def check_queue_size(machine: Uc) -> None:
+    """Exercise the shared sizing loop without returning a synthetic allocation."""
+    execute(machine, 0x1881164, 0x1881188)
+    # Skip allocation and the move of its result into R5. Sizing uses R7.
+    execute(machine, 0x1881190, 0x18811B8, 10000)
+    assert machine.reg_read(UC_ARM_REG_R0) == 4200
+    assert machine.reg_read(UC_ARM_REG_R6) == 8
+    # Exercise the success-path halving instruction separately from the R5 test.
+    execute(machine, 0x18811C0, 0x18811C4)
+    assert machine.reg_read(UC_ARM_REG_R6) == 4 and machine.reg_read(UC_ARM_REG_R8) == 512
+
+
+def check_usb(image: bytes) -> None:
+    """Enter the scheduled USB service child independently on a fresh mapping."""
+    machine = mapping(image, 15)
+    execute(machine, 0x1D218, 0x1881164)
+    name, handler, request, reply = arguments(machine)
+    assert machine.mem_read(name, 12) == b"usb_service\0"
+    assert (handler, request, reply) == (0x2055C, 460, 3084)
+    check_queue_size(machine)
 
 
 def check_host(image: bytes) -> None:
@@ -72,5 +96,7 @@ if __name__ == "__main__":
     early = check_constructor(image, 0x104E0)
     assert check_constructor(image, 0x10660) == early
     check_service(image, early)
+    assert filenames[15] == "usb.elf"
+    check_usb(image)
     check_host(image)
-    print("Verified isolated pwrmgr_api and hostService constructor and service arguments.")
+    print("Verified isolated power and USB queue sizing and host service arguments.")
