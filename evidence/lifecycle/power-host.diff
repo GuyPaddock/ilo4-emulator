@@ -1,0 +1,273 @@
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -300,3 +300,3 @@
+                       status=0, first_bytes=16, second_bytes=self.final_length, resume=client.resume)
+-        if (client.task, client.descriptor) in ((0x240BC000, 376244), (0x24088000, 961636)) and self.final_length:
++        if (client.task, client.descriptor) in ((0x240BC000, 376244), (0x24088000, 961636), (0x2407C000, 1006088)) and self.final_length:
+             assert self.final_length == client.capacity == 18 and client.header[:4] == struct.pack("<I", 12)
+--- a/offline/qualification/host_service.py
++++ b/offline/qualification/host_service.py
+@@ -28,5 +28,9 @@
+         client = transfer.receiver if transfer.reply else transfer.sender
+-        assert client in (HOST, 0x235ff000, 0x24115000)
+-        assert (transfer.sender if transfer.reply else transfer.receiver) == PROVIDER
+-        assert len(transfer.payload) == transfer.declared == 268
++        if client in (0x249F6000, 0x23670000):
++            assert (transfer.sender if transfer.reply else transfer.receiver) == 0x24074000
++            assert transfer.declared == len(transfer.payload) == (272 if transfer.reply else 144)
++        else:
++            assert client in (HOST, 0x235ff000, 0x24115000, 0x2384a000, 0x234b9000)
++            assert (transfer.sender if transfer.reply else transfer.receiver) == PROVIDER
++            assert len(transfer.payload) == transfer.declared == 268
+         assert transfer.table >> 12 == transfer.output >> 12
+@@ -65,6 +69,12 @@
+         assert len(payload) == length // 4
++        bulk = length // 32 * 8
+         for index, (pc, offset, value) in enumerate(payload):
+-            assert pc == (0x200B301C if index >= 64 else (0x200B2FEC if index // 4 % 2 == 0 else 0x200B2FF4))
++            if index < bulk:
++                assert pc == (0x200B2FEC if index // 4 % 2 == 0 else 0x200B2FF4)
++            else:
++                # A four-word tail uses three grouped stores and one final word.
++                assert pc == (0x200B3038 if index == bulk + 3 else 0x200B301C)
+             assert offset == index * 4 and value == struct.unpack_from("<I", copy.payload, offset)[0]
+-        return dict(event="host transfer stores", sender=copy.sender, receiver=copy.receiver,
++        label = "OEM transfer stores" if 0x24074000 in (copy.sender, copy.receiver) else "host transfer stores"
++        return dict(event=label, sender=copy.sender, receiver=copy.receiver,
+                     tx=copy.tx, rx=copy.rx, table=copy.destination, output=copy.output_address & 0x1FFFFFF,
+@@ -76,2 +86,12 @@
+     posts_for_service = [posts[PROVIDER, h] for h in (67, 68)]
++    if selected == 0x24074000:
++        assert word(cpu, PROVIDER + 0x158) == 21 and not word(cpu, PROVIDER + 0x118)
++        assert word(cpu, PROVIDER + 0x124) == owned_requests(cpu, PROVIDER)[135]
++        for post, sender in zip(posts_for_service, (0x2384A000, 0x234B9000)):
++            assert post == Receive.resolve(cpu, PROVIDER, post.handle, 295)
++            tx = word(cpu, post.record + 40)
++            assert word(cpu, tx + 40) == post.record and word(cpu, tx + 32) << 9 & 0xFFFFFFFF == sender
++            assert word(cpu, sender + 0x124) == tx and word(cpu, sender + 0x158) == 21
++        return dict(event="both iLOService receivers paired", task=PROVIDER, selected=selected,
++                    first=posts_for_service[0].record, second=posts_for_service[1].record)
+     active, = [post for post in posts_for_service if word(cpu, post.record + 40) != 127]
+@@ -99,3 +119,3 @@
+             size: int, buffer: ctypes.Array, events: Events) -> None:
+-    """Share the earlier synthetic ASM backing across two verified guest aliases."""
++    """Share the earlier synthetic ASM backing across verified guest aliases."""
+     assert word(cpu, 0x203B5B4C) == task and ctypes.sizeof(buffer) == 0x8000
+@@ -103,3 +123,5 @@
+     pc = guest.reg_read(UC_ARM_REG_PC)
+-    expected = {WORKERS[0]: (0x1000, 0x27A, UC_MEM_WRITE_UNMAPPED, 1, 0x1AA80),
++    expected = {0x23607000: (0x7f000, 0x14, UC_MEM_READ_UNMAPPED, 2, 0x16E3C),
++                0x2407C000: (0x1000, 0x360, UC_MEM_READ_UNMAPPED, 1, 0x1AA18),
++                WORKERS[0]: (0x1000, 0x27A, UC_MEM_WRITE_UNMAPPED, 1, 0x1AA80),
+                 HOST: (0x7F000, 0x14, UC_MEM_READ_UNMAPPED, 2, 0x15E10)}
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -91,3 +91,3 @@
+                 health_service: str | None = None, tcpip_endpoint: int = 0,
+-                observe_cold_absence: bool = False) -> "RuntimeLookup":
++                observe_cold_absence: bool = False, late_services: bool = False) -> "RuntimeLookup":
+         """Identify a bounded resource name and verify the caller's reply buffer before submission."""
+@@ -171,3 +171,4 @@
+         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+-        provider_service = name in ("iLOEvents", "TM_SVC", "romfuncs_service") or (
++        published = late_services and name in ("OEM_service", "hostService", "iLOService")
++        provider_service = published or name in ("iLOEvents", "TM_SVC", "romfuncs_service") or (
+             partition == 25 and (name == "I2CService" or task == 0x240a9000 and name == "SNMPService"))
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -8,2 +8,3 @@
+ import board_wait
++import json
+ import linecache
+@@ -760,3 +761,3 @@
+                                                              or hasattr(interface, "endpoint_start") and active in (
+-                                                                 host_service.WORKERS[0], host_service.HOST)) else None,
++                                                                 host_service.WORKERS[0], host_service.HOST, 0x2407c000, 0x23607000)) else None,
+                                        xeplat_selector=platform_selector, platform_task=platform_child,
+@@ -807,3 +808,7 @@
+         events.extend(turn)
+-        if hasattr(interface, "ip_turns"):
++        if hasattr(interface, "reply_turns"):
++            interface.reply_turns.extend(turn)
++        elif hasattr(interface, "power_turns"):
++            interface.power_turns.extend(turn)
++        elif hasattr(interface, "ip_turns"):
+             interface.ip_turns.extend(turn)
+@@ -941,5 +946,13 @@
+                     interface.ip_turns = []
+-                elif (hasattr(interface, "ip_turns") and active == 0x2407c000
++                elif (hasattr(interface, "ip_turns") and not hasattr(interface, "power_turns") and active == 0x2407c000
+                       and turn[-1]["event"] == "svcsILO filesystem header and path delivered"):
+                     print("IP_RETURN", json.dumps(interface.ip_turns), flush=True)
++                    interface.power_turns = []
++                elif (hasattr(interface, "power_turns") and active == 0x23990000
++                      and any(r["event"] == "hostService payload copied" for r in turn)):
++                    print("POWER_HOST", json.dumps(interface.power_turns), flush=True)
++                    interface.reply_turns = []
++                elif (hasattr(interface, "reply_turns") and active == 0x23990000
++                      and turn[-1]["event"] == "runtime resource lookup reply" and turn[-1]["name"] == "GpioService"):
++                    print("HOST_REPLIES", json.dumps(interface.reply_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -2924,2 +2937,4 @@
+                 assert (offset, size) == (2, 1)
++            elif task == 0x24070000:
++                assert size == 4 and offset == {0x456a8: 0x98, 0x456ac: 0x9c, 0x456bc: 0x98, 0x456c0: 0x9c}[pc]
+             elif followup and task == 0x240a0000:
+@@ -3020,3 +3035,3 @@
+             return True
+-        selector_pc = {(17, 0x235fb000): 0x23340, (17, 0x235ff000): 0x23340}.get((partition, task), 0x101a0 if partition == 4 else None)
++        selector_pc = {(17, 0x23607000): 0x23340, (17, 0x235fb000): 0x23340, (17, 0x235ff000): 0x23340}.get((partition, task), 0x101a0 if partition == 4 else None)
+         if (following_gpio and selector_pc and machine is guest and current == task
+@@ -3028,3 +3043,3 @@
+                 assert (pc, offset, width) == (selector_pc, 0x70, 4)
+-                events.append(dict(event="RTC worker selector read" if partition == 4 else ("post monitor selector read" if task == 0x235ff000 else "host discovery selector read"), task=task, pc=pc,
++                events.append(dict(event="hostService selector read" if task == 0x23607000 else "RTC worker selector read" if partition == 4 else ("post monitor selector read" if task == 0x235ff000 else "host discovery selector read"), task=task, pc=pc,
+                                    physical=0x80200070, value=RTC_SAMPLE))
+@@ -3110,7 +3125,23 @@
+             return True
++        if (machine is cpu and hasattr(interface, "ip_turns") and (task, partition, handle, operation) in ((0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
++                and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
++            from power_host import HostMessage
++            if service_copy is None:
++                service_copy = HostMessage(cpu, task, operation, dram_base, dram_base + ctypes.sizeof(dram))
++            assert isinstance(service_copy, HostMessage)
++            physical = service_copy.map_fault(cpu, address, access, size)
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
++        oem_copy = None
++        if machine is cpu and hasattr(interface, "ip_turns"):
++            if (task, partition, handle, operation) in ((0x249f6000, 33, 107, 152), (0x23670000, 18, 50, 152)):
++                oem_copy = (partition, 25, 144)
++            elif (task, partition, handle, operation) == (0x24074000, 25, 378, 66):
++                oem_copy = (25, 33, 272)
+         host_copy = (machine is cpu and hasattr(interface, "endpoint_start")
+                      and (task, partition, handle, operation) in (
+-                         (0x24115000, 26, 142, 152),
++                         (0x24115000, 26, 142, 152), (0x2384a000, 19, 115, 152), (0x234b9000, 15, 143, 152),
+                          (host_service.HOST, 17, 118, 152), (0x235ff000, 17, 206, 152), (host_service.PROVIDER, 25, 67, 66), (host_service.PROVIDER, 25, 68, 66)))
+-        if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and (host_copy or
++        if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and (host_copy or oem_copy or
+                 (task, partition, handle, operation) in ((0x25095000, 38, 68, 152), (0x24092000, 25, 227, 152), (0x240a9000, 25, 279, 152)) or (partition, handle, operation) in (
+@@ -3188,5 +3219,7 @@
+                         receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
+-                        expected = (25, 26 if receiver == 0x24115000 else 17, 268)
++                        expected = (25, {0x24115000: 26, 0x2384a000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
+                     else:
+                         expected = (partition, 25, 268)
++                if oem_copy:
++                    expected = oem_copy
+                 assert expected is not None
+@@ -3196,3 +3229,3 @@
+                                                    interface.children[client].name in ("DIMM temperature mon", "millbrook"))
+-                if host_copy:
++                if host_copy or oem_copy:
+                     assert transfer_stores is None
+@@ -3584,3 +3617,3 @@
+         if machine is guest and hasattr(interface, "endpoint_start"):
+-            if (task, page - prefix) in ((host_service.WORKERS[0], 0x1000), (host_service.HOST, 0x7f000)):
++            if (task, page - prefix) in ((0x23607000, 0x7f000), (0x2407c000, 0x1000), (host_service.WORKERS[0], 0x1000), (host_service.HOST, 0x7f000)):
+                 host_service.map_asm(cpu, guest, task, page, prefix, address, access, size, asm_sram, events)
+@@ -3619,2 +3652,7 @@
+             guest.mmio_map(page, 4096, read_svcsilo_board, 0xc0000000, observe_svcsilo_board_write, 0xc0000000)
++            return True
++        if machine is guest and partition == 25 and task == 0x24070000 and page == prefix + 0x1f10000:
++            assert current == task and page_descriptor(cpu, page) == 0xc0000ff2
++            assert (access, address - page, size) == (UC_MEM_READ_UNMAPPED, 0x98, 4)
++            guest.mmio_map(page, 4096, read_svcsilo_board, 0xc0000000, reject_i2c_write, 0)
+             return True
+@@ -4107,3 +4145,4 @@
+                            and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a0
+-                           and provider_clients.pending.get(0x240ac000) == cpu.reg_read(UC_ARM_REG_R7))
++                           and any(provider_clients.pending.get(sender) == cpu.reg_read(UC_ARM_REG_R7)
++                                   for sender in (0x240ac000, 0x24074000)))
+         if (provider_clients is not None and machine is cpu and (page & ~0x1ffffff != prefix or local_log_event)
+@@ -4125,3 +4164,3 @@
+                 if local_log_event:
+-                    assert sender == 0x240ac000 and word(sender + 0x78) == post.namespace
++                    assert sender in (0x240ac000, 0x24074000) and word(sender + 0x78) == post.namespace
+                     assert src & ~0x1ffffff == prefix and word(service_backing(
+@@ -4149,3 +4188,3 @@
+                 route = provider_clients.resolve(cpu, task, handle)
+-                if (timed and (partition, handle) == (34, 131) or partition in (1, 8) or gpio_replies and gpio_replies.direct and (partition, handle) == (49, 100) or partition == 2 and handle == 62 or track_smif and (partition, handle) == (26, 89)) and route["name"] == "iLOEvents" and word(desc) == 129:
++                if (task == 0x23607000 or timed and (partition, handle) == (34, 131) or partition in (1, 8) or gpio_replies and gpio_replies.direct and (partition, handle) == (49, 100) or partition == 2 and handle == 62 or track_smif and (partition, handle) == (26, 89)) and route["name"] == "iLOEvents" and word(desc) == 129:
+                     from provider_syslog import ShortEvent
+@@ -6123,3 +6162,4 @@
+                                                             tcpip_endpoint=tcpip_endpoint,
+-                                                            observe_cold_absence=after_health_platform_reply)
++                                                            observe_cold_absence=after_health_platform_reply,
++                                                            late_services=hasattr(interface, "ip_turns"))
+                     if network_start is not None and task == network_start.parent and resource_lookup.name == HEALTH_ILO_SERVICE:
+@@ -6538,3 +6578,3 @@
+                 if indexed and (local_reply.sender in (0x240a0000, 0x24092000) or (
+-                        hasattr(interface, "after_media") and local_reply.sender in (0x24085000, 0x240bc000))):
++                        hasattr(interface, "after_media") and local_reply.sender in (0x24085000, 0x240bc000, 0x2407c000))):
+                     assert provider_clients.pending.pop(local_reply.sender) == local_reply.request
+@@ -6553,7 +6593,12 @@
+                     transfer["operation"] = operation
+-                events.append(transfer)
+-                if events[-1]["event"] == "single descriptor event transfer" and operation == 59:
++                oem_event = transfer["event"] == "single descriptor event transfer" and event_copy.client == 0x24074000
++                if oem_event:
++                    assert operation == 59 and task == 0x240b1000
++                    print("OEM_HANDOFF", json.dumps([transfer]), flush=True)
++                else:
++                    events.append(transfer)
++                if transfer["event"] == "single descriptor event transfer" and operation == 59:
+                     assert provider_clients.pending.pop(event_copy.client) == event_copy.tx
+                     assert provider_clients.routes.pop(event_copy.client) == event_copy.rx
+-                if events[-1]["event"] == "provider client reply":
++                if transfer["event"] == "provider client reply":
+                     assert provider_clients.pending.pop(event_copy.client) == event_copy.rx
+@@ -6737,3 +6782,3 @@
+                 elif (hasattr(interface, "after_media") and (task, handle, operation) in (
+-                        (0x235fb000, 217, 152), (0x2407c000, 113, 152))):
++                        (0x235fb000, 217, 152), (0x2407c000, 113, 152), (0x23611000, 108, 152))):
+                     queued_event = provider_clients.sent(cpu, task, handle, request, ready_tasks)
+@@ -7912,2 +7957,15 @@
+                     print("RECEIVE_STATE", partition, hex(task), hex(selected), events[-8:], flush=True)
++                    if not posted and task == 0x24074000:
++                        from provider_receive import Receive
++                        post = provider_posts[task, 378]
++                        assert post == Receive.resolve(cpu, task, 378, 392)
++                        client = 0x23670000 if selected == 0x23990000 else 0x249f6000
++                        tx = word(post.record + 40)
++                        assert word(tx + 40) == post.record and word(client + 0x124) == tx
++                        assert word(tx + 32) << 9 & 0xffffffff == client and word(client + 0x158) == 21
++                        assert selected in (0x24070000, 0x23990000) and word(selected + 0x158) == 0
++                        assert any(r.get("operation") == 88 and r["handle"] == 372 and r["status"] == 0 for r in events)
++                        events.append(dict(event="OEM worker selected with pending client", task=task, client=client,
++                                           tx=tx, rx=post.record, selected=selected))
++                        return events
+                     if not posted and task == host_service.PROVIDER:
+@@ -7957,3 +8015,3 @@
+                 if (task, handle, operation) in (
+-                        (0x24115000, 142, 152),
++                        (0x24115000, 142, 152), (0x2384a000, 115, 152), (0x234b9000, 143, 152),
+                         (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) == (0x2407c000, 337, 152)) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+@@ -8257,2 +8315,25 @@
+                         return events
++                    if (task, handle, operation) == (0x23670000, 50, 152):
++                        assert events[-2]["event"] == "OEM transfer stores" and events[-2]["sender"] == task
++                        assert word(task + 0x158) == 21 and word(task + 0x124) == request
++                        return events
++                    if (task, handle, operation) in ((0x23990000, 93, 152), (0x249f6000, 107, 152)):
++                        assert word(task + 0x158) == 21 and word(task + 0x124) == request
++                        assert selected == (0x22610000 if partition == 20 else 0x24074000)
++                        assert any(r.get("tx") == request and r.get("sender") == task for r in events)
++                        return events
++                    if operation == 152 and hasattr(interface, "ip_turns") and task != 0x23990000:
++                        from power_host import CLIENTS
++                        if CLIENTS.get(task) == handle:
++                            from provider_clients import queued
++                            slot = object_record(handle)
++                            assert word(slot) == handle << 6 | 1 and word(slot + 16) == word(task + 0x78)
++                            target = word(slot + 32)
++                            server = word(target + 16)
++                            assert target == 0x2637ef40 and word(server + 16) == target
++                            waiting = queued(cpu, server, ready_tasks)
++                            assert waiting[request] == task
++                            events.append(dict(event="hostService queued caller", task=task, request=request,
++                                               handle=handle, server=server, depth=len(waiting)))
++                            return events
+                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0

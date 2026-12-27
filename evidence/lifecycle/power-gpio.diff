@@ -1,0 +1,102 @@
+--- a/offline/qualification/gpio_backlog.py
++++ b/offline/qualification/gpio_backlog.py
+@@ -38,3 +38,3 @@
+     partition = tasks[client]
+-    assert (partition, client) in ((5, 0x22601000), (9, 0x22AE3000), (25, 0x240A0000), (25, 0x2407C000), (34, 0x24BFE000))
++    assert (partition, client) in ((20, 0x23990000), (5, 0x22610000), (5, 0x22601000), (9, 0x22AE3000), (25, 0x240A0000), (25, 0x2407C000), (34, 0x24BFE000))
+     return (14, partition, 515) if operation == 66 else (partition, 14, 12)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "reply_turns"):
++        if hasattr(interface, "gpio_turns"):
++            interface.gpio_turns.extend(turn)
++        elif hasattr(interface, "reply_turns"):
+             interface.reply_turns.extend(turn)
+@@ -957,2 +959,7 @@
+                     print("HOST_REPLIES", json.dumps(interface.reply_turns), flush=True)
++                    interface.gpio_turns = []
++                elif (hasattr(interface, "gpio_turns") and active == 0x23240000
++                      and any(r["event"] == "native single-page service copy" and r["worker"] == 0x23990000
++                              for r in turn)):
++                    print("POWER_GPIO", json.dumps(interface.gpio_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3083,2 +3090,7 @@
+             return True
++        if (usb_phase and partition == 15 and task == 0x234b9000 and machine is guest
++                and page - prefix in (0x1f00000, 0x1f06000)):
++            from power_gpio import attach as attach_usb
++            attach_usb(cpu, guest, task, page, prefix, address, access, size, events)
++            return True
+         if (usb_phase and partition == 15 and machine is guest and page == prefix + 0x1f13000):
+@@ -3140,3 +3152,4 @@
+             elif (task, partition, handle, operation) == (0x24074000, 25, 378, 66):
+-                oem_copy = (25, 33, 272)
++                receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
++                oem_copy = (25, {0x249f6000: 33, 0x23670000: 18}[receiver], 272)
+         host_copy = (machine is cpu and hasattr(interface, "endpoint_start")
+@@ -3147,3 +3160,3 @@
+                 (task, partition, handle, operation) in ((0x25095000, 38, 68, 152), (0x24092000, 25, 227, 152), (0x240a9000, 25, 279, 152)) or (partition, handle, operation) in (
+-                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) == (0x2407c000, 337, 152)) or timed and (partition, handle, operation) == (9, 206, 152) or (
++                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2407c000, 337, 152), (0x23990000, 94, 152))) or timed and (partition, handle, operation) == (9, 206, 152) or (
+                 polling and (partition, handle, operation) == (34, 196, 152)) or (
+@@ -3177,4 +3190,4 @@
+                     expected = (9, 14, 12)
+-                elif (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) == (0x2407c000, 337, 152)):
+-                    expected = (25, 14, 12)
++                elif (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2407c000, 337, 152), (0x23990000, 94, 152))):
++                    expected = (partition, 14, 12)
+                 elif indexed and partition == 14:
+@@ -3366,3 +3379,3 @@
+                     pc = machine.reg_read(UC_ARM_REG_PC)
+-                    assert interface.tags and (pc, offset, size, value) == (0x10b1c, 0x37, 1, 1)
++                    assert interface.tags and (pc, offset, size, value) in ((0x10b1c, 0x37, 1, 1), (0x10b1c, 0x49, 1, 0), (0x10b1c, 0x2e, 1, 128))
+                     events.append(dict(event="discarded GPIO board store", physical=0xd1000000 + offset,
+@@ -6541,2 +6554,5 @@
+             usb_large_map = usb_phase and (partition, handle, operation) == (15, 33, 21)
++            prior_count = None
++            if (task, handle, operation) == (0x240a6000, 59, 59):
++                prior_count = word(object_record(57) + 28)
+             cpu.emu_start(0x20001008, 0x200b72fc if reporter_wait or idle_timer_wait or xeplat_listen else target,
+@@ -6630,2 +6646,7 @@
+                 events.append(service_copy.complete(cpu))
++                if (task, handle, operation) == (0x23990000, 94, 152):
++                    assert service_copy.receiver == 0x23240000
++                    assert service_copy.payload == bytes.fromhex("e10b00490000000000000000")
++                    events.append(dict(event="power manager GPIO payload", task=task, tx=service_copy.tx,
++                                       payload=service_copy.payload.hex()))
+                 if hasattr(interface, "after_media") and (task, handle, operation) == (0x2407c000, 337, 152):
+@@ -7609,3 +7630,3 @@
+                     assert (word(node + 32) << 9) & 0xffffffff == task
+-                    if handle == 233 and (task == 0x24088000 or (
++                    if handle == 233 and word(semaphore + 12) != node and (task == 0x24088000 or (
+                             task == 0x2408d000 and hasattr(interface, "endpoint_start"))):
+@@ -8016,3 +8037,3 @@
+                         (0x24115000, 142, 152), (0x2384a000, 115, 152), (0x234b9000, 143, 152),
+-                        (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) == (0x2407c000, 337, 152)) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                        (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2407c000, 337, 152), (0x23990000, 94, 152))) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     if cycling and partition == 5 and word(request + 40) == 127:
+@@ -8338,2 +8359,12 @@
+                             return events
++                    if (task, handle, operation) == (0x22610000, 142, 152):
++                        from provider_clients import queued
++                        target = word(object_record(handle) + 32)
++                        server = word(target + 16)
++                        assert word(server + 16) == target
++                        waiting = queued(cpu, server, ready_tasks)
++                        assert waiting[request] == task
++                        events.append(dict(event="GPIO caller queued", task=task, request=request,
++                                           endpoint=target, depth=len(waiting)))
++                        return events
+                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
+@@ -8816,2 +8847,9 @@
+                     events.append(dict(event="parent timer posted", record=record, target=timer, deadline=deadline))
++                elif (task, handle, operation, output) == (0x240a6000, 59, 59, 57) and prior_count == 1:
++                    record, semaphore = object_record(handle), object_record(output)
++                    assert word(record) == handle << 6 | 5 and word(semaphore) == output << 6 | 9
++                    assert word(record + 32) << 9 & 0xffffffff == task
++                    assert word(record + 40) == word(semaphore + 12) == word(semaphore + 28) == 0
++                    events.append(dict(event="iLOService consumed semaphore count", task=task, ready=output,
++                                       record=record, before=prior_count, after=word(semaphore + 28)))
+                 elif (reload_timing and operation == 59 and word(object_record(output)) & 63 == 9

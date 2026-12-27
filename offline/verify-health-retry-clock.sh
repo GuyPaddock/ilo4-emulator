@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+power_gpio=false
+if [[ ${2:-} == --through-power-gpio ]]; then
+    power_gpio=true
+    set -- "$1" --through-power-host
+fi
+power_host=false
+if [[ ${2:-} == --through-power-host ]]; then
+    power_host=true
+    set -- "$1" --through-ip-return
+fi
 ip_return=false
 if [[ ${2:-} == --through-ip-return ]]; then
     ip_return=true
@@ -615,6 +625,14 @@ fi
 if [[ $ip_return == true ]]; then
     probes+=(ip-return)
 fi
+if [[ $power_host == true ]]; then
+    probes+=(power-host)
+    cp offline/power_host.py "$scratch/offline/qualification/"
+fi
+if [[ $power_gpio == true ]]; then
+    probes+=(power-gpio)
+    cp offline/power_gpio.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -784,6 +802,13 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $power_gpio == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_power_gpio.py "$log"
+    fi
+    if [[ $power_host == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_power_host.py "$log"
+        "${REPLAY_PYTHON:-python3}" -B offline/check_host_replies.py "$log"
     fi
     if [[ $ip_return == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_ip_return.py "$log"

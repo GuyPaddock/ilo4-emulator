@@ -16,6 +16,7 @@ This directory owns the shell entry points, Python probes and helpers, trace che
 - For same-partition event transfers, retain the namespace, descriptor, backing-page and completion checks even when both tasks share a virtual prefix. Retire pending entries only after verified completion.
 - Run the [region comparison](../evidence/lifecycle/region-catalog.md) in the assembled host-monitor tree for all 26 runtime names. The unextended qualification tree has 12. Keep differences explicit and verify device behavior separately.
 - For [IP-to-ROM transfers](../evidence/lifecycle/ip-return.md), distinguish the invoking task from the task selected during the kernel copy. Validate both owners and backing pages before admitting a mapping.
+- For [hostService](power_host.py), verify reciprocal endpoints, descriptor ownership, backing pages and ordered stores in both directions. Retire pending events only after observed completion. Keep [USB inputs](power_gpio.py) explicit and reject additional accesses.
 - For timer callbacks, compare the saved register block and surrounding stack page. Distinguish the frame address from the aligned dispatch SP. Preserve earlier call-site restrictions when adding worker delays.
 - Keep standard-library trace checks usable without importing Unicorn where currently supported. Preserve the distinction between inspecting a recording and executing guest instructions.
 

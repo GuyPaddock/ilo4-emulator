@@ -1,6 +1,6 @@
 # IP-to-ROM task resumes after autodet
 
-The [11 turns](ip-return.ndjson.gz) after [autodet suspends](board-wait.md) add 153 events. They end at delivery of the request to open `i:/vol0/cfg/ilo.bin`. File contents, a completed open and any resulting configuration changes remain unobserved for this caller.
+The [11 turns](ip-return.ndjson.gz) after [autodet suspends](board-wait.md) add 153 events. They end at delivery of the request to open `i:/vol0/cfg/ilo.bin`. The [power manager continuation](power-host.md) follows this caller through four completed reads.
 
 ## Scheduled execution
 
@@ -13,7 +13,7 @@ The network transfer stays inside the emulator. It establishes neither a DHCP le
 
 ## Fan timing and next dependency
 
-The last idle delivery is at 555,342,900,620 Q32 units. The [deadline checker](../../offline/check_fan_deadline.py) finds 137,318,694 units, or 31.972 simulated ms, remaining across 13 traces. No intervening fan dispatch or timer rearm appears. The next step is to follow the selected PJFS worker through the reply and resume the scheduled clients. Acquisition of `pwrmgr_api`, populated thermal records and the first continuous PWM dispatch remain open.
+The last idle delivery is at 555,342,900,620 Q32 units. At this checkpoint the [deadline checker](../../offline/check_fan_deadline.py) found 137,318,694 units, or 31.972 simulated ms, remaining across 13 traces. No intervening fan dispatch or timer rearm appears. The next step is to follow the selected PJFS worker through the reply and resume the scheduled clients. Acquisition of `pwrmgr_api`, populated thermal records and the first continuous PWM dispatch remain open.
 
 ## Reproduction
 
