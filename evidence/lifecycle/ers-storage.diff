@@ -1,0 +1,103 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "discovery_turns"):
++        if hasattr(interface, "ers_storage"):
++            interface.ers_storage.extend({k: v for k, v in row.items() if k not in ("path", "digest", "sha256")} for row in turn)
++        elif hasattr(interface, "discovery_turns"):
+             interface.discovery_turns.extend({k: v for k, v in row.items() if k not in ("path", "digest", "sha256")} for row in turn)
+@@ -1028,5 +1030,9 @@
+                     interface.discovery_turns = []
+-                elif (hasattr(interface, "discovery_turns") and active == 0x2250f000
++                elif (hasattr(interface, "discovery_turns") and not hasattr(interface, "ers_storage") and active == 0x2250f000
+                       and any(row["event"] == "NetworkService reply delivered" and row["receiver"] == 0x24f5b000 for row in turn)):
+                     print("DISCOVERY", json.dumps(interface.discovery_turns), flush=True)
++                    interface.ers_storage = []
++                elif (hasattr(interface, "ers_storage") and active == 0x24f5b000
++                      and turn[-1]["event"] == "ERS filesystem operation pending"):
++                    print("ERS_STORAGE", json.dumps(interface.ers_storage), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -4191,3 +4197,3 @@
+         host_log = machine is cpu and (task, partition, handle, operation) in ((0x2360d000, 17, 156, 152), (0x235fd000, 17, 207, 152))
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((19, 126, 152), (1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((35, 69, 152), (19, 126, 152), (1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+@@ -4207,3 +4213,3 @@
+                         bb_buffers.append((address & ~0x1ffffff | ptr, length))
+-            if host_log or i2c_log or timed and partition == 49 or partition in (19, 1, 2, 8, 25, 11, 26, 39, 41, 43, 7):
++            if host_log or i2c_log or timed and partition == 49 or partition in (35, 19, 1, 2, 8, 25, 11, 26, 39, 41, 43, 7):
+                 assert ready_tasks[owner] == 34 and len(bb_buffers) == 1
+@@ -4350,2 +4356,14 @@
+             return True
++        if (machine is cpu and (task, handle, operation) == (0x24f5b000, 67, 152)
++                and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and (task, handle) not in sntp_clients):
++            slot = object_record(handle)
++            assert word(slot) == handle << 6 | 1 and word(slot + 16) == word(task + 0x78)
++            endpoint = word(slot + 32)
++            assert ("SNTPService", endpoint) in sntp_clients.values()
++            peer = word(endpoint + 16)
++            assert word(peer + 16) == endpoint and word(peer) & 63 == word(endpoint) & 63 == 2
++            assert word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff == 0x24785000
++            sntp_clients[task, handle] = ("SNTPService", endpoint)
++            events.append(dict(event="ERS SNTP reference observed", task=task, handle=handle,
++                               slot=slot, endpoint=endpoint, retained=word(endpoint + 16)))
+         if (track_sntp and machine is cpu and ((task, handle) in sntp_clients and operation == 152
+@@ -4429,3 +4447,3 @@
+                 assert remote in (0x2360d000, 0x235fd000) and operation == 66
+-            clients = (19, 1, 2, 5, 8, 25, 11, 26, 39, 41, 43, 7, 17) if partition == 34 else (18,)
++            clients = (35, 19, 1, 2, 5, 8, 25, 11, 26, 39, 41, 43, 7, 17) if partition == 34 else (18,)
+             if platform_rpc and partition == 46 and remote == platform_rpc.health:
+@@ -4440,7 +4458,7 @@
+             assert ready_tasks is not None and ready_tasks[remote] in clients
+-            if i2c_reply or timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
++            if i2c_reply or timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
+                 assert reply_pages is not None and rx in reply_pages
+-                if ready_tasks[remote] in (19, 1, 2, 25, 11, 26, 39, 41, 43, 7, 17):
++                if ready_tasks[remote] in (35, 19, 1, 2, 25, 11, 26, 39, 41, 43, 7, 17):
+                     assert operation == 66
+-                if remote == perstat.LOGGER or i2c_reply or ready_tasks[remote] in (19, 1, 2, 11, 26, 39, 41, 43, 7, 17):
++                if remote == perstat.LOGGER or i2c_reply or ready_tasks[remote] in (35, 19, 1, 2, 11, 26, 39, 41, 43, 7, 17):
+                     from provider_queue import LogReply
+@@ -5995,2 +6013,8 @@
+                     capacity, data_length = rows[5][2], rows[3][2]
++                    if (task, handle, operation, command) == (0x24f5b000, 48, 152, 10):
++                        assert (path_length, capacity, data_length) == (20, 0, 0)
++                        events.append(dict(event="ERS filesystem operation pending", task=task, handle=handle,
++                                           command=command, descriptor=local, path_length=path_length,
++                                           capacity=capacity, data_length=data_length))
++                        return events
+                     if backup_directory:
+@@ -8404,6 +8428,10 @@
+                         assert expected == result and word(table + 28) == length
+-                        if (task, partition, handle) in ((perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (19, 1, 2, 11, 26, 39, 41, 43, 7):
+-                            assert provider_clients is not None and handle in {19: (126,), 1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
++                        if (task, partition, handle) in ((perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (35, 19, 1, 2, 11, 26, 39, 41, 43, 7):
++                            assert provider_clients is not None and handle in {35: (69,), 19: (126,), 1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
+                             events.append(dict(event="host monitor BLACKBOX delivery" if partition == 17 else "I2C BLACKBOX delivery" if partition == 9 else "PMCI BLACKBOX delivery" if partition == 49 else "resumed client BLACKBOX delivery", task=task, worker=owner,
+                                                length=length, handle=handle, digest=hashlib.sha256(result).hexdigest()))
++                            if partition == 35:
++                                assert task == 0x24f5b000 and owner == 0x24c05000
++                                events[-1].pop("digest")
++                                events[-1].update(event="ERS BLACKBOX delivery", request=request, receive=word(request + 40))
+                             if partition == 19:
+@@ -8425,3 +8453,3 @@
+                     label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
+-                    if i2c_logger and handle == 224 or timed and partition == 49 or partition in (19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
++                    if i2c_logger and handle == 224 or timed and partition == 49 or partition in (35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
+                         assert reply_pages is not None and request not in reply_pages
+--- a/offline/qualification/pjfs_destination.py
++++ b/offline/qualification/pjfs_destination.py
+@@ -25,3 +25,3 @@
+         assert access == UC_MEM_WRITE_UNMAPPED and width == 4
+-        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200B2FEC if sender.task == 0x2384A000 and sender.header[0] == 13 else 0x200B301C)
++        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200B2FEC if sender.task in (0x2384A000, 0x24F5B000) and sender.header[0] == 13 else 0x200B301C)
+         assert word(cpu, 0x203B5B4C) == sender.task
+@@ -38,4 +38,6 @@
+         first = (address & 0x1FFFFFF) - start
+-        if sender.task == 0x2384A000 and sender.header[0] == 13:
++        if sender.task in (0x2384A000, 0x24F5B000) and sender.header[0] == 13:
+             assert first == 1312 and len(sender.request_data) in (1640, 2048)
++            if sender.task == 0x24F5B000:
++                assert receiver.worker == 0x22D3F000 and len(sender.request_data) == 2048
+         assert 0 < first <= len(sender.request_data) - width and len(sender.request_data) <= capacity

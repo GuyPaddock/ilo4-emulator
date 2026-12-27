@@ -64,6 +64,10 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Check [monitor calls and service replies](../evidence/lifecycle/task-monitor.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-task-monitor` |
 | Compare [scheduled USB samples and media wakeup](../evidence/lifecycle/media-resume.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-media-resume` or `--through-media-resume-alt` |
 | Check the [isolated media byte update](../evidence/lifecycle/media-resume.md#isolated-next-step) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_media_byte.py .replay-cache/ilo4_277.bin` |
+| Compare [media poll outcomes](../evidence/lifecycle/media-poll.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-media-poll-clear` or `--through-media-poll-wait` |
+| Check [discovery registration and queue sizing](../evidence/lifecycle/discovery.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-discovery` |
+| Follow [ERS service and storage calls](../evidence/lifecycle/ers-storage.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-ers-storage` |
+| Check [isolated PJFS command 10 dispatch](../evidence/lifecycle/ers-storage.md#isolated-command-10-dispatch) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_pjfs_command10.py .replay-cache/ilo4_277.bin` |
 | Isolate [USB diagnostic branches](../evidence/lifecycle/task-monitor.md#isolated-usb-diagnostic) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_usb_diagnostic.py .replay-cache/ilo4_277.bin` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.

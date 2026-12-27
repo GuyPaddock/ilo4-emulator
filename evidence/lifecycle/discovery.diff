@@ -1,0 +1,81 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "media_resume"):
++        if hasattr(interface, "discovery_turns"):
++            interface.discovery_turns.extend({k: v for k, v in row.items() if k not in ("path", "digest", "sha256")} for row in turn)
++        elif hasattr(interface, "media_resume"):
+             interface.media_resume.extend(turn)
+@@ -1019,3 +1021,3 @@
+                     interface.media_resume = []
+-                elif (hasattr(interface, "media_resume") and active == media_boot.MEDIA
++                elif (hasattr(interface, "media_resume") and not hasattr(interface, "discovery_turns") and active == media_boot.MEDIA
+                       and turn[-1]["event"] in ("next media byte pending", "idle clock delivery")):
+@@ -1024,2 +1026,7 @@
+                     print("MEDIA_POLL", json.dumps(interface.media_resume[end:]), flush=True)
++                    assert turn[-1]["event"] == "idle clock delivery" and turn[-1]["handle"] == 57
++                    interface.discovery_turns = []
++                elif (hasattr(interface, "discovery_turns") and active == 0x2250f000
++                      and any(row["event"] == "NetworkService reply delivered" and row["receiver"] == 0x24f5b000 for row in turn)):
++                    print("DISCOVERY", json.dumps(interface.discovery_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3054,2 +3061,6 @@
+
++    discovery = None
++    if (partition, task) == (38, 0x25093000) and hasattr(interface, "media_resume"):
++        from discovery_fill import DiscoveryFill
++        discovery = DiscoveryFill(cpu, guest, prefix, events)
+     diagnostic = None
+@@ -3245,7 +3256,9 @@
+         if machine is cpu and hasattr(interface, "ip_turns"):
+-            if (task, partition, handle, operation) in ((0x249f6000, 33, 107, 152), (0x23670000, 18, 50, 152)):
++            if (task, partition, handle, operation) in ((0x2509d000, 38, 70, 152), (0x24f5b000, 35, 63, 152), (0x249f6000, 33, 107, 152), (0x23670000, 18, 50, 152)):
+                 oem_copy = (partition, 25, 144)
++            elif (task, partition, handle, operation) == (0x24074000, 25, 378, 59):
++                oem_copy = (35, 25, 144)
+             elif (task, partition, handle, operation) == (0x24074000, 25, 378, 66):
+                 receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
+-                oem_copy = (25, {0x249f6000: 33, 0x23670000: 18}[receiver], 272)
++                oem_copy = (25, {0x2509d000: 38, 0x24f5b000: 35, 0x249f6000: 33, 0x23670000: 18}[receiver], 272)
+         host_copy = (machine is cpu and hasattr(interface, "endpoint_start")
+@@ -5870,2 +5883,9 @@
+                 region = usb_service.before_map(cpu, prefix, source, events, dram_base, dram_base + ctypes.sizeof(dram))
++                dynamic_queue = True
++            if discovery and (handle, operation) == (83, 21):
++                from provider_syslog import queue_region, returned
++                source = guest.reg_read(UC_ARM_REG_R3)
++                assert source == 82 and returned(events, 19, source)
++                region = queue_region(cpu, task, prefix, source, handle, events, dram_base, dram_base + ctypes.sizeof(dram))
++                discovery.attach(region)
+                 dynamic_queue = True
+@@ -8290,3 +8310,3 @@
+                         assert post == Receive.resolve(cpu, task, 378, 392)
+-                        client = 0x23670000 if selected == 0x23990000 else 0x249f6000
++                        client = {0x24f5b000: 0x2509d000, 0x23990000: 0x23670000, 0x24070000: 0x249f6000}[selected]
+                         tx = word(post.record + 40)
+@@ -8294,3 +8314,3 @@
+                         assert word(tx + 32) << 9 & 0xffffffff == client and word(client + 0x158) == 21
+-                        assert selected in (0x24070000, 0x23990000) and word(selected + 0x158) == 0
++                        assert word(selected + 0x158) == 0
+                         assert any(r.get("operation") == 88 and r["handle"] == 372 and r["status"] == 0 for r in events)
+@@ -8663,2 +8683,12 @@
+                         assert events[-2]["client"] == selected
++                        return events
++                    if (task, handle, operation) in ((0x2509d000, 70, 152), (0x24f5b000, 63, 152)):
++                        assert word(task + 0x158) == 21 and word(task + 0x124) == request
++                        assert selected == (0x24f5b000 if partition == 38 else 0x24070000)
++                        if partition == 38:
++                            assert events[-2]["event"] == "OEM transfer stores" and events[-2]["tx"] == request
++                            assert word(request + 40) == events[-2]["rx"]
++                        else:
++                            assert word(request + 40) == 127
++                            events.append(dict(event="second OEM client waiting", task=task, tx=request, handle=handle))
+                         return events
+--- a/offline/qualification/host_service.py
++++ b/offline/qualification/host_service.py
+@@ -55,3 +55,3 @@
+             assert transfer.declared == len(transfer.payload) == (64 if transfer.reply else 36)
+-        elif client in (0x249F6000, 0x23670000):
++        elif client in (0x249F6000, 0x23670000, 0x2509D000, 0x24F5B000):
+             assert (transfer.sender if transfer.reply else transfer.receiver) == 0x24074000

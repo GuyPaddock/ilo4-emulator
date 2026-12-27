@@ -21,6 +21,22 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+ers_storage=false
+if [[ ${2:-} == --through-ers-storage ]]; then
+    ers_storage=true
+    set -- "$1" --through-discovery
+fi
+discovery=false
+if [[ ${2:-} == --through-discovery ]]; then
+    discovery=true
+    set -- "$1" --through-media-poll-wait
+fi
+media_poll=false
+if [[ ${2:-} == --through-media-poll-clear || ${2:-} == --through-media-poll-wait ]]; then
+    media_poll=true
+    export REPLAY_MEDIA_POLL=${2##*-}
+    set -- "$1" --through-media-resume
+fi
 media_resume=false
 if [[ ${2:-} == --through-media-resume || ${2:-} == --through-media-resume-alt ]]; then
     media_resume=true
@@ -714,6 +730,17 @@ if [[ $media_resume == true ]]; then
     probes+=(media-resume)
     cp offline/usb_diagnostic.py "$scratch/offline/qualification/"
 fi
+if [[ $media_poll == true ]]; then
+    probes+=(media-poll)
+    cp offline/media_poll.py "$scratch/offline/qualification/"
+fi
+if [[ $discovery == true ]]; then
+    probes+=(discovery)
+    cp offline/discovery_fill.py "$scratch/offline/qualification/"
+fi
+if [[ $ers_storage == true ]]; then
+    probes+=(ers-storage)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -845,6 +872,14 @@ if [[ $media_resume == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_usb_diagnostic.py "$firmware"
 fi
+if [[ $media_poll == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_media_byte.py "$firmware"
+fi
+if [[ $discovery == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_discovery_fill.py "$firmware"
+fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
@@ -895,6 +930,15 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $ers_storage == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_ers_storage.py "$log"
+    fi
+    if [[ $discovery == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_discovery.py "$log"
+    fi
+    if [[ $media_poll == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_media_poll.py "$log" "$REPLAY_MEDIA_POLL"
     fi
     if [[ $media_resume == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_media_resume.py "$log" "$REPLAY_USB_DIAGNOSTIC"

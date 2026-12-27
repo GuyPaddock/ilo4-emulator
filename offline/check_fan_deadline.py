@@ -99,6 +99,9 @@ if __name__ == "__main__":
     extension.extend(load_rows(EXPECTED.with_name("service-post.ndjson.gz")))
     extension.extend(load_rows(EXPECTED.with_name("task-monitor.ndjson.gz")))
     extension.extend(load_rows(EXPECTED.with_name("media-resume.ndjson.gz")))
+    extension.extend(load_rows(EXPECTED.with_name("media-poll-wait.ndjson.gz")))
+    extension.extend(load_rows(EXPECTED.with_name("discovery.ndjson.gz")))
+    extension.extend(load_rows(EXPECTED.with_name("ers-storage.ndjson.gz")))
     wait, gap = rearmed_wait(arm, later, rows + extension)
     print(f"Fan timer {TIMER} rearmed to {wait['deadline']}. At the latest idle delivery "
-          f"{gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) remain across {len(PATH) + 5} traces.")
+          f"{gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) remain across {len(PATH) + 8} traces.")

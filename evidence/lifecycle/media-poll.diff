@@ -1,0 +1,38 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1020,4 +1020,6 @@
+                 elif (hasattr(interface, "media_resume") and active == media_boot.MEDIA
+-                      and turn[-1]["event"] == "media device read pending"):
+-                    print("MEDIA_RESUME", json.dumps(interface.media_resume), flush=True)
++                      and turn[-1]["event"] in ("next media byte pending", "idle clock delivery")):
++                    end = next(i for i, row in enumerate(interface.media_resume) if row["event"] == "media device read pending") + 1
++                    print("MEDIA_RESUME", json.dumps(interface.media_resume[:end]), flush=True)
++                    print("MEDIA_POLL", json.dumps(interface.media_resume[end:]), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -5355,3 +5357,3 @@
+     if partition == 7 and task == media_boot.MEDIA and hasattr(interface, "after_perstat"):
+-        media_boot.observe(cpu, guest, prefix, events)
++        media_boot.observe(cpu, guest, prefix, events, poll=hasattr(interface, "media_resume"))
+     slot_hook = None
+@@ -5377,2 +5379,5 @@
+                 guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=budget)
++                if events and events[-1]["event"] == "next media byte pending":
++                    assert task == media_boot.MEDIA and guest.reg_read(UC_ARM_REG_PC) == 0x1b92c
++                    return events
+                 if events and events[-1]["event"] == "media device read pending":
+--- a/offline/qualification/media_boot.py
++++ b/offline/qualification/media_boot.py
+@@ -51,3 +51,3 @@
+
+-def observe(cpu: Uc, guest: Uc, prefix: int, events: Events) -> None:
++def observe(cpu: Uc, guest: Uc, prefix: int, events: Events, poll: bool = False) -> None:
+     """Record instruction entry separately from completion of each branch's calls."""
+@@ -61,3 +61,7 @@
+                                local=args[1] + 4, physical=0xC0000304, width=1))
+-            machine.emu_stop()
++            if poll:
++                from media_poll import bind
++                bind(cpu, guest, prefix, events)
++            else:
++                machine.emu_stop()
+             return

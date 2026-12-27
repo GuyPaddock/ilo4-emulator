@@ -24,16 +24,7 @@ Both the earlier AC-loss branch and this delayed branch reach `0x1be30` with the
 
 ## Isolated next step
 
-The [media byte probe](../../offline/check_media_byte.py) supplies a synthetic stack, device pointer and register inputs at `0x1be30`. Across all 256 starting bytes, `0x1be40` stores the original byte with bit 2 cleared. A separate load at `0x1b9a4` polls the same address. For each starting byte the probe varies bit 1 of this second sample. With bit 1 clear the routine reaches its epilogue with R0 zero. With bit 1 set the probe stops before the call at `0x1b9c4`. These 512 cases execute stock code in isolation. The next continuous model needs an explicit second sample and must distinguish a discarded store from an actual hardware effect.
-
-## Exploratory continuations beyond the checkpoint
-
-Two temporary runs began with a synthetic byte of 4 and discarded the resulting byte store of zero. These runs are outside the packaged trace comparison.
-
-- A follow-up sample of zero reached the existing board counter at offsets `0x98` and `0x9c`, then another byte read at PC `0x1b92c`. The physical response to the previous store remains unknown.
-- A follow-up sample of 2 caused a new wait on timer 57 for 429496729 Q32 ticks. During that interval two clients in partitions 38 and 35 resolved `OEM_service`. With provisional observer extensions the first request paired directly and the second queued until the first reply. Both transferred 144 bytes out and 272 back. The next unmodeled write came from task `0x25093000` at PC `0x1782b98`, local `0x640c`. Establish page ownership and the expected initialization span before permitting that store in the model.
-
-The two samples change which tasks run while HEALTH waits. Neither sample has hardware provenance. Keep the clear and waiting paths separate when extending the replay.
+The [media byte probe](../../offline/check_media_byte.py) supplies a synthetic stack, device pointer and register inputs at `0x1be30`. Across all 256 starting bytes, `0x1be40` stores the original byte with bit 2 cleared. A separate load at `0x1b9a4` polls the same address. For each starting byte the probe varies bit 1 of this second sample. With bit 1 clear the routine reaches its epilogue with R0 zero. With bit 1 set the probe stops before the call at `0x1b9c4`. These 512 cases execute stock code in isolation. The [scheduled media comparison](media-poll.md) varies only that second sample and keeps the two outcomes separate. Both are synthetic.
 
 ## Reproduction
 
