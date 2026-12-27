@@ -74,6 +74,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Compare [frozen time and runnable clock delivery](../evidence/lifecycle/listener-clock.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-listener-clock` or use `--through-listener-frozen` and `--through-listener-budget` |
 | Follow [four workers and the parent wait](../evidence/lifecycle/listener-workers.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-listener-workers` |
 | Trace the [selected listener peer](../evidence/lifecycle/listener-peer.md) through three local replies | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-listener-peer` |
+| Compare [clock delivery during runnable work](../evidence/lifecycle/busy-worker.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-busy-grid` or use `--through-busy-frozen` and `--through-busy-tick` |
 | Check [isolated PJFS command 10 dispatch](../evidence/lifecycle/ers-storage.md#isolated-command-10-dispatch) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_pjfs_command10.py .replay-cache/ilo4_277.bin` |
 | Isolate [USB diagnostic branches](../evidence/lifecycle/task-monitor.md#isolated-usb-diagnostic) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_usb_diagnostic.py .replay-cache/ilo4_277.bin` |
 

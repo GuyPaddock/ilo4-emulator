@@ -45,6 +45,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Preserve the [console workers](console-workers.md) boundary at partition 6 timer 55. Record queue and BLACKBOX metadata only. Keep the retry deadline separate from first PWM dispatch.
 - The [listener schedules](listener-clock.md) share a prefix. Only the timed branch continues to [worker activation](listener-workers.md). Exclude paths, raw buffers and payload hashes. Require independent header page checks and wait-tree ownership.
 - Link the [listener peer](listener-peer.md) to the prior selection and service endpoint. Preserve the distinction between successful transport and the resource lookup result. Keep local messages out of saved traces.
+- Keep the [three runnable schedules](busy-worker.md) separate. Continue the deadline chronology only through the grid. Track the final outstanding USB log delivery across both fan selections and the new timer wait.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

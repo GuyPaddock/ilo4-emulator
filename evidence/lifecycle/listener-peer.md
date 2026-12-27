@@ -14,7 +14,7 @@ Each 860-byte request uses sender record `0x2575f040` and receiver record `0x225
 
 The emulator maps existing backing pages and observes native service results. It supplies no new status or network response. No external network, IP assignment or service dependency on the power manager is established. The earlier modeled board inputs and interrupt schedule still apply. No clock delivery, power-manager selection, fan selection or PWM write occurs during these six turns.
 
-A separate exploratory continuation reached the instruction limit on the next peer turn without a supervisor trap. That observation does not establish a hang or an elapsed interval. The next scheduling question is whether an already pending clock deadline can interrupt this runnable task and let other work progress.
+A separate exploratory continuation reached the instruction limit on the next peer turn without a supervisor trap. That observation does not establish a hang or an elapsed interval. The [runnable clock comparison](busy-worker.md) follows this slice to the next supervisor call.
 
 ## Reproduction
 

@@ -1,6 +1,6 @@
 """Measure simulated time to the pending fan retry across contiguous saved checkpoints."""
 
-from check_thermal_workers_trace import Rows, load_rows, matching
+from check_thermal_workers_trace import Rows, load_rows, matching, single
 from check_provider_config import EXPECTED
 
 FAN = 0x229EE000
@@ -84,6 +84,37 @@ def rearmed_wait(arm: dict, earlier: Rows, rows: Rows) -> tuple[dict, int]:
     return wait, wait["deadline"] - now
 
 
+def busy_retry(rows: Rows, timer: dict, now: int) -> dict:
+    """Follow a particular live timer through expiry, two selections and rearming."""
+    samples = matching(rows, "modeled runnable clock sample")
+    assert len(samples) == 26
+    counter = 69458582
+    for sample in samples:
+        assert (sample["timer"], sample["target"]) == (timer["record"], timer["deadline"])
+        assert sample["mode"] == "grid" and sample["queued"] == 0x200EF360
+        assert sample["before"] == now < timer["deadline"]
+        remaining = timer["deadline"] - now
+        step = min(1000, (remaining * 1000000 + (1 << 32) - 1) >> 32)
+        assert (sample["base"], sample["counter"]) == (counter, counter + step)
+        counter += step
+        now = sample["now"]
+    assert now - timer["deadline"] == 4295
+    first, second = matching(rows, "native task switch", next_task=FAN)
+    assert first["task"] == 0x2264B000 and second["task"] == 0x234B9000
+    assert rows.index(first) > rows.index(samples[-1])
+    assert not any(FAN in (r.get("task"), r.get("selected")) for r in rows[:rows.index(first)])
+    lookup = single(rows, "runtime resource lookup reply", task=FAN, name="pwrmgr_api", response_word=138)
+    assert rows.index(first) < rows.index(lookup) < rows.index(second) < len(rows) - 4
+    result, post, switch, wait = rows[-4:]
+    assert result == single(rows, "HEALTH service lookup result", task=FAN, name="pwrmgr_api", result=138)
+    assert post["event"] == "initial task supervisor reply" and post["partition"] == 8
+    assert (post["operation"], post["handle"], post["status"]) == (70, 407, 0)
+    assert switch == single(rows, "native task switch", task=FAN, handle=407, operation=153, state=21)
+    assert wait == single(rows, "native peer timer wait", task=FAN, handle=407, record=timer["record"])
+    assert wait["now"] == now and wait["deadline"] - now == wait["remaining_q32"] == 1 << 29
+    return wait
+
+
 def power_remaining(rows: Rows, now: int) -> int:
     """Compare against the power task's own timer, even when a peer uses handle 47."""
     task = 0x23990000
@@ -131,10 +162,12 @@ if __name__ == "__main__":
     extension.extend(load_rows(EXPECTED.with_name("listener-workers.ndjson.gz")))
     extension.extend(load_rows(EXPECTED.with_name("listener-peer.ndjson.gz")))
     wait, gap = rearmed_wait(arm, later, rows + extension)
-    print(f"Fan timer {TIMER} rearmed to {wait['deadline']}. At the latest clock delivery "
-          f"{gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) remain across {len(PATH) + 15} traces.")
-    chronology = later + rows + extension
-    now = wait["deadline"] - gap
+    grid = load_rows(EXPECTED.with_name("busy-grid.ndjson.gz"))
+    current = busy_retry(grid, wait, wait["deadline"] - gap)
+    now = current["now"]
+    print(f"On the modeled busy grid, fan timer {TIMER} expired and rearmed to {current['deadline']}. "
+          f"{current['remaining_q32'] * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 16} traces.")
+    chronology = later + rows + extension + grid
     power_gap = power_remaining(chronology, now)
     for field in ("task", "selected", "next_task"):
         try:

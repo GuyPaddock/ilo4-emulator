@@ -1,0 +1,131 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1063,2 +1063,9 @@
+                     interface.peer_network = []
++                elif hasattr(interface, "busy_trace"):
++                    import busy_worker
++                    interface.busy_trace.extend(busy_worker.metadata(turn))
++                    assert len(interface.busy_trace) < 1200
++                    if busy_worker.done(interface.busy_trace):
++                        print("BUSY_WORKER", json.dumps(interface.busy_trace), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "peer_network"):
+@@ -1071,3 +1078,3 @@
+                         print("LISTENER_PEER", json.dumps(trace), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        interface.busy_trace = []
+                 elif interface.continued is not None and any(
+@@ -2714,2 +2721,7 @@
+     ]
++    if (task == 0x234b9000 and hasattr(interface, "busy_trace") and entry == 0x1780a28
++            and any(r["event"] == "USB BLACKBOX delivery" for r in interface.busy_trace)):
++        import busy_worker
++        assert interface.busy_trace[-1]["next_task"] == task
++        dispatch_counter = busy_worker.sample(cpu, guest, task, prefix, dispatch_counter, events)
+     if health_platform_reply is not None:
+@@ -3302,3 +3314,3 @@
+                 (0x25ee1000, 44, 62, 152), (0x25cd7000, 42, 62, 152), (0x25763000, 40, 112, 152),
+-                (0x25748000, 40, 222, 152), (0x23844000, 19, 122, 59), (0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
++                (0x234b9000, 15, 385, 152), (0x25748000, 40, 222, 152), (0x23844000, 19, 122, 59), (0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+                 and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
+@@ -4269,3 +4281,3 @@
+         host_log = machine is cpu and (task, partition, handle, operation) in ((0x2360d000, 17, 156, 152), (0x235fd000, 17, 207, 152))
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (task, partition, handle, operation) in ((0x25cd7000, 42, 106, 152), (0x2426a000, 27, 276, 152)) or (partition, handle, operation) in ((35, 69, 152), (19, 126, 152), (1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (task, partition, handle, operation) in ((0x234b9000, 15, 415, 152), (0x25cd7000, 42, 106, 152), (0x2426a000, 27, 276, 152)) or (partition, handle, operation) in ((35, 69, 152), (19, 126, 152), (1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+@@ -4285,3 +4297,3 @@
+                         bb_buffers.append((address & ~0x1ffffff | ptr, length))
+-            if host_log or i2c_log or timed and partition == 49 or partition in (42, 27, 35, 19, 1, 2, 8, 25, 11, 26, 39, 41, 43, 7):
++            if task == 0x234b9000 or host_log or i2c_log or timed and partition == 49 or partition in (42, 27, 35, 19, 1, 2, 8, 25, 11, 26, 39, 41, 43, 7):
+                 assert ready_tasks[owner] == 34 and len(bb_buffers) == 1
+@@ -4547,3 +4559,5 @@
+                 assert remote in (0x2360d000, 0x235fd000) and operation == 66
+-            clients = (42, 27, 35, 19, 1, 2, 5, 8, 25, 11, 26, 39, 41, 43, 7, 17) if partition == 34 else (18,)
++            if ready_tasks.get(remote) == 15:
++                assert (task, remote, operation) == (0x24c05000, 0x234b9000, 66) and rx in reply_pages
++            clients = (15, 42, 27, 35, 19, 1, 2, 5, 8, 25, 11, 26, 39, 41, 43, 7, 17) if partition == 34 else (18,)
+             if platform_rpc and partition == 46 and remote == platform_rpc.health:
+@@ -4558,7 +4572,7 @@
+             assert ready_tasks is not None and ready_tasks[remote] in clients
+-            if i2c_reply or timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (42, 27, 35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
++            if i2c_reply or timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (15, 42, 27, 35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
+                 assert reply_pages is not None and rx in reply_pages
+-                if ready_tasks[remote] in (42, 27, 35, 19, 1, 2, 25, 11, 26, 39, 41, 43, 7, 17):
++                if ready_tasks[remote] in (15, 42, 27, 35, 19, 1, 2, 25, 11, 26, 39, 41, 43, 7, 17):
+                     assert operation == 66
+-                if remote == perstat.LOGGER or i2c_reply or ready_tasks[remote] in (42, 27, 35, 19, 1, 2, 11, 26, 39, 41, 43, 7, 17):
++                if remote == perstat.LOGGER or i2c_reply or ready_tasks[remote] in (15, 42, 27, 35, 19, 1, 2, 11, 26, 39, 41, 43, 7, 17):
+                     from provider_queue import LogReply
+@@ -5662,3 +5676,3 @@
+                 pause = guest.reg_read(UC_ARM_REG_PC)
+-                assert (index, pause) in ((5, 0x1ad8200), (6, 0x19a7e50))
++                assert (index, pause) in ((5, 0x1ad8200), (6, 0x19a7e50), (1, 0x1ad8808), (2, 0x19a8800))
+                 guest.emu_start(pause, 0, count=8000000)
+@@ -5666,2 +5680,6 @@
+                                    pause=pause, resume=guest.reg_read(UC_ARM_REG_PC)))
++            if not traps and task == 0x25753000 and hasattr(interface, "busy_trace"):
++                import busy_worker
++                dispatch_counter = busy_worker.continue_peer(
++                    cpu, guest, task, prefix, index, budget, traps, dispatch_counter, events)
+             assert traps == [2]
+@@ -7819,2 +7837,6 @@
+                         expected_priority = 10
++                    if selected == 0x25753000 and hasattr(interface, "busy_trace"):
++                        assert interface.busy_trace and word(selected + 0x158) == 0
++                        assert ready_tasks[selected] == 40 and entry == 0x1780a0c
++                        expected_priority = 10
+                     if priority != expected_priority:
+@@ -8742,6 +8764,10 @@
+                         assert expected == result and word(table + 28) == length
+-                        if (task, partition, handle) in ((perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (42, 27, 35, 19, 1, 2, 11, 26, 39, 41, 43, 7):
+-                            assert provider_clients is not None and handle in {42: (106,), 27: (276,), 35: (69,), 19: (126,), 1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
++                        if (task, partition, handle) in ((0x234b9000, 15, 415), (perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (42, 27, 35, 19, 1, 2, 11, 26, 39, 41, 43, 7):
++                            assert provider_clients is not None and handle in {15: (415,), 42: (106,), 27: (276,), 35: (69,), 19: (126,), 1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
+                             events.append(dict(event="host monitor BLACKBOX delivery" if partition == 17 else "I2C BLACKBOX delivery" if partition == 9 else "PMCI BLACKBOX delivery" if partition == 49 else "resumed client BLACKBOX delivery", task=task, worker=owner,
+                                                length=length, handle=handle, digest=hashlib.sha256(result).hexdigest()))
++                            if partition == 15:
++                                assert task == 0x234b9000 and owner == 0x24c05000
++                                events[-1].pop("digest")
++                                events[-1].update(event="USB BLACKBOX delivery", request=request, receive=word(request + 40))
+                             if partition == 42:
+@@ -8775,3 +8801,3 @@
+                     label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
+-                    if i2c_logger and handle == 224 or timed and partition == 49 or partition in (42, 27, 35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
++                    if task == 0x234b9000 or i2c_logger and handle == 224 or timed and partition == 49 or partition in (42, 27, 35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
+                         assert reply_pages is not None and request not in reply_pages
+@@ -9092,3 +9118,3 @@
+                         return events
+-                    if (task, handle, operation) in ((0x25748000, 222, 152), (0x2518d000, 68, 152), (0x24f5b000, 96, 152)):
++                    if (task, handle, operation) in ((0x234b9000, 385, 152), (0x25748000, 222, 152), (0x2518d000, 68, 152), (0x24f5b000, 96, 152)):
+                         assert selected == 0x23844000 and word(task + 0x158) == 21
+@@ -9101,2 +9127,7 @@
+                         assert events[-1]["next_task"] == selected and events[-2]["event"]=="listener worker activated"
++                        return events
++                    if task == 0x25753000 and hasattr(interface, "busy_trace"):
++                        assert (handle, operation, selected) == (6, 69, 0x2264b000)
++                        assert word(task + 0x158) == word(0x203b5b54) == 0
++                        assert events[-2]["event"] == "peer reached supervisor call"
+                         return events
+@@ -9685,2 +9716,8 @@
+             guest.context_restore(cpu.context_save())
++            if task == 0x25753000 and hasattr(interface, "busy_trace") and index == 14:
++                import busy_worker
++                if busy_worker.MODE == "frozen":
++                    assert events[-1]["status"] == 0 and word(0x203b5b4c) == task
++                    assert word(0x203b5b54) == 0 and cpu.reg_read(UC_ARM_REG_PC) == 0x1780a0c
++                    return events
+     finally:
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -36,3 +36,3 @@
+         if self.metadata_only:
+-            handle = {0x2518D000: 68, 0x24F5B000: 96, 0x25EE1000: 62, 0x25CD7000: 62, 0x25763000: 112, 0x25748000: 222}[client]
++            handle = {0x2518D000: 68, 0x24F5B000: 96, 0x25EE1000: 62, 0x25CD7000: 62, 0x25763000: 112, 0x25748000: 222, 0x234B9000: 385}[client]
+         else:
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -205,3 +205,3 @@
+         8: (("BLACKBOX", 407), ("hostService", 411)),
+-        15: (("IODNETCFG", 305), ("NetworkService", 306)),
++        15: (("IODNETCFG", 305), ("NetworkService", 306), ("BLACKBOX", 414)),
+         11: (("BLACKBOX", 298), ("xeplat_service", 299), ("uefi_api", 306)),
