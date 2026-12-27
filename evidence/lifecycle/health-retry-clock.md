@@ -63,6 +63,10 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-client-timers
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ers-wait
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-eeprom-return
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-eeprom-sync
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ilo-call
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ilo-endpoint
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ilo-client
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -201,3 +205,5 @@ Use `--through-client-timers` to follow [the callbacks and the RTC handoff](clie
 Use `--through-ers-wait` to follow [the final EEPROM request](ers-wait.md). Run `python3 -B offline/check_ers_wait.py` to check its recording.
 
 Use `--through-eeprom-return` to follow [the final reply to the original caller](eeprom-return.md). Run `python3 -B offline/check_eeprom_return.py` for the archived checks.
+
+The [service publication and client report](ilo-client.md) covers the next four checkpoints. Use `--through-ilo-client` for the scheduled lookup or stop at sync activation, constructor entry or directory registration with the preceding switches.

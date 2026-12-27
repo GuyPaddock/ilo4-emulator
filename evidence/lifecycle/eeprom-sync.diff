@@ -1,0 +1,131 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -856,7 +856,14 @@
+                         print("ERS_WAIT", json.dumps(events[interface.ers_start:]), flush=True)
+                         interface.last_poll = len(events)
+-                elif interface.last_poll is not None and turn[-1]["event"] == "scheduled EEPROM caller return":
++                elif interface.last_poll is not None and any(
++                        row["event"] == "scheduled EEPROM caller return" for row in turn):
++                    assert active == interface.poll_client and interface.sync_start is None
++                    boundary, = (row for row in turn if row["event"] == "svcsILO poll boundary")
++                    interface.sync_start = next(i for i in range(interface.last_poll, len(events))
++                                                if events[i] is boundary) + 1
++                    print("EEPROM_RETURN", json.dumps(events[interface.last_poll:interface.sync_start]), flush=True)
++                elif interface.sync_start is not None and turn[-1]["event"] == "svcsILO client semaphore registered":
+                     assert active == interface.poll_client
+-                    print("EEPROM_RETURN", json.dumps(events[interface.last_poll:]), flush=True)
++                    print("EEPROM_SYNC", json.dumps(events[interface.sync_start:]), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif interface.continued is not None and any(
+@@ -4856,10 +4863,36 @@
+         if followup and interface.last_poll is not None and task == interface.poll_client:
+             def caller_return(machine: Uc, pc: int, size: int, data: object) -> None:
+-                """Stop before the first instruction consuming the poll result."""
++                """Sample the previous checkpoint without interrupting this ARM slice."""
++                import eeprom_queue
+                 events.append(dict(event="scheduled EEPROM caller return", pc=pc, task=task,
+                                    result=machine.reg_read(UC_ARM_REG_R0), sp=machine.reg_read(UC_ARM_REG_SP)))
+-                machine.emu_stop()
++                eeprom_queue.advance(cpu, interface, task, [], events)
++
++            def sync_constructor(machine: Uc, pc: int, size: int, data: object) -> None:
++                if machine.reg_read(UC_ARM_REG_R1) != 0x185a0:
++                    return
++
++                def read(local: int, length: int) -> bytes:
++                    pte = page_descriptor(cpu, prefix + (local & ~4095))
++                    physical = pte & ~4095
++                    assert pte & 4095 == (0xaae if local == 0x18364 else 0xffe) and local % 4096 + length <= 4096
++                    assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++                    return bytes(cpu.mem_read(physical + local % 4096, length))
++
++                sp = machine.reg_read(UC_ARM_REG_SP)
++                assert word(task + 0x1ec) <= sp <= word(task + 0x1f0) - 24
++                label, output = struct.unpack("<2I", read(sp, 8))
++                assert label == 0x18364 and read(label, 15) == b"eeprom SN sync\0" and output == sp + 20
++                flags, second_word, cache = struct.unpack("<3I", read(0x69c40, 12))
++                assert word(object_record(cache)) == cache << 6 | 9
++                events.append(dict(event="scheduled EEPROM sync constructor", task=task, pc=pc,
++                                   lr=machine.reg_read(UC_ARM_REG_LR), sp=sp, output=output,
++                                   priority=machine.reg_read(UC_ARM_REG_R0), entry=machine.reg_read(UC_ARM_REG_R1),
++                                   argument=machine.reg_read(UC_ARM_REG_R2), stack_bytes=machine.reg_read(UC_ARM_REG_R3),
++                                   flags=flags, second_word=second_word, cache=cache, errors=struct.unpack("<2I", read(0x5c0b8, 8))))
+
+             guest.hook_add(UC_HOOK_CODE, caller_return, begin=0x179c8, end=0x179c8)
++            for constructor in (0x17a54d8, 0x17a5c90):
++                guest.hook_add(UC_HOOK_CODE, sync_constructor, begin=constructor, end=constructor)
+         for site in (0x175b8, 0x175ec, 0x175f0, 0x1760c, 0x17610):
+             guest.hook_add(UC_HOOK_CODE, ack_witness, begin=site, end=site)
+@@ -4976,7 +5009,4 @@
+                     budget = 20000000
+                 guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=budget)
+-                if events and events[-1]["event"] == "scheduled EEPROM caller return":
+-                    assert guest.reg_read(UC_ARM_REG_PC) == 0x179c8 and not traps
+-                    return events
+             except UcError as error:
+                 if track_smif and partition == 11 and error.errno == UC_ERR_READ_UNMAPPED and events[-1]["event"] == "CHIF record load":
+@@ -5714,5 +5744,12 @@
+                         offered=object_record(registration_handle)
+                         peer=word(offered+16)
+-                        assert word(offered)==registration_handle<<6|2 and word(peer)&63==2 and word(peer+16)==offered
++                        client_semaphore = registration_name == "SVCSILO_CLNT_SEM"
++                        if client_semaphore:
++                            assert partition == 25 and followup and task == interface.poll_client
++                            assert word(offered) == registration_handle << 6 | 9
++                            assert any(row.get("operation") == 85 and row.get("r3") == registration_handle
++                                       and row.get("status") == 0 for row in events)
++                        else:
++                            assert word(offered)==registration_handle<<6|2 and word(peer)&63==2 and word(peer+16)==offered
+                         physical=page_descriptor(cpu,prefix+(local&~4095))
+                         assert physical&4095==0xffe and pages[prefix+(local&~4095)]==physical
+@@ -5720,4 +5757,13 @@
+                         assert link_page==guest.mem_read(prefix+(local&~4095),4096)
+                         sender_packet=SenderPacket(prefix+local,bytes(guest.mem_read(prefix+local,16)),prefix+ptr,packet)
++                        if client_semaphore:
++                            assert ptr//4096 != local//4096 and ptr % 4096 + n <= 4096
++                            stack_page = prefix + (ptr & ~4095)
++                            pte = page_descriptor(cpu, stack_page)
++                            assert pages[stack_page] == pte and pte & 4095 == 0xffe
++                            assert cpu.mem_read(pte & ~4095, 4096) == guest.mem_read(stack_page, 4096)
++                            readings_registration = ReadingsSemaphoreRegistration(
++                                local, physical & ~4095, bytes(link_page), registration_handle, offered,
++                                bytes(cpu.mem_read(offered + 4, 60)), sender_packet, registration_name)
+                         if ptr//4096==local//4096:
+                             cpu.hook_add(UC_HOOK_MEM_READ,observe_stack_copy,begin=prefix+ptr,end=prefix+ptr)
+@@ -7042,5 +7088,6 @@
+                     events.append(readings_registration.complete(cpu, task, request))
+                     if after_rdp_reply:
+-                        print("HEALTH_MUTEX_REGISTERED", events[-1], flush=True)
++                        tag = "CLIENT_SEMAPHORE" if readings_registration.name == "SVCSILO_CLNT_SEM" else "HEALTH_MUTEX_REGISTERED"
++                        print(tag, events[-1], flush=True)
+                     return events
+                 if registration_page is not None:
+--- a/offline/qualification/health_device_readings.py
++++ b/offline/qualification/health_device_readings.py
+@@ -115,5 +115,7 @@
+         assert cpu.mem_read(moved + 4, 60) == self.semaphore_body
+         label = "mutex" if self.name == READINGS_MUTEX else "BMC semaphore"
+-        return dict(event=f"native HEALTH device-readings {label} registration reply", task=task,
++        event = ("svcsILO client semaphore registered" if self.name == "SVCSILO_CLNT_SEM"
++                 else f"native HEALTH device-readings {label} registration reply")
++        return dict(event=event, task=task,
+                     descriptor=self.local, offer=self.offer, record=self.semaphore_record, status=result,
+                     broker_record=moved, bucket=bucket, directory_slot=index,
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -252,4 +252,5 @@
+         self.ers_start: int | None = None
+         self.last_poll: int | None = None
++        self.sync_start: int | None = None
+         self.bounds = bounds
+         self.exchange: Exchange | None = None
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -168,5 +168,6 @@
+         growth = ()
+         endpoint = {"xeplat_service": xeplat_endpoint, CLIENT_SERVICE: tcpip_endpoint}.get(name, 0)
+-        provider_service = name in ("iLOEvents", "TM_SVC", "romfuncs_service") or (partition == 25 and name == "I2CService")
++        provider_service = name in ("iLOEvents", "TM_SVC", "romfuncs_service") or (
++            partition == 25 and (name == "I2CService" or task == 0x240a9000 and name == "SNMPService"))
+         if observe_cold_absence and (provider_service or (partition == 1 and name == "dlbuf") or name in ("NetworkService", "SNTPService", "smif_service", "LogService", "romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
+             directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))

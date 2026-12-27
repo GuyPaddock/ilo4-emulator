@@ -43,6 +43,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow [three client timers and RTC handoff](../evidence/lifecycle/client-timers.md) through EEPROM attempt two | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-client-timers` |
 | Trace [partition 35 and the last EEPROM request](../evidence/lifecycle/ers-wait.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-ers-wait` |
 | Trace [the scheduled EEPROM return](../evidence/lifecycle/eeprom-return.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-eeprom-return` |
+| Trace [sync activation, service creation, publication and the host lookup](../evidence/lifecycle/ilo-client.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-ilo-client` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
 

@@ -1,0 +1,94 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -877,4 +877,9 @@
+                     assert active == interface.poll_client and partition == 25
+                     print("ILO_ENDPOINT", json.dumps(events[interface.queue_registration_start:]), flush=True)
++                    interface.endpoint_start = len(events)
++                elif (hasattr(interface, "endpoint_start") and turn[-1]["event"] == "runtime resource lookup reply"
++                      and turn[-1]["name"] == "iLOService" and turn[-1]["response_word"] == 0):
++                    assert active == 0x2361e000 and partition == 17
++                    print("ILO_CLIENT", json.dumps(events[interface.endpoint_start:]), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif interface.continued is not None and any(
+@@ -3032,5 +3037,6 @@
+                            address, access, size, dram, dram_base, kernel_pages, events)
+             return True
+-        if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and ((partition, handle, operation) in (
++        if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and (
++                (task, partition, handle, operation) == (0x24092000, 25, 227, 152) or (partition, handle, operation) in (
+                 (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or domains and (partition, handle, operation) == (25, 198, 152) or timed and (partition, handle, operation) == (9, 206, 152) or (
+                 polling and (partition, handle, operation) == (34, 196, 152)) or (
+@@ -3054,5 +3060,5 @@
+             else:
+                 assert service_copy is None and ready_tasks is not None
+-                expected = {(24, 200): (24, 22, 20), (17, 84): (17, 20, 4), (20, 64): (20, 17, 4), (29, 106): (29, 22, 20), (46, 71): (46, 17, 152), (17, 115): (17, 46, 292), (25, 172): (25, 9, 1116), (6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
++                expected = {(25, 227): (25, 22, 20), (24, 200): (24, 22, 20), (17, 84): (17, 20, 4), (20, 64): (20, 17, 4), (29, 106): (29, 22, 20), (46, 71): (46, 17, 152), (17, 115): (17, 46, 292), (25, 172): (25, 9, 1116), (6, 55): (9, 22, 20), (9, 178): (9, 22, 20), (5, 135): (5, 14, 12), (23, 102): (23, 6, 276)}.get((partition, handle))
+                 if polling and (partition, handle, operation) == (34, 196, 152):
+                     expected = (34, 14, 12)
+@@ -3097,5 +3103,5 @@
+                                 assert bytes(cpu.mem_read(word(task + 0xc4), word(task + 0xc8))) == b"romchf_service_TASK"
+                             else:
+-                                assert ready_tasks[client] in (5, 9, 23, 24, 29)
++                                assert ready_tasks[client] in (5, 9, 23, 24, 29) or (ready_tasks[client], client) == (25, 0x24092000)
+                         expected = (22, ready_tasks[client], 280)
+                 if peci and (partition, operation) == (8, 152) and handle in rom_clients:
+@@ -6351,5 +6357,5 @@
+             if local_reply is not None:
+                 events.append(local_reply.complete(cpu))
+-                if indexed and local_reply.sender == 0x240a0000:
++                if indexed and local_reply.sender in (0x240a0000, 0x24092000):
+                     assert provider_clients.pending.pop(local_reply.sender) == local_reply.request
+                     assert provider_clients.routes.pop(local_reply.sender) == local_reply.post.record
+@@ -6540,5 +6546,6 @@
+                         queued_rtc["event"] = "RTC returns to I2C queue"
+                     events.append(queued_rtc)
+-                elif following_gpio and (partition, handle, operation) in ((8, 91, 152), (7, 58, 152), (34, 131, 152), (45,87,152)):
++                elif following_gpio and ((task, handle, operation) == (0x24092000, 113, 152) or
++                                         (partition, handle, operation) in ((8, 91, 152), (7, 58, 152), (34, 131, 152), (45,87,152))):
+                     assert word(task + 0x158) == 21 and word(task + 0x124) == request
+                     events.append(provider_clients.sent(cpu, task, handle, request, ready_tasks))
+@@ -7712,5 +7719,5 @@
+                                        sha256=hashlib.sha256(pair.payload).hexdigest()))
+                     return events
+-                if domains and (partition, handle, operation) == (25, 198, 152) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                if (task, handle, operation) == (0x24092000, 227, 152) or domains and (partition, handle, operation) == (25, 198, 152) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     if cycling and partition == 5 and word(request + 40) == 127:
+                         from gpio_backlog import observe_queue
+@@ -8214,4 +8221,7 @@
+                 events.append(resource_lookup.complete(cpu, task, request, partition,
+                                                        include_physical_reference=resource_lookup.name == "MR81000"))
++                if task == 0x2361e000 and resource_lookup.name == "iLOService" and resource_lookup.service_endpoint:
++                    assert partition == 17 and events[-1]["target"] == resource_lookup.service_endpoint
++                    return events
+                 if resource_lookup.name == "SAWBASE":
+                     assert resource_lookup.linked_semaphore and readings_lookup[1] == resource_lookup.linked_semaphore
+@@ -8433,5 +8443,6 @@
+                     events.append(dict(event="provider request posted on child task", task=task, child=child,
+                                        record=record, request_handle=handle, child_handle=output, link=link))
+-                elif reload_timing and task == 0x240ac000 and operation == 59 and word(object_record(output)) & 63 == 9:
++                elif (reload_timing and operation == 59 and word(object_record(output)) & 63 == 9
++                      and (task == 0x240ac000 or (task == 0x240a6000 and (handle, output) in ((59, 57), (229, 294))))):
+                     # A semaphore receive uses a request record, but cannot serve endpoint clients.
+                     record = object_record(handle)
+@@ -8442,5 +8453,6 @@
+                     assert word(semaphore + 12) == record and word(record + 60) & ~3 == semaphore + 12
+                     assert word(record + 52) == word(record + 56) == 0
+-                    events.append(dict(event="log queue semaphore receive", task=task, handle=handle,
++                    label = "iLOService semaphore receive" if task == 0x240a6000 else "log queue semaphore receive"
++                    events.append(dict(event=label, task=task, handle=handle,
+                                        ready=output, record=record, semaphore=semaphore))
+                 else:
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -170,9 +170,9 @@
+         provider_service = name in ("iLOEvents", "TM_SVC", "romfuncs_service") or (
+             partition == 25 and (name == "I2CService" or task == 0x240a9000 and name == "SNMPService"))
+-        if observe_cold_absence and (provider_service or (partition == 1 and name == "dlbuf") or name in ("NetworkService", "SNTPService", "smif_service", "LogService", "romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
++        if observe_cold_absence and (name == "iLOService" and task == 0x2361e000 or provider_service or (partition == 1 and name == "dlbuf") or name in ("NetworkService", "SNTPService", "smif_service", "LogService", "romchf_service", "BLACKBOX", "uefi_api", "GpioService", "SpiService")):
+             directory = bytes(cpu.mem_read(word(cpu, 0x20009c00), 1024 * 100))
+             key = name.encode("ascii") + bytes(1)
+             matches = [offset for offset in range(0, len(directory), 100) if directory.startswith(key, offset)]
+-            assert len(matches) <= 1 and (name in ("NetworkService", "SNTPService", "smif_service", "BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)
++            assert len(matches) <= 1 and (name in ("iLOService", "NetworkService", "SNTPService", "smif_service", "BLACKBOX", "uefi_api", "iLOEvents", "TM_SVC") or matches)
+             if matches:
+                 registration, = struct.unpack_from("<I", directory, matches[0] + 88)

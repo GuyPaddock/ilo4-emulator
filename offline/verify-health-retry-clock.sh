@@ -21,6 +21,26 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+ilo_client=false
+if [[ ${2:-} == --through-ilo-client ]]; then
+    ilo_client=true
+    set -- "$1" --through-ilo-endpoint
+fi
+ilo_endpoint=false
+if [[ ${2:-} == --through-ilo-endpoint ]]; then
+    ilo_endpoint=true
+    set -- "$1" --through-ilo-call
+fi
+ilo_call=false
+if [[ ${2:-} == --through-ilo-call ]]; then
+    ilo_call=true
+    set -- "$1" --through-eeprom-sync
+fi
+eeprom_sync=false
+if [[ ${2:-} == --through-eeprom-sync ]]; then
+    eeprom_sync=true
+    set -- "$1" --through-eeprom-return
+fi
 eeprom_return=false
 if [[ ${2:-} == --through-eeprom-return ]]; then
     eeprom_return=true
@@ -508,6 +528,18 @@ fi
 if [[ $eeprom_return == true ]]; then
     probes+=(eeprom-return)
 fi
+if [[ $eeprom_sync == true ]]; then
+    probes+=(eeprom-sync)
+fi
+if [[ $ilo_call == true ]]; then
+    probes+=(ilo-call)
+fi
+if [[ $ilo_endpoint == true ]]; then
+    probes+=(ilo-endpoint)
+fi
+if [[ $ilo_client == true ]]; then
+    probes+=(ilo-client)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -656,6 +688,18 @@ if [[ $publication == true ]]; then
     fi
     if [[ $eeprom_return == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_return.py "$log"
+    fi
+    if [[ $eeprom_sync == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_sync.py "$log"
+    fi
+    if [[ $ilo_call == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_ilo_call.py "$log"
+    fi
+    if [[ $ilo_endpoint == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_ilo_endpoint.py "$log"
+    fi
+    if [[ $ilo_client == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_ilo_client.py "$log"
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"
