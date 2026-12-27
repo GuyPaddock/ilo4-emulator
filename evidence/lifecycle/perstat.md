@@ -36,7 +36,7 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 
 The saved check runs 11 negative controls per sample. Each full command executes its selected sample and checks the other saved recording as a control.
 
-In two exploratory continuations beyond the packaged timer, the scheduler reached `embmedia.elf` in partition 7. At PC `0x14e20`, task `0x227d6000` requested a halfword from local address `0x1f00074`. The descriptor `0x80000ff2` locates the read at `0x80000074`. No value was supplied. That read is the next emulator boundary on this schedule. Its significance to the power manager remains unknown. Successful power-manager acquisition, publication of `pwrmgr_api`, loaded thermal data and initial continuous PWM dispatch remain open.
+In two exploratory continuations beyond the packaged timer, the scheduler reached `embmedia.elf` in partition 7. At PC `0x14e20`, task `0x227d6000` requested a halfword from local address `0x1f00074`. The descriptor `0x80000ff2` locates the read at `0x80000074`. No value was supplied. The [scheduled media comparison](media-boot.md) continues from the zero PERSTAT sample with two modeled values for this read. Its significance to the power manager remains unknown. Successful power-manager acquisition, publication of `pwrmgr_api`, loaded thermal data and initial continuous PWM dispatch remain open.
 
 ## Isolated evidence for the next read
 
@@ -45,7 +45,7 @@ In two exploratory continuations beyond the packaged timer, the scheduler reache
 - With `0x0100` and `0xffff`, execution reaches `0x14e2c`, sets the byte at `0x78d48` and places a message pointer on the stack. The message at `0x14fdc` describes AC loss and a USX2065 reset before a self-test. Execution stops before the call at `0x14e54`.
 - With `0x0000` and `0xfeff`, execution reaches `0x14e64`, prepares argument 1 and stops before the call at `0x14e68`. A separate single-instruction probe at `0x14e7c` resolves the later minimal-self-test text at `0x15028`. The intervening calls have no assumed result.
 
-This establishes the use of bit 8 by this routine. It does not identify all bits, determine the power history of a real server, prove a reset occurred or show which branch would lead to the power manager. Keep the two branches separate in the next scheduled comparison.
+This establishes the use of bit 8 by this routine. It does not identify all bits, determine the power history of a real server, prove a reset occurred or show which branch would lead to the power manager. The scheduled comparison records these branches separately.
 
 From the checkout, with the replay Python environment active, run the following command.
 

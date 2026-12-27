@@ -21,6 +21,14 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+media=false
+case ${2:-} in
+    --through-media|--through-media-set)
+        media=true
+        export REPLAY_MEDIA=clear
+        if [[ $2 == --through-media-set ]]; then export REPLAY_MEDIA=set; fi
+        set -- "$1" --through-perstat ;;
+esac
 perstat=false
 case ${2:-} in
     --through-perstat|--through-perstat-high)
@@ -569,6 +577,10 @@ if [[ $perstat == true ]]; then
     probes+=(perstat)
     cp offline/perstat.py "$scratch/offline/qualification/"
 fi
+if [[ $media == true ]]; then
+    probes+=(media-boot)
+    cp offline/media_boot.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -738,6 +750,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $media == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_media_boot.py "$log" "$REPLAY_MEDIA"
     fi
     if [[ $perstat == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_perstat.py "$log" "$REPLAY_PERSTAT"

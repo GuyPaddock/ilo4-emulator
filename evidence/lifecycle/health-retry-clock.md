@@ -71,6 +71,8 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-host-monitors
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-perstat
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-perstat-high
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-media
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-media-set
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -217,3 +219,5 @@ Use `--through-host-service` for the [first host exchange and registration](host
 Use `--through-host-monitors` for [monitor startup](host-monitors.md) and the [kernel catalog check](region-catalog.md). The archived monitor check is `python3 -B offline/check_host_monitors.py`.
 
 Use `--through-perstat` and `--through-perstat-high` for the [logger comparison](perstat.md). Check both saved streams with `python3 -B offline/check_perstat.py`.
+
+Use `--through-media` and `--through-media-set` for [scheduled embedded-media startup](media-boot.md) after the zero PERSTAT sample. Check both saved traces with `python3 -B offline/check_media_boot.py`.

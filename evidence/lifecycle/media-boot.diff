@@ -1,0 +1,39 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -6,2 +6,3 @@
+ import perstat
++import media_boot
+ import linecache
+@@ -803,3 +804,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "perstat_turns"):
++        if hasattr(interface, "media_turns"):
++            interface.media_turns.extend(turn)
++        elif hasattr(interface, "perstat_turns"):
+             interface.perstat_turns.extend(turn)
+@@ -908,2 +911,7 @@
+                     print("PERSTAT_WAIT", json.dumps(interface.perstat_turns), flush=True)
++                    interface.after_perstat = True
++                    interface.media_turns = []
++                elif (hasattr(interface, "media_turns") and active == media_boot.MEDIA
++                      and turn[-1]["event"] in ("idle clock delivery", "media device read pending")):
++                    print("MEDIA_BOOT", json.dumps(interface.media_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3565,2 +3573,6 @@
+             return True
++        if (machine is guest and hasattr(interface, "after_perstat") and partition == 7
++                and task == media_boot.MEDIA and page - prefix in (0x1f00000, 0x1f14000)):
++            media_boot.map_status(cpu, guest, page, prefix, address, access, size, events)
++            return True
+         if (machine is guest and hasattr(interface, "perstat_turns") and partition == 25 and task in perstat.PAGES
+@@ -5068,2 +5080,4 @@
+             guest.hook_add(UC_HOOK_CODE, event_pc, begin=site, end=site)
++    if partition == 7 and task == media_boot.MEDIA and hasattr(interface, "after_perstat"):
++        media_boot.observe(cpu, guest, prefix, events)
+     slot_hook = None
+@@ -5089,2 +5103,5 @@
+                 guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=budget)
++                if events and events[-1]["event"] == "media device read pending":
++                    assert task == media_boot.MEDIA and guest.reg_read(UC_ARM_REG_PC) == 0x1be30
++                    return events
+             except UcError as error:

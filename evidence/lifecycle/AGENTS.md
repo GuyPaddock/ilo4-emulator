@@ -26,6 +26,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - For the [host exchange](host-service.md), verify paired and queued receives separately, both destination pages and the changed waiter order. Keep modeled register values distinct from physical observations.
 - For [monitor startup](host-monitors.md), distinguish the selected task from the service client. Tie semaphore lookups to their broker records. Compare [kernel regions](region-catalog.md) by name and preserve distinct static and runtime bounds.
 - Compare the [PERSTAT runs](perstat.md) up to the sampled read and at the shared timer deadline. Keep the logger exchange counts separate. Preserve the difference between a recorded guest store and a hardware effect.
+- Keep [scheduled media branches](media-boot.md) on the zero PERSTAT path. Distinguish the clear branch’s modeled board byte and outstanding timer from the set branch’s pending device read.
 - Keep shared fixture hashes separate from the manifest of original captures.
 
 ## Work Guidance
