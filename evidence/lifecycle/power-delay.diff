@@ -1,0 +1,106 @@
+--- a/offline/qualification/uhci_power.py
++++ b/offline/qualification/uhci_power.py
+@@ -14,2 +14,3 @@
+ CHILDREN = {
++    192: (0x2349D000, 0x17D88, b"UHCI List Walker ", 202),
+     155: (TASK, 0x17848, b"UHCI Wait Power Events", 190),
+--- a/offline/qualification/host_service.py
++++ b/offline/qualification/host_service.py
+@@ -109,3 +109,3 @@
+     if sender == 0x2384A000:
+-        assert active.handle == 67 and selected == word(cpu, 0x203B5B4C) == 0x234B9000
++        assert selected == word(cpu, 0x203B5B4C) == {67: 0x234B9000, 68: 0x23990000}[active.handle]
+         assert not word(cpu, selected + 0x158)
+--- a/offline/qualification/gpio_backlog.py
++++ b/offline/qualification/gpio_backlog.py
+@@ -38,3 +38,3 @@
+     partition = tasks[client]
+-    assert (partition, client) in ((20, 0x23990000), (5, 0x22610000), (5, 0x22601000), (9, 0x22AE3000), (25, 0x240A0000), (25, 0x2407C000), (34, 0x24BFE000))
++    assert (partition, client) in ((20, 0x23990000), (5, 0x22610000), (5, 0x2260b000), (5, 0x22601000), (9, 0x22AE3000), (25, 0x240A0000), (25, 0x2407C000), (34, 0x24BFE000))
+     return (14, partition, 515) if operation == 66 else (partition, 14, 12)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "uhci_turns"):
++        if hasattr(interface, "delay_turns"):
++            interface.delay_turns.extend(turn)
++        elif hasattr(interface, "uhci_turns"):
+             interface.uhci_turns.extend(turn)
+@@ -967,3 +969,3 @@
+                     interface.uhci_turns = []
+-                elif (hasattr(interface, "uhci_turns") and active == 0x23240000
++                elif (hasattr(interface, "uhci_turns") and not hasattr(interface, "delay_turns") and active == 0x23240000
+                       and any(r["event"] == "native single-page service copy" and r["worker"] == 0x23990000
+@@ -971,2 +973,6 @@
+                     print("UHCI_POWER", json.dumps(interface.uhci_turns), flush=True)
++                    interface.delay_turns = []
++                elif (hasattr(interface, "delay_turns") and active == 0x23990000
++                      and turn[-1]["event"] == "native peer timer wait" and turn[-1]["handle"] == 47):
++                    print("POWER_DELAY", json.dumps(interface.delay_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3101,2 +3107,7 @@
+             return True
++        if (usb_phase and partition == 15 and task == 0x2349d000 and machine is guest
++                and page - prefix in (0x1f06000, 0x1f10000)):
++            import power_delay
++            power_delay.attach(cpu, guest, page, prefix, address, access, size, events)
++            return True
+         if usb_phase and partition == 15 and task == 0x234a1000 and machine is guest and page == prefix + 0x1f06000:
+@@ -3175,3 +3186,3 @@
+                 (task, partition, handle, operation) in ((0x25095000, 38, 68, 152), (0x24092000, 25, 227, 152), (0x240a9000, 25, 279, 152)) or (partition, handle, operation) in (
+-                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2407c000, 337, 152), (0x23990000, 94, 152))) or timed and (partition, handle, operation) == (9, 206, 152) or (
++                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2260b000, 144, 152), (0x2407c000, 337, 152), (0x23990000, 94, 152))) or timed and (partition, handle, operation) == (9, 206, 152) or (
+                 polling and (partition, handle, operation) == (34, 196, 152)) or (
+@@ -3205,3 +3216,3 @@
+                     expected = (9, 14, 12)
+-                elif (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2407c000, 337, 152), (0x23990000, 94, 152))):
++                elif (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2260b000, 144, 152), (0x2407c000, 337, 152), (0x23990000, 94, 152))):
+                     expected = (partition, 14, 12)
+@@ -3394,3 +3405,3 @@
+                     pc = machine.reg_read(UC_ARM_REG_PC)
+-                    assert interface.tags and (pc, offset, size, value) in ((0x10b1c, 0x37, 1, 1), (0x10b1c, 0x49, 1, 0), (0x10b1c, 0x4a, 1, 0), (0x10b1c, 0x2e, 1, 128))
++                    assert interface.tags and (pc, offset, size, value) in ((0x10b1c, 0x37, 1, 1), (0x10b1c, 0x49, 1, 0), (0x10b1c, 0x4a, 1, 0), (0x10b1c, 0x4b, 1, 0), (0x10b1c, 0x2e, 1, 128))
+                     events.append(dict(event="discarded GPIO board store", physical=0xd1000000 + offset,
+@@ -5307,3 +5318,3 @@
+                 usb.before_wait(cpu, guest, handle)
+-            if operation == 54 and (after_rdp_reply and partition == 25 or task == 0x234b9000 and handle in (155, 174)):
++            if operation == 54 and (after_rdp_reply and partition == 25 or task == 0x234b9000 and handle in (155, 174, 192)):
+                 slot = object_record(handle)
+@@ -6573,2 +6584,6 @@
+                 exrom = RegionCopy(cpu, guest, object_record(handle), prefix, dram_base, dram_base + ctypes.sizeof(dram))
++            if hasattr(interface, "delay_turns") and (task, handle, operation) == (0x23990000, 47, 70):
++                import power_delay
++                events.append(power_delay.arm(cpu, guest, prefix, dram_base, dram_base + ctypes.sizeof(dram),
++                                              object_record(handle), q32(cpu, 0x200ef3dc)))
+             prior_count = None
+@@ -6670,2 +6685,4 @@
+                     pin = 0x4a if hasattr(interface, "uhci_turns") else 0x49
++                    if hasattr(interface, "delay_turns"):
++                        pin = 0x4b
+                     assert service_copy.payload == struct.pack("<HBBII", 0xbe1, 0, pin, 0, 0)
+@@ -7199,3 +7216,3 @@
+                     assert word(selected + 0x158) == 0
+-                    if task == 0x234b9000 and operation == 54 and handle in (155, 174):
++                    if task == 0x234b9000 and operation == 54 and handle in (155, 174, 192):
+                         import uhci_power
+@@ -7722,2 +7739,7 @@
+                     wait = peer_wait(cpu, task, handle, object_record(handle))
++                    if hasattr(interface, "delay_turns") and (task, handle) == (0x23990000, 47):
++                        arm, = [r for r in events if r["event"] == "power delay argument"]
++                        assert arm["record"] == object_record(handle) and arm["now"] == q32(cpu, 0x200ef3dc)
++                        wait.update(record=arm["record"], deadline=q32(cpu, arm["record"] + 32))
++                        assert wait["deadline"] - arm["now"] == wait["remaining_q32"] == arm["duration"]
+                     if (wait["event"] == "native peer timer wait"
+@@ -8063,3 +8085,3 @@
+                         (0x24115000, 142, 152), (0x2384a000, 115, 152), (0x234b9000, 143, 152),
+-                        (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2407c000, 337, 152), (0x23990000, 94, 152))) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                        (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2260b000, 144, 152), (0x2407c000, 337, 152), (0x23990000, 94, 152))) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     if cycling and partition == 5 and word(request + 40) == 127:
+@@ -8220,2 +8242,6 @@
+                             events.append(uhci_power.interrupt_wait(cpu, selected, object_record(handle)))
++                            return events
++                        if (task, handle, operation) == (0x2349d000, 205, 153):
++                            import power_delay
++                            events.append(power_delay.wait(cpu, selected, object_record(handle)))
+                             return events

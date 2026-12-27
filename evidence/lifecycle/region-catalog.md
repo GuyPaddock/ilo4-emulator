@@ -15,7 +15,7 @@ Starting with the exact names `MR80200` and `MR802F0`, references to their addre
 
 ## Runtime comparison
 
-The replay checks resource lookups against a separate runtime table of 20-byte rows. Compare by name. For example, the zero-based static index for MR80200 is 20, while the runtime check uses 36. Among the 26 resources recognized by the assembled host-monitor replay, 22 have equal bounds. Four differ as follows.
+The replay checks resource lookups against a separate runtime table of 20-byte rows. Compare by name. For example, the zero-based static index for MR80200 is 20, while the runtime check uses 36. Among the 26 resources recognized by the assembled host-monitor replay, 22 have equal bounds. Four differ. The [USB power checkpoint](uhci-power.md) adds a 27th resource and a fifth differing pair. It checks the runtime row, referenced object and the copy destination independently.
 
 | Name | Static bounds | Expected runtime bounds |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ The replay checks resource lookups against a separate runtime table of 20-byte r
 | MRFYIRAM | `0–0x3fff` | `0x67ff0000–0x67ff3fff` |
 | MRDVCBUF | `0–0xffff` | `0x67fc0000–0x67fcffff` |
 | MRSHMW | `0–0x7fff` | `0x67fe0000–0x67fe7fff` |
+| MREXROM (USB power extension) | `0–0xffff` | `0x67fb0000–0x67fbffff` |
 
 Each difference preserves the distance between the two bounds. The checker requires each exact pair. It makes no general relocation assumption. This comparison covers the emulator's named expectations. It does not prove all 26 lookups executed, establish access permissions, identify peripheral side effects or justify returning zero from a register.
 

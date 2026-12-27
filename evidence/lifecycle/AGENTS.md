@@ -33,6 +33,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - For [board waits](board-wait.md), separate retained register changes from discarded stores. Match scheduled device references to their driver and blocked task. An isolated argument check cannot establish a device completion.
 - For [IP-to-ROM](ip-return.md), verify the earlier network endpoint, both transfer records and retained GPIO byte. A local service response cannot establish an external connection.
 - For [power manager messages](power-host.md), keep the supplemental OEM event separate from the older trace. Match replies to both request records. Distinguish [GPIO delivery](power-gpio.md) from client interpretation and hardware effects.
+- At [USB power startup](uhci-power.md), check both device identities and the bounded volatile copy. Keep [timer arguments](power-delay.md), actual kernel deadlines and scheduled resumptions distinct. Match handles within their owning namespace.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed idle delivery. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

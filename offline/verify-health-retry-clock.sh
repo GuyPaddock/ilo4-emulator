@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+power_delay=false
+if [[ ${2:-} == --through-power-delay ]]; then
+    power_delay=true
+    set -- "$1" --through-uhci-power
+fi
+uhci_power=false
+if [[ ${2:-} == --through-uhci-power ]]; then
+    uhci_power=true
+    set -- "$1" --through-power-gpio
+fi
 power_gpio=false
 if [[ ${2:-} == --through-power-gpio ]]; then
     power_gpio=true
@@ -633,6 +643,14 @@ if [[ $power_gpio == true ]]; then
     probes+=(power-gpio)
     cp offline/power_gpio.py "$scratch/offline/qualification/"
 fi
+if [[ $uhci_power == true ]]; then
+    probes+=(uhci-power)
+    cp offline/{uhci_power,exrom_transfer}.py "$scratch/offline/qualification/"
+fi
+if [[ $power_delay == true ]]; then
+    probes+=(power-delay)
+    cp offline/power_delay.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -752,6 +770,14 @@ if [[ $worker_delays == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_worker_delays.py "$firmware"
 fi
+if [[ $uhci_power == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_uhci_power.py "$firmware"
+fi
+if [[ $power_delay == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_power_sleep.py "$firmware"
+fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
@@ -802,6 +828,12 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $power_delay == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_power_delay.py "$log"
+    fi
+    if [[ $uhci_power == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_uhci_trace.py "$log"
     fi
     if [[ $power_gpio == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_power_gpio.py "$log"

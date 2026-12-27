@@ -12,11 +12,11 @@ The [25 turns](power-gpio.ndjson.gz) after [hostService and GPIO lookup](power-h
 
 The [USB model](../../offline/power_gpio.py) checks the task, mapping, instruction, width and offset. It supplies zero for the read at `0x800000de`. The ARM code stores `0x40` there and halfword 138 at both `0x80400010` and `0x80400012`. All three stores are discarded. These observations are conditional on the synthetic read. They do not establish actual USB register state or device readiness.
 
-The [deadline check](../../offline/check_fan_deadline.py) follows timer 407 across 16 traces. At the last idle clock delivery it finds 555,480,219,314 − 555,368,691,897 = 111,527,417 Q32 units remaining, or 25.967 simulated ms. This measures neither physical time nor the delay to a successful service lookup.
+The [deadline check](../../offline/check_fan_deadline.py) followed timer 407 across 16 traces at this checkpoint. At the last idle clock delivery it finds 555,480,219,314 − 555,368,691,897 = 111,527,417 Q32 units remaining, or 25.967 simulated ms. This measures neither physical time nor the delay to a successful service lookup.
 
-## Next dependency
+## Continuation
 
-A separate exploratory continuation admits another hostService client (task `0x2260b000`, handle 143) through the same page checks. Command 28 pairs directly. An iLOService receive then pairs with `0x2384a000` while the scheduler selects `0x234b9000`. Operation 54 on handle 155 selects `UHCI Wait Power Events` at priority 190. It stops on a halfword store at PC `0x178d0` to simulated address `0x80400022`. Reproduce these task and request relationships before extending the USB model. These extra turns are outside the archived replay.
+The [USB power checkpoint](uhci-power.md) follows the next hostService caller, both USB children and the second power GPIO reply. The [subsequent wait](power-delay.md) follows the third exchange.
 
 ## Reproduction
 

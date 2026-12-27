@@ -19,6 +19,7 @@ DIFFERENCES = {
     "MRSHMW": ((0, 0x7FFF), (0x67FE0000, 0x67FE7FFF)),
     "MRDVCBUF": ((0, 0xFFFF), (0x67FC0000, 0x67FCFFFF)),
     "MRFYIRAM": ((0, 0x3FFF), (0x67FF0000, 0x67FF3FFF)),
+    "MREXROM": ((0, 0xFFFF), (0x67FB0000, 0x67FBFFFF)),
     "MRDOWNLOAD": ((0x207BC000, 0x221BC000), (0x607BC000, 0x621BC000)),
 }
 Bounds = tuple[int, int]
@@ -67,7 +68,10 @@ if __name__ == "__main__":
     assert __debug__ and len(sys.argv) == 2
     catalog = regions(load_kernel(Path(sys.argv[1])))
     changes = compare(catalog, PHYSICAL_RESOURCES)
-    for name in ("MR80200", "MR802F0", "MRFYIRAM", "MRDOWNLOAD"):
+    controls = ["MR80200", "MR802F0", "MRFYIRAM", "MRDOWNLOAD"]
+    if "MREXROM" in PHYSICAL_RESOURCES:
+        controls.append("MREXROM")
+    for name in controls:
         low, high = catalog[name]
         try:
             compare(dict(catalog, **{name: (low, high ^ 1)}), PHYSICAL_RESOURCES)
@@ -75,4 +79,4 @@ if __name__ == "__main__":
             continue
         raise AssertionError(name)
     print(f"Checked {len(catalog)} kernel records against {len(PHYSICAL_RESOURCES)} named replay ranges. "
-          f"Expected differences in {sorted(changes)}. Rejected four altered bounds.")
+          f"Expected differences in {sorted(changes)}. Rejected {len(controls)} altered bounds.")

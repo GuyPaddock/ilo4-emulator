@@ -7,7 +7,7 @@ FAN = 0x229EE000
 TIMER = 407
 PATH = ("eeprom-return", "eeprom-sync", "ilo-call", "ilo-endpoint", "ilo-client", "host-service",
         "host-monitors", "perstat", "media-boot-clear", "second-log", "provider-config", "board-wait", "ip-return",
-        "power-host", "host-replies", "power-gpio")
+        "power-host", "host-replies", "power-gpio", "uhci-power", "power-delay")
 
 
 def pending_wait() -> tuple[dict, Rows]:
