@@ -16,7 +16,7 @@ The [extension](power-delay.diff) checks the operation 70 argument on the power 
 | Fan timer 407 deadline | 555,480,219,314 |
 | Partition 20 timer 47 deadline | 557,516,175,544 |
 
-The [fan check](../../offline/check_fan_deadline.py) finds 25.967 simulated ms to the pending fan deadline and no intervening fan dispatch. Timer 47 here belongs to partition 20. Partition 18's timer with the same handle is independent. Other tasks can run during both waits. The next question is which task actually resumes, and what service is present when HEALTH retries.
+At this checkpoint the [fan check](../../offline/check_fan_deadline.py) finds 25.967 simulated ms to the pending fan deadline and no intervening fan dispatch. Timer 47 here belongs to partition 20. Partition 18's timer with the same handle is independent. Other tasks can run during both waits. The [USB listener continuation](usb-listener.md) advances the clock again. The standalone deadline command below follows the latest trace. The power delay checker stops at this checkpoint.
 
 ## Separate ARM evidence
 

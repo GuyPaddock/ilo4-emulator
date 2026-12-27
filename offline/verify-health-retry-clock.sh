@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+usb_listener=false
+if [[ ${2:-} == --through-usb-listener ]]; then
+    usb_listener=true
+    set -- "$1" --through-power-delay
+fi
 power_delay=false
 if [[ ${2:-} == --through-power-delay ]]; then
     power_delay=true
@@ -651,6 +656,10 @@ if [[ $power_delay == true ]]; then
     probes+=(power-delay)
     cp offline/power_delay.py "$scratch/offline/qualification/"
 fi
+if [[ $usb_listener == true ]]; then
+    probes+=(usb-listener)
+    cp offline/usb_listener.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -828,6 +837,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $usb_listener == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_usb_listener.py "$log"
     fi
     if [[ $power_delay == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_power_delay.py "$log"

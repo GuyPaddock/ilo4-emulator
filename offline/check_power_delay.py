@@ -52,7 +52,7 @@ def check(rows: Rows, prior: Rows, fan_deadline: int, last_clock: int) -> None:
 if __name__ == "__main__":
     assert __debug__ and len(sys.argv) in (1, 2)
     prior = load_rows(PRIOR)
-    fan, later = pending_wait()
+    fan, later = pending_wait("power-delay")
     now = fan["deadline"] - remaining(fan, later)
     controls = [(READ, "physical"), (STORE, "value"), (DEVICE, "driver"), (MESSAGE, "tx"),
                 (WRITE, "physical"), (PAIR, "queued"), (ARM, "duration"), (ARM, "now"), (ARM, "record")]

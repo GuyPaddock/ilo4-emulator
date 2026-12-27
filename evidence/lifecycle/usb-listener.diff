@@ -1,0 +1,181 @@
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -204,2 +204,3 @@
+         8: (("BLACKBOX", 407),),
++        15: (("IODNETCFG", 305), ("NetworkService", 306)),
+         11: (("BLACKBOX", 298), ("xeplat_service", 299), ("uefi_api", 306)),
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "delay_turns"):
++        if hasattr(interface, "listener_turns"):
++            interface.listener_turns.extend(turn)
++        elif hasattr(interface, "delay_turns"):
+             interface.delay_turns.extend(turn)
+@@ -974,5 +976,10 @@
+                     interface.delay_turns = []
+-                elif (hasattr(interface, "delay_turns") and active == 0x23990000
++                elif (hasattr(interface, "delay_turns") and not hasattr(interface, "listener_turns") and active == 0x23990000
+                       and turn[-1]["event"] == "native peer timer wait" and turn[-1]["handle"] == 47):
+                     print("POWER_DELAY", json.dumps(interface.delay_turns), flush=True)
++                    interface.listener_turns = []
++                elif (hasattr(interface, "listener_turns") and active == 0x2250f000
++                      and any(row["event"] == "NetworkService reply delivered" and row["receiver"] == 0x23490000
++                              and row["destination"] == 0x218118 for row in turn)):
++                    print("USB_LISTENER", json.dumps(interface.listener_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3121,2 +3128,7 @@
+             return True
++        if (usb_phase and partition == 15 and task == 0x23499000 and machine is guest
++                and page == prefix + 0x1f13000):
++            import usb_listener
++            usb_listener.attach(cpu, guest, page, address, access, size, events)
++            return True
+         if (usb_phase and partition == 15 and machine is guest and page == prefix + 0x1f13000):
+@@ -3157,3 +3169,3 @@
+         if (machine is cpu and (polling and (partition, handle, operation) == (26, 137, 152)
+-                                or followup and (partition, handle, operation) in ((31, 109, 152), (3, 79, 152), (25, 338, 152)))
++                                or followup and (partition, handle, operation) in ((31, 109, 152), (3, 79, 152), (25, 338, 152), (15, 307, 152)))
+                 and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a0):
+@@ -3163,3 +3175,3 @@
+             return True
+-        if (machine is cpu and hasattr(interface, "ip_turns") and (task, partition, handle, operation) in ((0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
++        if (machine is cpu and hasattr(interface, "ip_turns") and (task, partition, handle, operation) in ((0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+                 and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
+@@ -3182,3 +3194,3 @@
+                      and (task, partition, handle, operation) in (
+-                         (0x24115000, 26, 142, 152), (0x2384a000, 19, 115, 152), (0x234b9000, 15, 143, 152),
++                         (0x22d3d000, 12, 96, 152), (0x24115000, 26, 142, 152), (0x2384a000, 19, 115, 152), (0x234b9000, 15, 143, 152),
+                          (host_service.HOST, 17, 118, 152), (0x235ff000, 17, 206, 152), (host_service.PROVIDER, 25, 67, 66), (host_service.PROVIDER, 25, 68, 66)))
+@@ -3258,3 +3270,3 @@
+                         receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
+-                        expected = (25, {0x24115000: 26, 0x2384a000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
++                        expected = (25, {0x22d3d000: 12, 0x24115000: 26, 0x2384a000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
+                     else:
+@@ -3405,3 +3417,3 @@
+                     pc = machine.reg_read(UC_ARM_REG_PC)
+-                    assert interface.tags and (pc, offset, size, value) in ((0x10b1c, 0x37, 1, 1), (0x10b1c, 0x49, 1, 0), (0x10b1c, 0x4a, 1, 0), (0x10b1c, 0x4b, 1, 0), (0x10b1c, 0x2e, 1, 128))
++                    assert interface.tags and (pc, offset, size, value) in ((0x10b1c, 0x37, 1, 1), (0x10b1c, 0x49, 1, 0), (0x10b1c, 0x4a, 1, 0), (0x10b1c, 0x4b, 1, 0), (0x10b1c, 0x39, 1, 7), (0x10b1c, 0x2e, 1, 128))
+                     events.append(dict(event="discarded GPIO board store", physical=0xd1000000 + offset,
+@@ -4158,3 +4170,3 @@
+                 and address & ~0x1ffffff == prefix and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
+-            assert (ready_tasks[current] == 11 or (current, ready_tasks[current]) == (0x23603000, 17)) and provider_clients.pending[current] == cpu.reg_read(UC_ARM_REG_R7)
++            assert (ready_tasks[current] == 11 or (current, ready_tasks[current]) in ((0x23603000, 17), (0x234a1000, 15))) and provider_clients.pending[current] == cpu.reg_read(UC_ARM_REG_R7)
+             assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == cpu.reg_read(UC_ARM_REG_R10)
+@@ -4609,4 +4621,5 @@
+             return True
+-        if (track_smif and machine is cpu and partition in (8, 34) and resource_lookup is not None
+-                and resource_lookup.name == "smif_service" and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
++        if (track_smif and machine is cpu and resource_lookup is not None and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8
++                and (partition in (8, 34) and resource_lookup.name == "smif_service"
++                     or (partition, task, resource_lookup.name) == (15, 0x23490000, "NetworkService"))):
+             lookup = resource_lookup
+@@ -4623,2 +4636,4 @@
+             label = "HEALTH SMIF reply page" if partition == 8 else "BLACKBOX SMIF reply page"
++            if partition == 15:
++                label = "USB network lookup reply page"
+             events.append(dict(event=label, task=task, local=nested, physical=lookup.following))
+@@ -5318,3 +5333,3 @@
+                 usb.before_wait(cpu, guest, handle)
+-            if operation == 54 and (after_rdp_reply and partition == 25 or task == 0x234b9000 and handle in (155, 174, 192)):
++            if operation == 54 and (after_rdp_reply and partition == 25 or task == 0x234b9000 and handle in (155, 174, 192, 243)):
+                 slot = object_record(handle)
+@@ -5765,2 +5780,5 @@
+                 is_config_request = pjfs_client and word(object_record(handle) + 32) == pjfs_client
++            if (task, handle, operation) == (0x23490000, 62, 152):
++                assert partition == 15 and word(object_record(handle)+32) == pjfs_client
++                is_config_request = True
+             if task == 0x24115000 and (handle, operation) == (46, 152):
+@@ -6274,3 +6292,3 @@
+                 assert resource_lookup.name == HEALTH_ILO_SERVICE or (
+-                    reload_timing and resource_lookup.name == "MRFYIRAM")
++                    reload_timing and resource_lookup.name in ("MRFYIRAM", "BB_VCOM_MSG_Q"))
+             if ready_tasks is not None and partition == 12 and not is_reporter and (handle, operation) == (5, 152):
+@@ -6877,2 +6895,8 @@
+                     events.append(dict(event=label, task=task, state=5, handle=handle))
++                elif is_reporter and (task, handle, operation) == (0x22d3d000, 87, 98):
++                    slot = object_record(handle)
++                    assert word(slot) == handle << 6 | 6 and word(slot + 16) == task
++                    assert word(task + 0x158) == 5
++                    assert bytes(cpu.mem_read(word(task + 0xc4), word(task + 0xc8))) == b"report_diags"
++                    events.append(dict(event="PJFS reporter suspended", task=task, handle=handle, slot=slot, state=5))
+                 else:
+@@ -7216,3 +7240,3 @@
+                     assert word(selected + 0x158) == 0
+-                    if task == 0x234b9000 and operation == 54 and handle in (155, 174, 192):
++                    if task == 0x234b9000 and operation == 54 and handle in (155, 174, 192, 243):
+                         import uhci_power
+@@ -8084,3 +8108,3 @@
+                 if (task, handle, operation) in (
+-                        (0x24115000, 142, 152), (0x2384a000, 115, 152), (0x234b9000, 143, 152),
++                        (0x22d3d000, 96, 152), (0x24115000, 142, 152), (0x2384a000, 115, 152), (0x234b9000, 143, 152),
+                         (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2260b000, 144, 152), (0x2407c000, 337, 152), (0x23990000, 94, 152))) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+@@ -8247,2 +8271,6 @@
+                             return events
++                        if partition == 15 and operation == 153 and task in (0x23499000, 0x23493000):
++                            import usb_listener
++                            events.append(usb_listener.reference_wait(cpu, task, handle, object_record(handle), selected))
++                            return events
+                         events.append(endpoint_wait(cpu, task, handle, selected))
+@@ -8401,3 +8429,3 @@
+                         return events
+-                    if (task, handle, operation) == (0x2260b000, 143, 152):
++                    if (task, handle, operation) in ((0x2260b000, 143, 152), (0x22613000, 145, 152)):
+                         assert word(task + 0x158) == 21 and word(task + 0x124) == request
+--- a/offline/qualification/eeprom_queue.py
++++ b/offline/qualification/eeprom_queue.py
+@@ -83,3 +83,3 @@
+     """Confirm a late reference shares the endpoint already used by other clients."""
+-    assert (task, handle) in ((0x2411B000, 137), (0x2477F000, 109), (0x2256E000, 79), (0x2407C000, 338))
++    assert (task, handle) in ((0x2411B000, 137), (0x2477F000, 109), (0x2256E000, 79), (0x2407C000, 338), (0x23490000, 307))
+     assert address == cpu.reg_read(UC_ARM_REG_R9) and access == UC_MEM_READ_UNMAPPED and size == 4
+--- a/offline/qualification/host_service.py
++++ b/offline/qualification/host_service.py
+@@ -32,3 +32,3 @@
+         else:
+-            assert client in (HOST, 0x235ff000, 0x24115000, 0x2384a000, 0x234b9000)
++            assert client in (HOST, 0x235ff000, 0x24115000, 0x2384a000, 0x234b9000, 0x22d3d000)
+             assert (transfer.sender if transfer.reply else transfer.receiver) == PROVIDER
+@@ -100,3 +100,3 @@
+     sender = word(cpu, client + 32) << 9 & 0xFFFFFFFF
+-    assert sender in (HOST, 0x235FF000, 0x24115000, 0x2384A000) and word(cpu, sender + 0x124) == client
++    assert sender in (HOST, 0x235FF000, 0x24115000, 0x2384A000, 0x22D3D000) and word(cpu, sender + 0x124) == client
+     other.queued(cpu)
+@@ -109,3 +109,3 @@
+     if sender == 0x2384A000:
+-        assert selected == word(cpu, 0x203B5B4C) == {67: 0x234B9000, 68: 0x23990000}[active.handle]
++        assert selected == word(cpu, 0x203B5B4C) and selected in {67: (0x234B9000, WORKERS[0]), 68: (0x23990000,)}[active.handle]
+         assert not word(cpu, selected + 0x158)
+--- a/offline/qualification/pjfs_destination.py
++++ b/offline/qualification/pjfs_destination.py
+@@ -25,3 +25,3 @@
+         assert access == UC_MEM_WRITE_UNMAPPED and width == 4
+-        assert cpu.reg_read(UC_ARM_REG_PC) == 0x200B301C
++        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200B2FEC if sender.task == 0x2384A000 and sender.header[0] == 13 else 0x200B301C)
+         assert word(cpu, 0x203B5B4C) == sender.task
+@@ -38,2 +38,4 @@
+         first = (address & 0x1FFFFFF) - start
++        if sender.task == 0x2384A000 and sender.header[0] == 13:
++            assert first == 1312 and len(sender.request_data) in (1640, 2048)
+         assert 0 < first <= len(sender.request_data) - width and len(sender.request_data) <= capacity
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -17,3 +17,3 @@
+ RETURN = 4364
+-CLIENTS = {0x2260B000: 143, POWER: 93, 0x22610000: 141, 0x247D3000: 64, 0x23568000: 89, 0x2471A000: 78, 0x23B43000: 114}
++CLIENTS = {0x22613000: 145, 0x2260B000: 143, POWER: 93, 0x22610000: 141, 0x247D3000: 64, 0x23568000: 89, 0x2471A000: 78, 0x23B43000: 114}
+
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -198,3 +198,3 @@
+             from initial_task_services import page_descriptor
+-            nested_only = (returns_object and partition in (8, 34) and name == "smif_service"
++            nested_only = (returns_object and (partition in (8, 34) and name == "smif_service" or (task, partition, name) == (0x23490000, 15, "NetworkService"))
+                            and second - 4096 <= payload <= second - length and second <= nested <= second + 4080)
+--- a/offline/qualification/uhci_power.py
++++ b/offline/qualification/uhci_power.py
+@@ -14,2 +14,3 @@
+ CHILDREN = {
++    243: (0x23497000, 0x1E8F4, b"USB FLOPPY EP0", 135),
+     192: (0x2349D000, 0x17D88, b"UHCI List Walker ", 202),

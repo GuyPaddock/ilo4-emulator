@@ -7,10 +7,10 @@ FAN = 0x229EE000
 TIMER = 407
 PATH = ("eeprom-return", "eeprom-sync", "ilo-call", "ilo-endpoint", "ilo-client", "host-service",
         "host-monitors", "perstat", "media-boot-clear", "second-log", "provider-config", "board-wait", "ip-return",
-        "power-host", "host-replies", "power-gpio", "uhci-power", "power-delay")
+        "power-host", "host-replies", "power-gpio", "uhci-power", "power-delay", "usb-listener")
 
 
-def pending_wait() -> tuple[dict, Rows]:
+def pending_wait(through: str = PATH[-1]) -> tuple[dict, Rows]:
     rows = load_rows(EXPECTED.with_name(PATH[0] + ".ndjson.gz"))
     arm = matching(rows, "timer blocked into idle", task=FAN, partition=8, handle=TIMER)[-1]
     index = next(i for i, row in enumerate(rows) if row is arm)
@@ -19,7 +19,7 @@ def pending_wait() -> tuple[dict, Rows]:
     assert (lookup["name"], lookup["result"]) == ("pwrmgr_api", 138)
     assert (posted["operation"], posted["handle"], posted["status"]) == (70, TIMER, 0)
     later = rows[index+1:]
-    for name in PATH[1:]:
+    for name in PATH[1:PATH.index(through) + 1]:
         later.extend(load_rows(EXPECTED.with_name(name + ".ndjson.gz")))
     return arm, later
 
