@@ -18,7 +18,7 @@ The [isolated ARM test](../../offline/check_console_byte.py) runs the clear help
 
 ## Next dependency
 
-At PC `0x17b2794`, task `0x24250000` requests one byte at local `0x10c000`. The page entry is `0x67fe2ff2`, within the runtime shared window. The kernel harness in `check_kernel_network_boot.py` maps the range beginning at `0x67fe0000` to simulated RAM starting at `0x27fe0000`. That makes `0x27fe2000` the expected backing page. The [earlier CHIF accesses](smif-start.md) cover different offsets. Before exposing this view, verify the original reference, current mapped object, page ownership and live alias in that turn. The mapping alone cannot establish host-produced data.
+At PC `0x17b2794`, task `0x24250000` requests one byte at local `0x10c000`. The page entry is `0x67fe2ff2`, within the runtime shared window. The kernel harness in `check_kernel_network_boot.py` maps the range beginning at `0x67fe0000` to simulated RAM starting at `0x27fe0000`. That makes `0x27fe2000` the expected backing page. The [earlier CHIF accesses](smif-start.md) cover different offsets. The [next checkpoint](console-workers.md) verifies the original reference, current mapped object, page ownership and live alias in that turn. The mapping alone cannot establish host-produced data.
 
 No idle clock delivery intervenes. The last measured interval to fan retry remains 33.986 simulated ms. The fan still awaits the power manager.
 

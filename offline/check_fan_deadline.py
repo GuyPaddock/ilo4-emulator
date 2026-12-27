@@ -82,6 +82,25 @@ def rearmed_wait(arm: dict, earlier: Rows, rows: Rows) -> tuple[dict, int]:
     return wait, wait["deadline"] - now
 
 
+def power_remaining(rows: Rows, now: int) -> int:
+    """Compare against the power task's own timer, even when a peer uses handle 47."""
+    task = 0x23990000
+    arm, = matching(rows, "power delay argument", task=task, handle=47)
+    start = rows.index(arm)
+    posted, switch, wait = rows[start+1:start+4]
+    assert (posted["partition"], posted["handle"], posted["operation"], posted["status"]) == (20, 47, 70, 0)
+    assert switch["event"] == "native task switch" and switch["task"] == task
+    assert (switch["partition"], switch["handle"], switch["operation"], switch["state"]) == (20, 47, 153, 21)
+    assert wait["event"] == "native peer timer wait" and wait["task"] == task and wait["handle"] == 47
+    assert wait["record"] == arm["record"] == 0x23858E40
+    assert wait["remaining_q32"] == arm["duration"] == 0x7FFFFFFF
+    assert wait["deadline"] == arm["now"] + arm["duration"]
+    assert arm["now"] <= now < wait["deadline"]
+    for row in rows[start+4:]:
+        assert task not in (row.get("task"), row.get("selected"), row.get("next_task"))
+    return wait["deadline"] - now
+
+
 if __name__ == "__main__":
     assert __debug__
     arm, later = pending_wait()
@@ -105,6 +124,18 @@ if __name__ == "__main__":
     extension.extend(load_rows(EXPECTED.with_name("ers-readback.ndjson.gz")))
     extension.extend(load_rows(EXPECTED.with_name("ers-services.ndjson.gz")))
     extension.extend(load_rows(EXPECTED.with_name("console-start.ndjson.gz")))
+    extension.extend(load_rows(EXPECTED.with_name("console-workers.ndjson.gz")))
     wait, gap = rearmed_wait(arm, later, rows + extension)
     print(f"Fan timer {TIMER} rearmed to {wait['deadline']}. At the latest idle delivery "
-          f"{gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) remain across {len(PATH) + 11} traces.")
+          f"{gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) remain across {len(PATH) + 12} traces.")
+    chronology = later + rows + extension
+    now = wait["deadline"] - gap
+    power_gap = power_remaining(chronology, now)
+    for field in ("task", "selected", "next_task"):
+        try:
+            power_remaining([*chronology, {"event": "native task switch", field: 0x23990000}], now)
+        except AssertionError:
+            continue
+        raise AssertionError(field)
+    print(f"Power manager timer 47 has {power_gap * 1000 / 2**32:.3f} simulated ms remaining. "
+          "Neither deadline predicts the first PWM command.")

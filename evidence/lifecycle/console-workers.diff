@@ -1,0 +1,161 @@
+--- a/offline/qualification/log_queue_client.py
++++ b/offline/qualification/log_queue_client.py
+@@ -63,4 +63,12 @@
+         view = local_slot(cpu, namespace, handle)
++        if self.name == "lcq_live_logs":
++            assert (self.task, self.slot, handle) == (0x2424B000, 215, 257)
++            assert word(cpu, view) == handle << 6 | 1 and word(cpu, view + 16) == namespace
++            ref, view = view, word(cpu, view + 32)
++            assert word(cpu, view + 4) == ref and word(cpu, view) >> 6 == 0x5074
++            handle = word(cpu, view) >> 6
++        else:
++            assert handle == self.slot + 3
+         assert word(cpu, view) == (handle << 6) | 4 and word(cpu, view + 20) == namespace
+-        assert handle == self.slot + 3 and word(cpu, view + 48) == source and word(cpu, view + 60) == 1
++        assert word(cpu, view + 48) == source and word(cpu, view + 60) == 1
+         assert word(cpu, view + 24) == local and word(cpu, view + 28) == local + 4095
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -3,2 +3,3 @@
+ import ctypes
++import console_workers
+ import hashlib
+@@ -1039,4 +1040,4 @@
+                     interface.ers_writes = {}
+-                elif (hasattr(interface, "ers_storage") and active == 0x24250000
+-                      and turn[-1]["event"] == "text console shared read pending"):
++                elif (hasattr(interface, "ers_storage") and active == 0x2264b000
++                      and turn[-1]["event"] == "idle clock delivery" and turn[-1]["counter"] == 69458578):
+                     rows = interface.ers_storage
+@@ -1048,3 +1049,5 @@
+                     print("ERS_SERVICES", json.dumps(rows[boundary:pending_byte]), flush=True)
+-                    print("CONSOLE_START", json.dumps(rows[pending_byte:]), flush=True)
++                    shared = next(i for i, row in enumerate(rows) if row["event"] == "text console shared read pending") + 1
++                    print("CONSOLE_START", json.dumps(rows[pending_byte:shared]), flush=True)
++                    print("CONSOLE_WORKERS", json.dumps(rows[shared:]), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3106,3 +3109,4 @@
+                                local=address-prefix, physical=0x67fe2000))
+-            return False
++            console_workers.shared_byte(cpu, guest, task, prefix, dram, dram_base, pages, events)
++            return True
+         if diagnostic and machine is guest and page - prefix in (0x1f13000, 0x1f02000):
+@@ -3157,3 +3161,3 @@
+             return True
+-        selector_pc = {(17, 0x23607000): 0x23340, (17, 0x235fb000): 0x23340, (17, 0x235ff000): 0x23340}.get((partition, task), 0x101a0 if partition == 4 else None)
++        selector_pc = {(27, 0x24250000): 0x65bc0, (17, 0x23607000): 0x23340, (17, 0x235fb000): 0x23340, (17, 0x235ff000): 0x23340}.get((partition, task), 0x101a0 if partition == 4 else None)
+         if (following_gpio and selector_pc and machine is guest and current == task
+@@ -3165,3 +3169,3 @@
+                 assert (pc, offset, width) == (selector_pc, 0x70, 4)
+-                events.append(dict(event="hostService selector read" if task == 0x23607000 else "RTC worker selector read" if partition == 4 else ("post monitor selector read" if task == 0x235ff000 else "host discovery selector read"), task=task, pc=pc,
++                events.append(dict(event="console selector read" if task == 0x24250000 else "hostService selector read" if task == 0x23607000 else "RTC worker selector read" if partition == 4 else ("post monitor selector read" if task == 0x235ff000 else "host discovery selector read"), task=task, pc=pc,
+                                    physical=0x80200070, value=RTC_SAMPLE))
+@@ -4237,3 +4241,3 @@
+         host_log = machine is cpu and (task, partition, handle, operation) in ((0x2360d000, 17, 156, 152), (0x235fd000, 17, 207, 152))
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((35, 69, 152), (19, 126, 152), (1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and (task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (task, partition, handle, operation) == (0x2426a000, 27, 276, 152) or (partition, handle, operation) in ((35, 69, 152), (19, 126, 152), (1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+@@ -4253,3 +4257,3 @@
+                         bb_buffers.append((address & ~0x1ffffff | ptr, length))
+-            if host_log or i2c_log or timed and partition == 49 or partition in (35, 19, 1, 2, 8, 25, 11, 26, 39, 41, 43, 7):
++            if host_log or i2c_log or timed and partition == 49 or partition in (27, 35, 19, 1, 2, 8, 25, 11, 26, 39, 41, 43, 7):
+                 assert ready_tasks[owner] == 34 and len(bb_buffers) == 1
+@@ -4487,3 +4491,3 @@
+                 assert remote in (0x2360d000, 0x235fd000) and operation == 66
+-            clients = (35, 19, 1, 2, 5, 8, 25, 11, 26, 39, 41, 43, 7, 17) if partition == 34 else (18,)
++            clients = (27, 35, 19, 1, 2, 5, 8, 25, 11, 26, 39, 41, 43, 7, 17) if partition == 34 else (18,)
+             if platform_rpc and partition == 46 and remote == platform_rpc.health:
+@@ -4498,7 +4502,7 @@
+             assert ready_tasks is not None and ready_tasks[remote] in clients
+-            if i2c_reply or timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
++            if i2c_reply or timed and ready_tasks[remote] == 49 and rx in reply_pages or ready_tasks[remote] in (27, 35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
+                 assert reply_pages is not None and rx in reply_pages
+-                if ready_tasks[remote] in (35, 19, 1, 2, 25, 11, 26, 39, 41, 43, 7, 17):
++                if ready_tasks[remote] in (27, 35, 19, 1, 2, 25, 11, 26, 39, 41, 43, 7, 17):
+                     assert operation == 66
+-                if remote == perstat.LOGGER or i2c_reply or ready_tasks[remote] in (35, 19, 1, 2, 11, 26, 39, 41, 43, 7, 17):
++                if remote == perstat.LOGGER or i2c_reply or ready_tasks[remote] in (27, 35, 19, 1, 2, 11, 26, 39, 41, 43, 7, 17):
+                     from provider_queue import LogReply
+@@ -5015,3 +5019,3 @@
+             else:
+-                assert address == page + {30:28, 5: 0x20c, 9: (0x4c if region.page-prefix==0x9b000 else 0x10 if region.page-prefix in (0x9a000,0x9c000) else 28), 28: 0x10, 6: 28, 10: 0x14, 16: 28, 17: (0x40c if provider_clients else 0x20c), 22: 0x10c, 46: 28}[partition]
++                assert address == page + {27: console_workers.CHANNELS.get(task, (None,)*4)[3], 30:28, 5: 0x20c, 9: (0x4c if region.page-prefix==0x9b000 else 0x10 if region.page-prefix in (0x9a000,0x9c000) else 28), 28: 0x10, 6: 28, 10: 0x14, 16: 28, 17: (0x40c if provider_clients else 0x20c), 22: 0x10c, 46: 28}[partition]
+             assert machine.reg_read(UC_ARM_REG_PC) == 0x1782b98 and first_write is None
+@@ -5028,2 +5032,8 @@
+             events.append(dict(event="first region store", address=address, value=value, size=size))
++        elif machine is guest and task == 0x2424b000 and page == prefix + 0xf000:
++            assert current == task and access == UC_MEM_READ_UNMAPPED and size == 4 and address == page
++            assert descriptor == 0x24097ff2 and guest.reg_read(UC_ARM_REG_PC) == 0x1c32634
++            events.append(interface.live_queue.verify(cpu, handle, page - prefix, physical))
++            log_transfers.append(console_workers.queue_stores(cpu, guest, task, page, physical, events))
++            protection = 3
+         elif (machine is guest and task == 0x224a0000 and page == prefix + 0xe000 and usb_client is not None):
+@@ -5735,2 +5745,16 @@
+                                    endpoint=lookups.endpoint))
++            if task in console_workers.CHANNELS and (handle, operation) == (5, 152) and first_verified:
++                from provider_syslog import QueueRegistration
++                local = guest.reg_read(UC_ARM_REG_R3)
++                registration = QueueRegistration.capture(cpu, guest, task, prefix, local, region, pages, events)
++                assert registration.name == console_workers.CHANNELS[task][4]
++                dynamic_queue = True
++                queue_name = registration.name
++                registration_pte = registration.physical | 0xffe
++                registration_page = bytearray(registration.before)
++                events.append(registration.submitted(task, local))
++                sender_packet = registration.packet
++                copy_hook = cpu.hook_add(UC_HOOK_CODE, verify_copy, begin=0x200a7558, end=0x200a7558)
++                first_verified = False
++                first_write = None
+             if hasattr(interface, "keyboard_turns") and task == 0x234b9000 and (handle, operation) == (5, 152) and first_verified:
+@@ -5891,2 +5915,7 @@
+                                                   object_record(handle), prefix, (source, handle), 0x5000)
++            if task in console_workers.CHANNELS and operation == 21:
++                src, dest, base, _, _ = console_workers.CHANNELS[task]
++                assert handle == dest and guest.reg_read(UC_ARM_REG_R3) == src
++                region = StartupRegion.before_map(cpu, word(task + 0x78), object_record(src), object_record(dest),
++                                                  prefix, (src, dest), base)
+             peer_binding = gpio_replies and gpio_replies.direct and (partition, handle, operation) == (49, 258, 21)
+@@ -7209,2 +7238,6 @@
+                     events.append(dict(event="autodet suspended", task=task, state=5, handle=handle))
++                elif (task,handle,operation)==(0x2426a000,4,98):
++                    slot=object_record(handle)
++                    assert word(slot) == handle << 6 | 1 and word(word(slot + 32) + 16) == task and word(task+0x158)==5
++                    events.append(dict(event="console parent suspended",task=task,handle=handle,state=5))
+                 elif (domains and (partition, handle, operation) == (11, 4, 98)
+@@ -8501,6 +8534,10 @@
+                         assert expected == result and word(table + 28) == length
+-                        if (task, partition, handle) in ((perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (35, 19, 1, 2, 11, 26, 39, 41, 43, 7):
+-                            assert provider_clients is not None and handle in {35: (69,), 19: (126,), 1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
++                        if (task, partition, handle) in ((perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (27, 35, 19, 1, 2, 11, 26, 39, 41, 43, 7):
++                            assert provider_clients is not None and handle in {27: (276,), 35: (69,), 19: (126,), 1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
+                             events.append(dict(event="host monitor BLACKBOX delivery" if partition == 17 else "I2C BLACKBOX delivery" if partition == 9 else "PMCI BLACKBOX delivery" if partition == 49 else "resumed client BLACKBOX delivery", task=task, worker=owner,
+                                                length=length, handle=handle, digest=hashlib.sha256(result).hexdigest()))
++                            if partition == 27:
++                                assert task == 0x2426a000 and owner == 0x24c05000
++                                events[-1].pop("digest")
++                                events[-1].update(event="console BLACKBOX delivery",request=request,receive=word(request+40))
+                             if partition == 35:
+@@ -8526,3 +8563,3 @@
+                     label = bytes(cpu.mem_read(word(selected+0xc4), word(selected+0xc8)))
+-                    if i2c_logger and handle == 224 or timed and partition == 49 or partition in (35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
++                    if i2c_logger and handle == 224 or timed and partition == 49 or partition in (27, 35, 19, 1, 2, 5, 25, 11, 26, 39, 41, 43, 7, 17):
+                         assert reply_pages is not None and request not in reply_pages
+@@ -8631,2 +8668,6 @@
+                             events.append(uhci_power.interrupt_wait(cpu, selected, object_record(handle)))
++                            return events
++                        if (task, handle, operation) == (0x2424b000, 217, 153):
++                            assert not log_transfers
++                            events.append(console_workers.wait(cpu, interface.live_queue, object_record(handle), selected))
+                             return events
+@@ -8889,2 +8930,5 @@
+                             events.append(check_queue_reply(cpu, task, request, partition, resource_lookup, queue_slots))
++                            if task == 0x2424b000:
++                                from log_queue_client import QueueClient
++                                interface.live_queue = QueueClient(resource_lookup.name, task, resource_lookup.descriptor, 215).returned(cpu, guest, prefix, request)
+                         else:
+@@ -9114,2 +9158,5 @@
+                     events.append(check_queue_reply(cpu, task, request, partition, resource_lookup, queue_slots))
++                    if task == 0x2424b000:
++                        from log_queue_client import QueueClient
++                        interface.live_queue = QueueClient(resource_lookup.name, task, resource_lookup.descriptor, 215).returned(cpu, guest, prefix, request)
+                     if partition == 1:

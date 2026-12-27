@@ -21,6 +21,11 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+console_workers=false
+if [[ ${2:-} == --through-console-workers ]]; then
+    console_workers=true
+    set -- "$1" --through-console-start
+fi
 console_start=false
 if [[ ${2:-} == --through-console-start ]]; then
     console_start=true
@@ -766,6 +771,10 @@ fi
 if [[ $console_start == true ]]; then
     probes+=(console-start)
 fi
+if [[ $console_workers == true ]]; then
+    cp offline/console_workers.py "$scratch/offline/qualification/"
+    probes+=(console-workers)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -955,6 +964,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $console_workers == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_console_workers.py "$log"
     fi
     if [[ $console_start == true ]]; then
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
