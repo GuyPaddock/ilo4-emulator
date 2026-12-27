@@ -26,6 +26,11 @@ if [[ ${2:-} == --through-listener-budget ]]; then
     listener_budget=true
     set -- "$1" --through-listener-clock
 fi
+usb_repoll=false
+if [[ ${2:-} == --through-usb-repoll ]]; then
+    usb_repoll=true
+    set -- "$1" --through-busy-grid
+fi
 busy_worker=false
 case ${2:-} in
     --through-busy-frozen|--through-busy-tick|--through-busy-grid)
@@ -821,6 +826,10 @@ if [[ $busy_worker == true ]]; then
     probes+=(busy-worker)
     cp offline/busy_worker.py "$scratch/offline/qualification/"
 fi
+if [[ $usb_repoll == true ]]; then
+    probes+=(usb-repoll)
+    cp offline/usb_repoll.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -1010,6 +1019,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $usb_repoll == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_usb_repoll.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

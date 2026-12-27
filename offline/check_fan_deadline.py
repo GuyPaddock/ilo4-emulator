@@ -115,6 +115,26 @@ def busy_retry(rows: Rows, timer: dict, now: int) -> dict:
     return wait
 
 
+def after_retry(rows: Rows, wait: dict) -> int:
+    """Count only USB callbacks after the previous fan rearm."""
+    now = wait["now"]
+    counter = 69484562
+    samples = matching(rows, "modeled runnable clock sample")
+    assert len(samples) == 37
+    for row in rows:
+        assert FAN not in (row.get("task"), row.get("next_task"), row.get("selected"))
+        assert row["event"] not in ("idle clock delivery", "modeled yield clock delivery")
+        if row["event"] != "modeled runnable clock sample":
+            continue
+        assert row["task"] == 0x234B9000 and row["mode"] == "grid" and row["queued"] == 0x200EF360
+        assert row["target"] == wait["deadline"] and row["timer"] == wait["record"]
+        assert row["base"] == counter and row["counter"] == counter + 1000
+        assert row["before"] == now and row["deadline"] == now + 4294
+        assert row["now"] - now in (4294967, 4294968) and row["now"] < wait["deadline"]
+        counter, now = row["counter"], row["now"]
+    return now
+
+
 def power_remaining(rows: Rows, now: int) -> int:
     """Compare against the power task's own timer, even when a peer uses handle 47."""
     task = 0x23990000
@@ -164,10 +184,11 @@ if __name__ == "__main__":
     wait, gap = rearmed_wait(arm, later, rows + extension)
     grid = load_rows(EXPECTED.with_name("busy-grid.ndjson.gz"))
     current = busy_retry(grid, wait, wait["deadline"] - gap)
-    now = current["now"]
+    repoll = load_rows(EXPECTED.with_name("usb-repoll.ndjson.gz"))
+    now = after_retry(repoll, current)
     print(f"On the modeled busy grid, fan timer {TIMER} expired and rearmed to {current['deadline']}. "
-          f"{current['remaining_q32'] * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 16} traces.")
-    chronology = later + rows + extension + grid
+          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 17} traces.")
+    chronology = later + rows + extension + grid + repoll
     power_gap = power_remaining(chronology, now)
     for field in ("task", "selected", "next_task"):
         try:

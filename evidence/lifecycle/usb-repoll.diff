@@ -1,0 +1,75 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -666,2 +666,12 @@
+                               and (r["name"], r["handle"], r["priority"]) == ("IdleTask", 152, 1)) for r in reversed(events)))
++        if active == 0x24082000 and hasattr(interface, "repoll"):
++            namespace = read_word(cpu, provider + 0x78)
++            record = local_slot(cpu, namespace, 303)
++            launch, = (r for r in events if r["event"] == "provider activation request" and r["child"] == active)
++            assert launch["task"] == provider and (launch["priority"], launch["handle"]) == (127, 303)
++            assert (launch["name"], launch["entry"]) == ("license_event_mon", 122216)
++            assert tasks[active] == 25 and read_word(cpu, active + 0x78) == namespace
++            assert read_word(cpu, record) == 303 << 6 | 6 and read_word(cpu, record + 16) == active
++            assert launch["bottom"] <= cpu.reg_read(UC_ARM_REG_SP) <= launch["top"]
++            provider_file_worker = True
+         if active == pending_sender:
+@@ -1063,2 +1073,9 @@
+                     interface.peer_network = []
++                elif hasattr(interface, "repoll"):
++                    import busy_worker
++                    interface.repoll.extend({k: v for k, v in r.items() if k not in ("first", "second", "third", "fourth")} for r in busy_worker.metadata(turn))
++                    assert len(interface.repoll) < 1100
++                    if turn[-1]["event"] == "engine service acquired":
++                        print("USB_REPOLL", json.dumps(interface.repoll), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "busy_trace"):
+@@ -1069,3 +1086,3 @@
+                         print("BUSY_WORKER", json.dumps(interface.busy_trace), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        interface.repoll = []
+                 elif hasattr(interface, "peer_network"):
+@@ -2724,3 +2741,11 @@
+         import busy_worker
+-        assert interface.busy_trace[-1]["next_task"] == task
++        if hasattr(interface, "repoll"):
++            prior = interface.repoll
++            switch = next(r for r in reversed(prior) if r["event"] == "native task switch")
++            assert switch["next_task"] == task and switch["pc"] == entry
++            # Other workers may run after the logging reply and before this task resumes.
++            replies = sum(r["event"] == "resumed client BLACKBOX reply" and r["task"] == task for r in prior)
++            assert replies == 1 + sum(r["event"] == busy_worker.CLOCK for r in prior)
++        else:
++            assert interface.busy_trace[-1]["next_task"] == task
+         dispatch_counter = busy_worker.sample(cpu, guest, task, prefix, dispatch_counter, events)
+@@ -3246,2 +3271,8 @@
+             bind_selector(guest, page, prefix, task, events, RTC_SAMPLE)
++            return True
++        if (hasattr(interface, "repoll") and machine is guest and
++                ((task == 0x234b9000 and page - prefix in (0x1f02000, 0x1f13000))
++                 or (task == 0x227d6000 and page - prefix == 0x1f10000))):
++            import usb_repoll
++            usb_repoll.attach(cpu, guest, task, prefix, address, access, size, usb_control, events)
+             return True
+@@ -7841,2 +7872,5 @@
+                         expected_priority = 10
++                    if (task, handle, operation, selected) == (0x234b9000, 61, 153, 0x2247c000):
++                        assert ready_tasks[selected] == 1 and entry == 0x1780a28
++                        expected_priority = 120
+                     if priority != expected_priority:
+@@ -9716,2 +9750,9 @@
+             guest.context_restore(cpu.context_save())
++            if (hasattr(interface, "repoll") and task == 0x2247c000 and (handle, operation) == (5, 152)
++                    and resource_lookup is not None and resource_lookup.name == "webconfig"):
++                assert result == 0 and word(0x203b5b4c) == task and guest.reg_read(UC_ARM_REG_PC) == resume
++                assert any(r["event"] == "runtime resource lookup reply" and r["name"] == "webconfig"
++                           and r["handle"] == 210 and r["response_word"] == 0 for r in events)
++                events.append(dict(event="engine service acquired", task=task, handle=210, resume=resume))
++                return events
+             if task == 0x25753000 and hasattr(interface, "busy_trace") and index == 14:
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -180,2 +180,4 @@
+             (0x25EE1000, 44), (0x25CD7000, 42), (0x25763000, 40), (0x25748000, 40))
++        if late_services and (task, partition, name) == (0x2247c000, 1, "webconfig"):
++            delayed_client = True
+         provider_service = published or delayed_client or (task, partition, name) == (0x23844000, 19, "secmgr_config") or name in ("iLOEvents", "TM_SVC", "romfuncs_service") or (

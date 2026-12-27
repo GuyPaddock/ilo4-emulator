@@ -66,6 +66,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Listener worker waits](listener-workers.md) | Check [four activations and the pending asynchronous request](listener-workers.ndjson.gz). |
 | [Listener peer](listener-peer.md) | Verify [three NetworkService exchanges](listener-peer.ndjson.gz) after the listener blocks. |
 | [Runnable worker clock](busy-worker.md) | Compare [frozen time](busy-frozen.ndjson.gz), [one tick](busy-tick.ndjson.gz) and the [grid through the fan retry](busy-grid.ndjson.gz). |
+| [USB resampling](usb-repoll.md) | Check the [scheduled filesystem exchanges, register reads and engine lookup](usb-repoll.ndjson.gz). |
 
 ## Check the saved runs
 
@@ -129,6 +130,7 @@ python3 -B offline/check_listener_clock.py
 python3 -B offline/check_listener_workers.py
 python3 -B offline/check_listener_peer.py
 python3 -B offline/check_busy_worker.py
+python3 -B offline/check_usb_repoll.py
 python3 -B offline/check_fan_deadline.py
 ```
 

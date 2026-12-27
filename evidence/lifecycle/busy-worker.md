@@ -34,6 +34,6 @@ The previous deadline was 556,017,279,204 Q32 units. After 25 full grid steps an
 
 ## Remaining boundary and reproduction
 
-A further exploratory run continued about 33 simulated ms beyond this checkpoint. A partition 25 filesystem request from `0x24082000` reached the observer's worker-ownership check. The [earlier activation](perstat.ndjson.gz) identifies child handle 303. The next step is to verify the parent, task record, request and receiver before accepting that handoff. No later fan selection is established by the archived trace.
+A further exploratory run continued about 33 simulated ms beyond this checkpoint. A partition 25 filesystem request from `0x24082000` reached the observer's worker-ownership check. The [earlier activation](perstat.ndjson.gz) identifies child handle 303. The [next recording](usb-repoll.md) verifies the parent, task record, request and receiver before continuing through the USB wait.
 
 Run `python3 -B offline/check_busy_worker.py` to check all three saved schedules and 29 negative controls. See the [cold replay commands](health-retry-clock.md) for `--through-busy-frozen`, `--through-busy-tick` and `--through-busy-grid`. Each starts independently from the stock reference.
