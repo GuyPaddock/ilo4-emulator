@@ -26,6 +26,11 @@ if [[ ${2:-} == --through-listener-budget ]]; then
     listener_budget=true
     set -- "$1" --through-listener-clock
 fi
+listener_peer=false
+if [[ ${2:-} == --through-listener-peer ]]; then
+    listener_peer=true
+    set -- "$1" --through-listener-workers
+fi
 listener_workers=false
 if [[ ${2:-} == --through-listener-workers ]]; then
     listener_workers=true
@@ -802,6 +807,9 @@ fi
 if [[ $listener_workers == true ]]; then
     probes+=(listener-workers)
 fi
+if [[ $listener_peer == true ]]; then
+    probes+=(listener-peer)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -991,6 +999,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $listener_peer == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_listener_peer.py "$log"
     fi
     if [[ $listener_workers == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_listener_workers.py "$log"

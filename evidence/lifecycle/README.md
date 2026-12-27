@@ -64,6 +64,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Console workers](console-workers.md) | Check [shared views, queue stores, exchanges and clock deliveries](console-workers.ndjson.gz). |
 | [Listener schedules](listener-clock.md) | Compare [frozen](listener-frozen.ndjson.gz), [larger budget](listener-budget.ndjson.gz) and [clock delivery](listener-clock.ndjson.gz) runs. |
 | [Listener worker waits](listener-workers.md) | Check [four activations and the pending asynchronous request](listener-workers.ndjson.gz). |
+| [Listener peer](listener-peer.md) | Verify [three NetworkService exchanges](listener-peer.ndjson.gz) after the listener blocks. |
 
 ## Check the saved runs
 
@@ -125,6 +126,7 @@ python3 -B offline/check_console_start.py
 python3 -B offline/check_console_workers.py
 python3 -B offline/check_listener_clock.py
 python3 -B offline/check_listener_workers.py
+python3 -B offline/check_listener_peer.py
 python3 -B offline/check_fan_deadline.py
 ```
 

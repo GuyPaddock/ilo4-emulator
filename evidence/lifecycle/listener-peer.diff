@@ -1,0 +1,92 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1062,3 +1062,12 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+-                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                    interface.peer_network = []
++                elif hasattr(interface, "peer_network"):
++                    trace = interface.peer_network
++                    trace.extend({k: v for k, v in r.items() if k not in (
++                        "before", "after", "path", "digest", "sha256", "payload_hex", "reply_hex")} for r in turn)
++                    assert len(trace) <= 44
++                    if sum(r["event"] == "NetworkService reply delivered" for r in trace) == 3:
++                        assert turn[-1]["event"] == "native task switch" and turn[-1]["next_task"] == 0x25753000
++                        print("LISTENER_PEER", json.dumps(trace), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif interface.continued is not None and any(
+@@ -1468,2 +1477,7 @@
+                                and item["handle"] == 79 and item["endpoint"] == row["target"] for item in turn)
++                elif active == 0x25753000 and name == "NetworkService":
++                    # The new handle was already used by the sender during this turn.
++                    assert status == 0 and row["task"] == active and row["handle"] == 319
++                    assert network_start.references[active, 319] == row["target"]
++                    assert any(r["event"] == "NetworkService request delivered" and r["sender"] == active for r in turn)
+                 else:
+@@ -4469,3 +4483,3 @@
+                      or (partition, handle, operation) in ((2, 107, 66), (2, 107, 59)))
+-                and (service_copy is not None or machine.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
++                and (service_copy is not None or machine.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 or task == 0x25753000 else 0x200a38a8))):
+             from network_message import NetworkMessage
+@@ -4808,2 +4822,16 @@
+             kernel_pages.append(page)
++            return True
++        if (track_smif and machine is cpu and resource_lookup is not None and task == 0x25753000
++                and machine.reg_read(UC_ARM_REG_PC) == 0x200b3018):
++            lookup = resource_lookup
++            assert (partition, handle, operation, current) == (40, 5, 152, 0x27ff4000)
++            assert cpu.mem_read(word(current+0xc4), word(current+0xc8)) == b"ResourceManager"
++            assert (lookup.name, lookup.descriptor, lookup.physical) == ("NetworkService", 0xaf9c, 0x25755000)
++            assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == page == prefix + 0xb000
++            assert pages[page] == page_descriptor(cpu, page) == lookup.following | 0xffe
++            assert lookup.following == 0x25754000 and dram_base <= lookup.following <= dram_base + ctypes.sizeof(dram) - 4096
++            assert guest.mem_read(page, 4096) == cpu.mem_read(lookup.following, 4096) == lookup.expected[4096:]
++            cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + lookup.following - dram_base)
++            kernel_pages.append(page)
++            events.append(dict(event="listener peer lookup continuation", task=task, local=0xb000, physical=lookup.following))
+             return True
+@@ -7788,2 +7816,5 @@
+                         events.append(dict(event="listener lower priority peer selected", task=selected, entry=entry, priority=priority))
++                    if (task, handle, operation, selected) == (0x2250f000, 1, 56, 0x25753000):
++                        assert ready_tasks[selected] == 40 and entry == 0x1780a28
++                        expected_priority = 10
+                     if priority != expected_priority:
+@@ -9184,2 +9215,11 @@
+             result = cpu.reg_read(UC_ARM_REG_R0)
++            if task == 0x25753000 and (handle, operation) == (5, 152):
++                assert result == 0 and word(0x203b5b4c) == task
++                acquired = resource_lookup.complete(cpu, task, request, partition, include_physical_reference=True)
++                events.append(acquired)
++                if acquired["name"] == "NetworkService":
++                    assert acquired["handle"] == 319 and acquired["target"] in network_start.references.values()
++                    network_start.remember(acquired)
++                else:
++                    assert acquired["name"] == "BB_VCOM_MSG_Q" and acquired["response_word"] == 138
+             if queue_client and (handle, operation) == (5, 152):
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -207,3 +207,6 @@
+                            and second - 4096 <= payload <= second - length and second <= nested <= second + 4080)
+-            assert observe_cold_absence and offset <= 4080 and (second <= payload < second + 4096 or nested_only)
++            peer_split = (returns_object and (task, partition, name) == (0x25753000, 40, "NetworkService")
++                          and (local, payload, length, nested) == (0xaf9c, second - 8, 28, second + 148))
++            assert observe_cold_absence and offset <= 4080 and (
++                second <= payload < second + 4096 or nested_only or peer_split)
+             pte = page_descriptor(cpu, prefix + second)
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -203,2 +203,3 @@
+     allowed = {
++        40: (("NetworkService", 318),),
+         8: (("BLACKBOX", 407), ("hostService", 411)),
+--- a/offline/qualification/network_message.py
++++ b/offline/qualification/network_message.py
+@@ -39,3 +39,3 @@
+         assert operation in (152, 59, 66)
+-        if task == 0x2407c000 and operation == 152:
++        if task in (0x2407c000, 0x25753000) and operation == 152:
+             assert word(cpu, 0x203B5B4C) == receiver == 0x2250f000
+@@ -116,3 +116,3 @@
+             faults.insert(1, (0x200B2FE8, origin + chunks[0][2], UC_MEM_READ_UNMAPPED))
+-        if queued:
++        if queued or task == 0x25753000:
+             faults.insert(0, (0x200A38A0, src, UC_MEM_READ_UNMAPPED))
