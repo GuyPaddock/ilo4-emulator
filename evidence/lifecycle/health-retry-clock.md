@@ -68,6 +68,9 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ilo-endpoint
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ilo-client
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-host-service
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-host-monitors
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-perstat
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-perstat-high
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -210,3 +213,7 @@ Use `--through-eeprom-return` to follow [the final reply to the original caller]
 The [service publication and client report](ilo-client.md) covers the next four checkpoints. Use `--through-ilo-client` for the scheduled lookup or stop at sync activation, constructor entry or directory registration with the preceding switches.
 
 Use `--through-host-service` for the [first host exchange and registration](host-service.md). The archived check is `python3 -B offline/check_host_service.py`.
+
+Use `--through-host-monitors` for [monitor startup](host-monitors.md) and the [kernel catalog check](region-catalog.md). The archived monitor check is `python3 -B offline/check_host_monitors.py`.
+
+Use `--through-perstat` and `--through-perstat-high` for the [logger comparison](perstat.md). Check both saved streams with `python3 -B offline/check_perstat.py`.

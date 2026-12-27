@@ -21,6 +21,19 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+perstat=false
+case ${2:-} in
+    --through-perstat|--through-perstat-high)
+        perstat=true
+        export REPLAY_PERSTAT=zero
+        if [[ $2 == --through-perstat-high ]]; then export REPLAY_PERSTAT=high; fi
+        set -- "$1" --through-host-monitors ;;
+esac
+host_monitors=false
+if [[ ${2:-} == --through-host-monitors ]]; then
+    host_monitors=true
+    set -- "$1" --through-host-service
+fi
 host_service=false
 if [[ ${2:-} == --through-host-service ]]; then
     host_service=true
@@ -549,6 +562,13 @@ if [[ $host_service == true ]]; then
     probes+=(host-service)
     cp offline/host_service.py "$scratch/offline/qualification/"
 fi
+if [[ $host_monitors == true ]]; then
+    probes+=(host-monitors)
+fi
+if [[ $perstat == true ]]; then
+    probes+=(perstat)
+    cp offline/perstat.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -672,6 +692,7 @@ log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
     grep -E '^(VFS_CALL|VFS_RETURN|VFS_BUDGET|HEALTH_RETRY_REPLY|PROVIDER_NEXT_PATH|THIRD_PATH|DIRECTORY_HANDOFF) ' "$log" | tail -8 >&2 || true
+    tail -100 "$log" | grep -E "^(MAPPING_CONTEXT|RDP_MAP_WITNESS|UNMAPPED_TASK) " | tail -3 | cut -c1-160 >&2 || true
     tail -12 "$log" | cut -c1-500 >&2
     exit 1
 }
@@ -712,6 +733,16 @@ if [[ $publication == true ]]; then
     fi
     if [[ $host_service == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_service.py "$log"
+    fi
+    if [[ $host_monitors == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
+        PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+            "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $perstat == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_perstat.py "$log" "$REPLAY_PERSTAT"
+        PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+            "${REPLAY_PYTHON:-python3}" -B offline/check_media_selector.py "$firmware"
     fi
     if [[ $fan_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_retry_trace.py "$log"

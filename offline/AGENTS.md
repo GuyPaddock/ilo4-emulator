@@ -13,6 +13,7 @@ This directory owns the shell entry points, Python probes and helpers, trace che
 - Keep `REPLAY_PYTHON` usable from scratch directories. Leave assertions enabled and preserve digest checks and nonzero exits on mismatches.
 - The post-publication runner selects checkpoint prerequisites, copies helpers and applies ordered diffs to a disposable baseline. A new helper in this directory must also be available to the assembled run.
 - For HEALTH service transfers, verify actual destination stores separately from the final descriptor count. Keep isolated record-table inputs out of the continuous replay.
+- Run the [region comparison](../evidence/lifecycle/region-catalog.md) in the assembled host-monitor tree for all 26 runtime names. The unextended qualification tree has 12. Keep differences explicit and verify device behavior separately.
 - For timer callbacks, compare the saved register block and surrounding stack page. Distinguish the frame address from the aligned dispatch SP. Preserve earlier call-site restrictions when adding worker delays.
 - Keep standard-library trace checks usable without importing Unicorn where currently supported. Preserve the distinction between inspecting a recording and executing guest instructions.
 

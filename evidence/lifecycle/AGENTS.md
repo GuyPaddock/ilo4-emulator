@@ -24,6 +24,8 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - For the [scheduled poll return](eeprom-return.md), match the caller PC and SP to the live stack. Separate transport status, reply status and the caller result. Count fan lookups by task.
 - For [service publication](ilo-client.md), distinguish the client semaphore, queue and endpoint. Track object types across handle reuse and both waiters on the worker semaphore. Compare the host lookup with the first retry stack and the published object before tracing delivery.
 - For the [host exchange](host-service.md), verify paired and queued receives separately, both destination pages and the changed waiter order. Keep modeled register values distinct from physical observations.
+- For [monitor startup](host-monitors.md), distinguish the selected task from the service client. Tie semaphore lookups to their broker records. Compare [kernel regions](region-catalog.md) by name and preserve distinct static and runtime bounds.
+- Compare the [PERSTAT runs](perstat.md) up to the sampled read and at the shared timer deadline. Keep the logger exchange counts separate. Preserve the difference between a recorded guest store and a hardware effect.
 - Keep shared fixture hashes separate from the manifest of original captures.
 
 ## Work Guidance
