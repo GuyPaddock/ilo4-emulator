@@ -1,0 +1,40 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -808,3 +808,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "task_monitor_turns"):
++        if hasattr(interface, "media_resume"):
++            interface.media_resume.extend(turn)
++        elif hasattr(interface, "task_monitor_turns"):
+             interface.task_monitor_turns.extend({k: v for k, v in row.items() if k not in ("path", "digest")} for row in turn)
+@@ -948,3 +950,3 @@
+                     interface.media_turns = []
+-                elif (hasattr(interface, "media_turns") and active == media_boot.MEDIA
++                elif (hasattr(interface, "media_turns") and not hasattr(interface, "after_media") and active == media_boot.MEDIA
+                       and turn[-1]["event"] in ("idle clock delivery", "media device read pending")):
+@@ -1013,5 +1015,9 @@
+                     interface.task_monitor_turns = []
+-                elif (hasattr(interface, "task_monitor_turns") and active == 0x2264b000
++                elif (hasattr(interface, "task_monitor_turns") and not hasattr(interface, "media_resume") and active == 0x2264b000
+                       and any(e["event"] == "native task switch" and e["next_task"] == 0x240a9000 for e in turn)):
+                     print("TASK_MONITOR", json.dumps(interface.task_monitor_turns), flush=True)
++                    interface.media_resume = []
++                elif (hasattr(interface, "media_resume") and active == media_boot.MEDIA
++                      and turn[-1]["event"] == "media device read pending"):
++                    print("MEDIA_RESUME", json.dumps(interface.media_resume), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3046,2 +3052,7 @@
+
++    diagnostic = None
++    if partition == 25 and task == 0x240a9000 and hasattr(interface, "media_resume"):
++        from usb_diagnostic import Diagnostic
++        diagnostic = Diagnostic(cpu, guest, prefix, events, RTC_SAMPLE)
++
+     def map_page(machine: Uc, access: int, address: int, size: int, value: int, data: object) -> bool:
+@@ -3055,2 +3066,6 @@
+         current = word(0x203b5b4c)
++        if diagnostic and machine is guest and page - prefix in (0x1f13000, 0x1f02000):
++            assert current == task
++            diagnostic.bind(guest, access, address, size)
++            return True
+         if (domains and machine is guest and partition == 8 and page == prefix + 0x1f10000

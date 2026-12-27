@@ -21,6 +21,13 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+media_resume=false
+if [[ ${2:-} == --through-media-resume || ${2:-} == --through-media-resume-alt ]]; then
+    media_resume=true
+    export REPLAY_USB_DIAGNOSTIC=zero
+    if [[ $2 == --through-media-resume-alt ]]; then export REPLAY_USB_DIAGNOSTIC=alt; fi
+    set -- "$1" --through-task-monitor
+fi
 task_monitor=false
 if [[ ${2:-} == --through-task-monitor ]]; then
     task_monitor=true
@@ -703,6 +710,10 @@ if [[ $task_monitor == true ]]; then
     probes+=(task-monitor)
     cp offline/task_monitor.py "$scratch/offline/qualification/"
 fi
+if [[ $media_resume == true ]]; then
+    probes+=(media-resume)
+    cp offline/usb_diagnostic.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -830,6 +841,10 @@ if [[ $power_delay == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_power_sleep.py "$firmware"
 fi
+if [[ $media_resume == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+        "${REPLAY_PYTHON:-python3}" -B offline/check_usb_diagnostic.py "$firmware"
+fi
 log=$scratch/run.log
 timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
     "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
@@ -880,6 +895,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $media_resume == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_media_resume.py "$log" "$REPLAY_USB_DIAGNOSTIC"
     fi
     if [[ $task_monitor == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_task_monitor.py "$log"

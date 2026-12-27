@@ -40,7 +40,7 @@ The [isolated ARM probe](../../offline/check_usb_diagnostic.py) starts at `0x195
 | 01 | 1 | Prepare “BMC USB port is not functional” only if both device words are zero |
 | 11 | 0xffffffff | Common branch |
 
-The stock code conditionally ORs both words only when the helper returns one. With the replay’s zero selector the words cannot change this decision. The probe stops before formatting or reporting. It establishes neither physical port status nor read side effects. Before continuing, verify both page descriptors in the running task, reuse the existing selector if its backing agrees and restrict any synthetic USB samples to these two loads. Check that alternative samples converge before assuming equivalent downstream state.
+The stock code conditionally ORs both words only when the helper returns one. With the replay’s zero selector the words cannot change this decision. The extended probe compares the full ordered write trace through return, the 119-byte message field and adjacent sentinel, both flag stores, SP and the restored input registers R5 and R6. It establishes neither physical port status nor read side effects. The [next checkpoint](media-resume.md) checks both descriptors and compares the scheduled diagnostic with two sets of modeled inputs.
 
 ## Reproduce
 
@@ -51,7 +51,6 @@ python3 -B offline/check_service_post.py
 python3 -B offline/check_task_monitor.py
 python3 -B offline/check_fan_deadline.py
 ```
-
 
 For the isolated USB experiment in a checkout, run
 

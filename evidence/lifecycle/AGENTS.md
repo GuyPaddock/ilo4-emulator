@@ -39,6 +39,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - For [fan rearm](fan-rearm.md), compare the last prior clock delivery and first crossing against the original deadline. Keep the fan lookup distinct from other HEALTH clients and isolate constructor sizing from service publication.
 - At [DVI publication](dvi-services.md), distinguish queue and service endpoints. Link partition 26 to the published object before claiming delivery. Preserve request ownership across the blocked InetServer send.
 - Link [service registration](service-post.md) to the posted receive and its subsequent [monitor and client calls](task-monitor.md). Match handles within their owning partitions. Keep the monitor sleep separate from the HEALTH deadline and retain only transfer metadata.
+- Compare [media wakeup](media-resume.md) with the timer armed on the clear branch and the pending read on the set branch. Normalize only the two USB samples. Do not infer self-test success from the logging call.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed idle delivery. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

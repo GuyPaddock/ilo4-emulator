@@ -62,6 +62,8 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Check [DVI registration and InetServer waits](../evidence/lifecycle/dvi-services.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-dvi-services` |
 | Check [DVI transfers and service registration](../evidence/lifecycle/service-post.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-service-post` |
 | Check [monitor calls and service replies](../evidence/lifecycle/task-monitor.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-task-monitor` |
+| Compare [scheduled USB samples and media wakeup](../evidence/lifecycle/media-resume.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-media-resume` or `--through-media-resume-alt` |
+| Check the [isolated media byte update](../evidence/lifecycle/media-resume.md#isolated-next-step) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_media_byte.py .replay-cache/ilo4_277.bin` |
 | Isolate [USB diagnostic branches](../evidence/lifecycle/task-monitor.md#isolated-usb-diagnostic) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_usb_diagnostic.py .replay-cache/ilo4_277.bin` |
 
 The last run takes several minutes. Use the [checkpoint list](../evidence/lifecycle/health-retry-clock.md) to stop earlier. A failed assertion or mismatched trace identifies a divergence to investigate.
