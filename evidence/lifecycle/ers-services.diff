@@ -1,0 +1,192 @@
+--- a/offline/qualification/dhcp6_buffer.py
++++ b/offline/qualification/dhcp6_buffer.py
+@@ -1,2 +1,2 @@
+-"""Observe the native DHCPv6 client's local transfer to InetServer."""
++"""Observe local DHCPv6 and ERS transfers to InetServer."""
+
+@@ -13,21 +13,28 @@
+ def expose_source(cpu: Uc, guest: Uc, dram, base: int, prefix: int, address: int,
+-                  sender: int, endpoint: int, events: list) -> None:
+-    """Expose one guest page read-only and witness all seven kernel stores."""
++                  sender: int, endpoint: int, events: list, *, ers=False) -> None:
++    """Expose one guest page read-only and witness each kernel store."""
+     receiver = word(cpu, sender + 40)
+-    assert (sender, receiver) == (0x225781C0, 0x2637ED00)
++    if ers:
++        assert (sender, receiver) == (0x24C13300, 0x2637A280)
++        assert endpoint == 0x24C13F00 and word(cpu, receiver + 36) == 0x20523F84
++        handle, cursor, source, length = 50, 0x1FED08, 0x2038B4, 16
++        target, expected = 0x205243D0, 0x24E188B4
++    else:
++        assert (sender, receiver) == (0x225781C0, 0x2637ED00)
++        handle, cursor, source, length = 80, 0x4D78, 0x437B8, 28
++        target, expected = 0x205879D8, 0x225537B8
+     assert word(cpu, receiver + 40) == sender
+-    assert word(cpu, endpoint) == (80 << 6 | 2)
++    assert word(cpu, endpoint) == (handle << 6 | 2)
+     assert word(cpu, word(cpu, endpoint + 16) + 16) == endpoint
+-    cursor = word(cpu, sender + 36)
+-    assert cursor == 0x4D78
+-    assert struct.unpack("<4I", guest.mem_read(prefix + cursor, 16)) == (65, 0x437B8, 28, 0)
+-    assert address == prefix + 0x437B8 == cpu.reg_read(UC_ARM_REG_R1)
++    assert word(cpu, sender + 36) == cursor
++    assert struct.unpack("<4I", guest.mem_read(prefix + cursor, 16)) == (65, source, length, 0)
++    assert address == prefix + source == cpu.reg_read(UC_ARM_REG_R1)
+     assert cpu.reg_read(UC_ARM_REG_LR) == 0x200A7558
+     destination = cpu.reg_read(UC_ARM_REG_R0)
+-    assert destination == 0x205879D8
++    assert destination == target
+     assert struct.unpack("<4I", cpu.mem_read(word(cpu, receiver + 36), 16)) == (17, destination, 9216, 0)
+-    physical = backing(cpu, address, 28, base, base + ctypes.sizeof(dram))
+-    assert physical == 0x225537B8
+-    data = bytes(guest.mem_read(address, 28))
+-    assert cpu.mem_read(physical, 28) == data
++    physical = backing(cpu, address, length, base, base + ctypes.sizeof(dram))
++    assert physical == expected
++    data = bytes(guest.mem_read(address, length))
++    assert cpu.mem_read(physical, length) == data
+     stores = []
+@@ -38,5 +45,5 @@
+     def returned(machine, pc, size, context):
+-        assert stores == [[0x200B301C, offset, 4] for offset in range(0, 24, 4)] + [[0x200B3038, 24, 4]]
+-        assert machine.mem_read(destination, 28) == machine.mem_read(physical, 28) == data
+-        events.append(dict(event="DHCPv6 buffer copied", request=sender, receiver=receiver,
++        assert stores == [[0x200B301C, offset, 4] for offset in range(0, length - 4, 4)] + [[0x200B3038, length - 4, 4]]
++        assert machine.mem_read(destination, length) == machine.mem_read(physical, length) == data
++        events.append(dict(event="ERS buffer copied" if ers else "DHCPv6 buffer copied", request=sender, receiver=receiver,
+                            address=address, physical=physical, destination=destination, stores=stores))
+@@ -45,3 +52,3 @@
+
+-    writes = cpu.hook_add(UC_HOOK_MEM_WRITE, store, begin=destination, end=destination + 27)
++    writes = cpu.hook_add(UC_HOOK_MEM_WRITE, store, begin=destination, end=destination + length - 1)
+     done = cpu.hook_add(UC_HOOK_CODE, returned, begin=0x200A7558, end=0x200A7558)
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -35,3 +35,3 @@
+         client = self.receiver if self.reply else self.sender
+-        handle = {0x2518D000: 68}[client] if self.metadata_only else CLIENTS[client]
++        handle = {0x2518D000: 68, 0x24F5B000: 96}[client] if self.metadata_only else CLIENTS[client]
+         assert task == (self.receiver if operation == 59 else self.sender) == word(cpu, 0x203B5B4C)
+--- a/offline/qualification/host_service.py
++++ b/offline/qualification/host_service.py
+@@ -55,3 +55,3 @@
+             assert transfer.declared == len(transfer.payload) == (64 if transfer.reply else 36)
+-        elif client in (0x249F6000, 0x23670000, 0x2509D000, 0x24F5B000):
++        elif client in (0x2426A000, 0x249F6000, 0x23670000, 0x2509D000, 0x24F5B000):
+             assert (transfer.sender if transfer.reply else transfer.receiver) == 0x24074000
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -55,3 +55,3 @@
+         if count in (22, 24):
+-            assert (task, destination) in {22: {(0x23844000, 0xee6c), (0x23844000, 0xee5c)}, 24: {(0x2384a000, 0x804c)}}[count]
++            assert (task, local, destination, count) == (0x23844000, 0xeac0, 0xec90, 22) or (task, destination) in {22: {(0x23844000, 0xee6c), (0x23844000, 0xee5c)}, 24: {(0x2384a000, 0x804c)}}[count]
+             assert struct.unpack_from("<I", header)[0] == 12
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1035,4 +1035,4 @@
+                     interface.ers_writes = {}
+-                elif (hasattr(interface, "ers_storage") and active == 0x24f5b000
+-                      and turn[-1]["event"] == "ERS next service pending"):
++                elif (hasattr(interface, "ers_storage") and active == 0x2426a000
++                      and turn[-1]["event"] == "partition 27 board byte pending"):
+                     rows = interface.ers_storage
+@@ -1040,3 +1040,5 @@
+                     print("ERS_STORAGE", json.dumps(rows[:end]), flush=True)
+-                    print("ERS_READBACK", json.dumps(rows[end:]), flush=True)
++                    boundary = next(i for i, row in enumerate(rows) if row["event"] == "ERS next service pending") + 1
++                    print("ERS_READBACK", json.dumps(rows[end:boundary]), flush=True)
++                    print("ERS_SERVICES", json.dumps(rows[boundary:]), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3255,3 +3257,3 @@
+             return True
+-        if (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in ((0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
++        if (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in ((0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+                 and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
+@@ -3269,3 +3271,3 @@
+         if machine is cpu and hasattr(interface, "ip_turns"):
+-            if (task, partition, handle, operation) in ((0x2509d000, 38, 70, 152), (0x24f5b000, 35, 63, 152), (0x249f6000, 33, 107, 152), (0x23670000, 18, 50, 152)):
++            if (task, partition, handle, operation) in ((0x2426a000, 27, 75, 152), (0x2509d000, 38, 70, 152), (0x24f5b000, 35, 63, 152), (0x249f6000, 33, 107, 152), (0x23670000, 18, 50, 152)):
+                 oem_copy = (partition, 25, 144)
+@@ -3275,3 +3277,3 @@
+                 receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
+-                oem_copy = (25, {0x2509d000: 38, 0x24f5b000: 35, 0x249f6000: 33, 0x23670000: 18}[receiver], 272)
++                oem_copy = (25, {0x2426a000: 27, 0x2509d000: 38, 0x24f5b000: 35, 0x249f6000: 33, 0x23670000: 18}[receiver], 272)
+         host_copy = (machine is cpu and hasattr(interface, "endpoint_start")
+@@ -3824,2 +3826,7 @@
+             assert page_descriptor(cpu, page) == 0xc0000ff2
++            if (task, partition, pc) == (0x2426a000, 27, 0x1222c):
++                assert address == page + 0xaf and size == 1
++                events.append(dict(event="partition 27 board byte pending", task=task, pc=pc,
++                                   local=address-prefix, physical=0xc00000af, size=size))
++                return False
+             if track_smif and partition == 41 and pc == 0xcfbe0:
+@@ -4776,2 +4783,12 @@
+             copy_loads = (0x200b2fe8, 0x200b3018)
++            if (task, current, handle, operation, pc) == (0x24f5b000, inet_server, 50, 152, 0x200b3018):
++                import dhcp6_buffer
++                assert partition == 35 and access == UC_MEM_READ_UNMAPPED and size == 4 and request == inet_request
++                assert struct.unpack_from("<5I", records, 4 * 32) == (1, 7, 0x1ff000, 0xa0000, 449)
++                assert struct.unpack_from("<II", image, headers + 449 * stride + 16) == (0, 0xa0000)
++                assert pages[page] == page_descriptor(cpu, page) == 0x24e18ffe
++                dhcp6_buffer.expose_source(cpu, guest, dram, dram_base, prefix, address,
++                                           request, object_record(handle), events, ers=True)
++                kernel_pages.append(page)
++                return True
+             if dhcp6_client and current == inet_server and (handle, operation) == (80, 152) and pc == 0x200b3018:
+@@ -5432,3 +5449,3 @@
+                 if error.errno == UC_ERR_READ_UNMAPPED and events[-1]["event"] in (
+-                        "DHCPv6 child board input pending", "xeplat board input pending"):
++                        "DHCPv6 child board input pending", "xeplat board input pending", "partition 27 board byte pending"):
+                     return events
+@@ -5468,2 +5485,8 @@
+                 readings_probe.initialization_done = False
++            if not traps and task == 0x24f5b000 and hasattr(interface, "ers_writes"):
++                pause = guest.reg_read(UC_ARM_REG_PC)
++                assert pause in (0x17b7cb4, 0x1ad7f44, 0x19a7c48, 0x19a8800, 0x1abb684), hex(pause)
++                guest.emu_start(pause, 0, count=8000000 if pause == 0x17b7cb4 else 1000000)
++                events.append(dict(event="ERS parent continued slice", task=task, index=index,
++                                   pause=pause, resume=guest.reg_read(UC_ARM_REG_PC)))
+             # Allow one bounded continuation of the running BLACKBOX code, with no synthetic trap.
+@@ -5485,3 +5508,3 @@
+             resume = guest.reg_read(UC_ARM_REG_PC)
+-            if (task, handle, operation) == (0x24f5b000, 50, 152) and hasattr(interface, "ers_writes"):
++            if (task, handle, operation) == (0x24f5b000, 50, 152) and hasattr(interface, "ers_writes") and guest.reg_read(UC_ARM_REG_R3) == 0x1fece4:
+                 descriptor = guest.reg_read(UC_ARM_REG_R3)
+@@ -5491,3 +5514,2 @@
+                                    descriptor=descriptor, resume=resume, slot=object_record(handle)))
+-                return events
+             if usb is not None and not usb.handle:
+@@ -5601,3 +5623,3 @@
+             if tcpip_endpoint and xeplat_endpoint and (
+-                    (partition == 34 or syslog_phase and partition == 15) and (handle, operation) == (43, 152)
++                    (partition == 34 or syslog_phase and partition == 15 or task == 0x2426a000) and (handle, operation) == (43, 152)
+                     or track_smif and (partition, handle, operation) == (11, 46, 152)):
+@@ -7477,3 +7499,3 @@
+                         expected_priority = 199
+-                    if syslog_phase and partition in (11, 15) and blackbox_notice is not None:
++                    if syslog_phase and partition in (11, 15, 27) and blackbox_notice is not None:
+                         assert selected == blackbox_notice.receiver
+@@ -7871,2 +7893,5 @@
+                     notice = blackbox_notice.complete(cpu, selected)
++                    if partition == 27:
++                        assert task == 0x2426a000 and selected == 0x24264000
++                        notice["event"] = "partition 27 startup notice delivered"
+                     if partition == 15:
+@@ -8351,4 +8376,6 @@
+                         assert post == Receive.resolve(cpu, task, 378, 392)
+-                        client = {0x24f5b000: 0x2509d000, 0x23990000: 0x23670000, 0x24070000: 0x249f6000}[selected]
+                         tx = word(post.record + 40)
++                        client = word(tx + 32) << 9 & 0xffffffff
++                        assert (client, selected) in ((0x2509d000, 0x24f5b000), (0x23670000, 0x23990000),
++                                                     (0x249f6000, 0x24070000), (0x2426a000, 0x24070000))
+                         assert word(tx + 40) == post.record and word(client + 0x124) == tx
+@@ -8743,3 +8770,3 @@
+                         return events
+-                    if (task, handle, operation) in ((0x23990000, 93, 152), (0x249f6000, 107, 152)):
++                    if (task, handle, operation) in ((0x2426a000, 75, 152), (0x23990000, 93, 152), (0x249f6000, 107, 152)):
+                         assert word(task + 0x158) == 21 and word(task + 0x124) == request
+@@ -8779,3 +8806,3 @@
+                         return events
+-                    if (task, handle, operation) == (0x2518d000, 68, 152):
++                    if (task, handle, operation) in ((0x2518d000, 68, 152), (0x24f5b000, 96, 152)):
+                         assert selected == 0x23844000 and word(task + 0x158) == 21

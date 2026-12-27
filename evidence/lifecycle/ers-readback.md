@@ -25,13 +25,13 @@ The 2048-byte reply crosses a source page boundary after 1312 bytes. At `0x200b2
 
 ## Next boundary
 
-ERS reaches operation 152 on handle 50, slot `0x24c13f00`, descriptor `0x1fece4`. The checkpoint stops before kernel submission. Follow this service's descriptors and peer selection before admitting further transfers. No idle clock delivery occurred during readback. The last measured gap to fan timer 407 remains 41.987 simulated ms. HEALTH still awaits the power manager and initial PWM dispatch.
+ERS reaches operation 152 on handle 50, slot `0x24c13f00`, descriptor `0x1fece4`. The checkpoint stops before kernel submission. The [service continuation](ers-services.md) checks its descriptors and peer selection. No idle clock delivery occurred during readback. The last measured gap to fan timer 407 remains 41.987 simulated ms. HEALTH still awaits the power manager and initial PWM dispatch.
 
-### Exploratory lead beyond the checkpoint
+### Initial observation beyond the checkpoint
 
 A separate continuation saw a second handle 50 submission with descriptor `0x1fece8`. At kernel PC `0x200b3018` the emulator lacked a view of `0x0e2038b4` while task `0x27ffa000` was selected. With the observed ERS prefix `0x0e000000`, the local address falls in partition 35 region 4, program header 449. That region starts at `0x1ff000` with `0xa0000` bytes of memory and zero file bytes. Its source data must be checked in runtime memory.
 
-This resembles the [DHCPv6 local transfer](dhcp6-client.md). Confirm the request pairing, source length and destination before reusing that observer. These observations are outside the recorded 68 events. They do not demonstrate a network exchange.
+This resembles the [DHCPv6 local transfer](dhcp6-client.md). The later service replay verifies the request pairing, source length and destination with the extended observer. These observations are outside the recorded 68 events. They do not demonstrate a network exchange.
 
 ## Reproduce
 

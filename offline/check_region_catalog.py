@@ -16,6 +16,7 @@ VECTOR = 0x200BE5B8
 END = 0x200BE6F4
 # Expected static and runtime bounds where the two catalogs disagree.
 DIFFERENCES = {
+    "MRVIDEORAM": ((0, 0xFFF), (0x67FFB000, 0x67FFBFFF)),
     "MRSHMW": ((0, 0x7FFF), (0x67FE0000, 0x67FE7FFF)),
     "MRDVCBUF": ((0, 0xFFFF), (0x67FC0000, 0x67FCFFFF)),
     "MRDVCCRC": ((0, 0x3FFFF), (0x67F00000, 0x67F3FFFF)),
@@ -74,6 +75,8 @@ if __name__ == "__main__":
         controls.append("MREXROM")
     if "MRDVCCRC" in PHYSICAL_RESOURCES:
         controls.append("MRDVCCRC")
+    if "MRVIDEORAM" in PHYSICAL_RESOURCES:
+        controls.extend(("MRVIDEORAM", "MR800EF"))
     for name in controls:
         low, high = catalog[name]
         try:

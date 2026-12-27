@@ -68,6 +68,8 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Check [discovery registration and queue sizing](../evidence/lifecycle/discovery.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-discovery` |
 | Follow [ERS service and storage calls](../evidence/lifecycle/ers-storage.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-ers-storage` |
 | Follow [scheduled PJFS readback](../evidence/lifecycle/ers-readback.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-ers-readback` |
+| Follow [ERS IPC and nine clock deliveries](../evidence/lifecycle/ers-services.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-ers-services` |
+| Follow [console startup with a modeled zero byte](../evidence/lifecycle/console-start.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-console-start` |
 | Check [isolated PJFS command 10 dispatch](../evidence/lifecycle/ers-storage.md#isolated-command-10-dispatch) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_pjfs_command10.py .replay-cache/ilo4_277.bin` |
 | Isolate [USB diagnostic branches](../evidence/lifecycle/task-monitor.md#isolated-usb-diagnostic) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_usb_diagnostic.py .replay-cache/ilo4_277.bin` |
 

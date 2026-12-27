@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+console_start=false
+if [[ ${2:-} == --through-console-start ]]; then
+    console_start=true
+    set -- "$1" --through-ers-services
+fi
+ers_services=false
+if [[ ${2:-} == --through-ers-services ]]; then
+    ers_services=true
+    set -- "$1" --through-ers-readback
+fi
 ers_readback=false
 if [[ ${2:-} == --through-ers-readback ]]; then
     ers_readback=true
@@ -750,6 +760,12 @@ if [[ $ers_readback == true ]]; then
     cp offline/ers_command.py "$scratch/offline/qualification/"
     probes+=(ers-readback)
 fi
+if [[ $ers_services == true ]]; then
+    probes+=(ers-services)
+fi
+if [[ $console_start == true ]]; then
+    probes+=(console-start)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -939,6 +955,14 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $console_start == true ]]; then
+        PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+            "${REPLAY_PYTHON:-python3}" -B offline/check_console_byte.py "$firmware"
+        "${REPLAY_PYTHON:-python3}" -B offline/check_console_start.py "$log"
+    fi
+    if [[ $ers_services == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_ers_services.py "$log"
     fi
     if [[ $ers_readback == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_ers_readback.py "$log"
