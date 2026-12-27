@@ -21,6 +21,16 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+ip_return=false
+if [[ ${2:-} == --through-ip-return ]]; then
+    ip_return=true
+    set -- "$1" --through-board-wait
+fi
+board_wait=false
+if [[ ${2:-} == --through-board-wait ]]; then
+    board_wait=true
+    set -- "$1" --through-provider-config
+fi
 provider_config=false
 if [[ ${2:-} == --through-provider-config ]]; then
     provider_config=true
@@ -598,6 +608,13 @@ fi
 if [[ $provider_config == true ]]; then
     probes+=(provider-config)
 fi
+if [[ $board_wait == true ]]; then
+    probes+=(board-wait)
+    cp offline/board_wait.py "$scratch/offline/qualification/"
+fi
+if [[ $ip_return == true ]]; then
+    probes+=(ip-return)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -767,6 +784,14 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $ip_return == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_ip_return.py "$log"
+    fi
+    if [[ $board_wait == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_board_wait.py "$log"
+        PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
+            "${REPLAY_PYTHON:-python3}" -B offline/check_board_word.py "$firmware"
     fi
     if [[ $provider_config == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_provider_config.py "$log"

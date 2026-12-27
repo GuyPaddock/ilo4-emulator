@@ -1,0 +1,132 @@
+--- a/offline/qualification/cold_startup_peers.py
++++ b/offline/qualification/cold_startup_peers.py
+@@ -14,4 +14,4 @@
+ SVCSILO_PLATFORM_VIEWS = {0x1f14000: 0xd1000000, 0x1f00000: 0x80000000}
+-SVCSILO_PLATFORM_READS = {0x11824: 0xd1000012, 0x11834: 0xd1000010, 0x11844: 0x80000073}
+-SVCSILO_PLATFORM_WRITES = {0x11830: 0xd1000012, 0x1183c: 0xd1000010, 0x1184c: 0x80000073}
++SVCSILO_PLATFORM_READS = {0x126dc: 0xd1000010, 0x11824: 0xd1000012, 0x11834: 0xd1000010, 0x11844: 0x80000073}
++SVCSILO_PLATFORM_WRITES = {0x126f4: 0xd1000010, 0x11830: 0xd1000012, 0x1183c: 0xd1000010, 0x1184c: 0x80000073}
+ SVCSILO_BOARD_COUNTER_READS = {
+@@ -94,3 +94,6 @@
+             previous = self.samples[address]
+-            assert value == {0xd1000012: 1, 0xd1000010: previous & 0xfb, 0x80000073: previous & 0xbf}[address]
++            if pc == 0x126f4:
++                assert task == 0x240bc000 and value == previous | 8
++            else:
++                assert value == {0xd1000012: 1, 0xd1000010: previous & 0xfb, 0x80000073: previous & 0xbf}[address]
+             self.samples[address] = value
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -7,2 +7,3 @@
+ import media_boot
++import board_wait
+ import linecache
+@@ -804,3 +805,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "config_turns"):
++        if hasattr(interface, "reset_turns"):
++            interface.reset_turns.extend(turn)
++        elif hasattr(interface, "config_turns"):
+             interface.config_turns.extend(turn)
+@@ -926,5 +929,9 @@
+                     interface.config_turns = []
+-                elif (hasattr(interface, "config_turns") and active == 0x24115000
++                elif (hasattr(interface, "config_turns") and not hasattr(interface, "reset_turns") and active == 0x24115000
+                       and turn[-1]["event"] == "partition 26 filesystem header and path delivered"):
+                     print("PROVIDER_CONFIG", json.dumps(interface.config_turns), flush=True)
++                    interface.reset_turns = []
++                elif (hasattr(interface, "reset_turns") and active == 0x24115000
++                      and turn[-1]["event"] == "idle clock delivery" and turn[-1]["operation"] == 98):
++                    print("BOARD_WAIT", json.dumps(interface.reset_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -2907,3 +2914,5 @@
+         if physical == 0xc0000000:
+-            if followup and task == 0x240a0000:
++            if hasattr(interface, "reset_turns") and task == board_wait.PARENT and pc == 0x126c8:
++                assert (offset, size) == (2, 1)
++            elif followup and task == 0x240a0000:
+                 assert (pc, offset, size) in ((0x10498, 0x62, 2), (0x104bc, 0x50, 4), (0x4578c, 0x88, 4), (0x45790, 0x8c, 4))
+@@ -2925,3 +2934,6 @@
+         pc = machine.reg_read(UC_ARM_REG_PC)
+-        if physical == 0xc0000000:
++        if hasattr(interface, "reset_turns") and task == board_wait.PARENT and pc == 0x126d4:
++            assert (physical, offset, size) == (0xc0000000, 2, 1)
++            assert value == (cpu.mem_read(physical + offset, 1)[0] & 0xcf) | 0x10
++        elif physical == 0xc0000000:
+             assert (pc, offset, size, value) in (
+@@ -3606,2 +3618,6 @@
+             perstat.map_registers(cpu, guest, task, page, prefix, access, events)
++            return True
++        if (hasattr(interface, "reset_turns") and machine is guest and partition == 25
++                and task == board_wait.REQUEST and page == prefix + 0x1f10000):
++            board_wait.map_request(cpu, guest, prefix, page, address, access, size, events)
+             return True
+@@ -6279,2 +6295,4 @@
+                 seconds, fraction = struct.unpack("<2I", guest.mem_read(prefix + packet, 8))
++                if hasattr(interface, "reset_turns") and task == board_wait.PARENT and handle == 49:
++                    interval_q32 = 120 << 32
+                 assert (seconds << 32) + fraction == interval_q32 and guest.mem_read(prefix + packet + 28, 4) == struct.pack("<I", 2)
+@@ -6288,4 +6306,8 @@
+                     prior_owner = word(candidate + 32)
+-                    assert (prior_depth, prior_owner) == (0, 0) or (
+-                        reload_timing and partition == 29 and prior_owner == task and 0 < prior_depth < 0xfffffffe)
++                    counting = hasattr(interface, "reset_turns") and task == board_wait.PARENT and handle == 171
++                    if counting:
++                        assert (candidate, prior_depth, prior_owner) == (0x240b9d40, 1, 0)
++                    else:
++                        assert (prior_depth, prior_owner) == (0, 0) or (
++                            reload_timing and partition == 29 and prior_owner == task and 0 < prior_depth < 0xfffffffe)
+             if (not acquired_semaphore and operation == 153
+@@ -6713,2 +6735,9 @@
+                                        slot=slot, state=4, operation=operation))
++                elif (hasattr(interface, "reset_turns") and task == 0x24115000
++                      and (partition, handle, operation) == (26, 112, 98)):
++                    slot = object_record(handle)
++                    assert word(slot) == handle << 6 | 6 and word(slot + 16) == task
++                    assert word(task + 0x158) == 5 and word(task + 0xc8) == 7
++                    assert bytes(cpu.mem_read(word(task + 0xc4), 7)) == b"autodet"
++                    events.append(dict(event="autodet suspended", task=task, state=5, handle=handle))
+                 elif (domains and (partition, handle, operation) == (11, 4, 98)
+@@ -7045,2 +7074,6 @@
+                         expected_priority = 10
++                    if (hasattr(interface, "reset_turns") and task == board_wait.PARENT
++                            and operation == 54 and handle in board_wait.CHILDREN):
++                        assert ready_tasks[selected] == 25
++                        expected_priority = board_wait.activated(cpu, handle, object_record(handle), selected, entry, events)
+                     if selected == perstat.LOGGER:
+@@ -7472,2 +7505,6 @@
+                                        entry=entry, priority=priority))
++                    return events
++                if (hasattr(interface, "reset_turns") and task == board_wait.PARENT
++                        and operation == 54 and handle in board_wait.CHILDREN):
++                    assert selected == board_wait.CHILDREN[handle][0] and word(task) == 0
+                     return events
+@@ -8021,2 +8058,11 @@
+                                 return events
++                        if (hasattr(interface, "reset_turns") and task == board_wait.REQUEST
++                                and (partition, handle, operation) == (25, 358, 153)):
++                            from chif_handler import device_wait
++                            driver = word(word(object_record(handle) + 32) + 28)
++                            assert driver == 0x200f0cb8 and word(driver + 0x44) == 11
++                            assert bytes(cpu.mem_read(word(driver + 0x40), 11)) == b"IODIOPFAULT"
++                            events.append(device_wait(cpu, task, selected, object_record(handle), handle=358,
++                                                      driver=driver, priority=190, event="request device wait"))
++                            return events
+                         if track_smif and (partition, handle, operation) == (11, 131, 153):
+@@ -8357,3 +8403,3 @@
+                 depth, owner = struct.unpack("<2I", cpu.mem_read(acquired_semaphore + 28, 8))
+-                assert (depth, owner) == (prior_depth + 1, task)
++                assert (depth, owner) == ((0, 0) if counting else (prior_depth + 1, task))
+                 owner_name = "xeplat" if is_cold_platform_task else filename.removesuffix(".elf")
+@@ -8657,2 +8703,11 @@
+                                        record=record, request_handle=handle, child_handle=output, link=link))
++                elif (hasattr(interface, "reset_turns") and task == board_wait.PARENT
++                      and (operation, handle, output) == (59, 61, 49)):
++                    record, timer = object_record(handle), object_record(output)
++                    assert word(record) == handle << 6 | 5 and word(timer) == output << 6 | 7
++                    assert word(record + 40) == 127 and word(timer + 12) == record
++                    assert word(record + 60) & ~3 == timer + 12 and word(timer + 48) == 0x200ef33c
++                    deadline = q32(cpu, timer + 32)
++                    assert deadline - q32(cpu, 0x200ef3dc) == 120 << 32
++                    events.append(dict(event="parent timer posted", record=record, target=timer, deadline=deadline))
+                 elif (reload_timing and operation == 59 and word(object_record(output)) & 63 == 9

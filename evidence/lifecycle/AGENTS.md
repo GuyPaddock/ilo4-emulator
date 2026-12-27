@@ -30,6 +30,8 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - For the [second log publication](second-log.md), compare each page with its most recent producer or consumer. Check the prepared and published page separately. Preserve same-partition descriptor checks.
 - Tie [configuration readback](provider-config.md) to the submitted bytes, each caller’s destination and the registered service objects. A simulated file cannot establish the physical configuration.
 - Keep shared fixture hashes separate from the manifest of original captures.
+- For [board waits](board-wait.md), separate retained register changes from discarded stores. Match scheduled device references to their driver and blocked task. An isolated argument check cannot establish a device completion.
+- For [IP-to-ROM](ip-return.md), verify the earlier network endpoint, both transfer records and retained GPIO byte. A local service response cannot establish an external connection.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed idle delivery. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

@@ -1,0 +1,114 @@
+--- a/offline/qualification/network_message.py
++++ b/offline/qualification/network_message.py
+@@ -39,3 +39,6 @@
+         assert operation in (152, 59, 66)
+-        assert task == word(cpu, 0x203B5B4C)
++        if task == 0x2407c000 and operation == 152:
++            assert word(cpu, 0x203B5B4C) == receiver == 0x2250f000
++        else:
++            assert task == word(cpu, 0x203B5B4C)
+         assert task == (receiver if queued else sender)
+--- a/offline/qualification/eeprom_queue.py
++++ b/offline/qualification/eeprom_queue.py
+@@ -83,3 +83,3 @@
+     """Confirm a late reference shares the endpoint already used by other clients."""
+-    assert (task, handle) in ((0x2411B000, 137), (0x2477F000, 109), (0x2256E000, 79))
++    assert (task, handle) in ((0x2411B000, 137), (0x2477F000, 109), (0x2256E000, 79), (0x2407C000, 338))
+     assert address == cpu.reg_read(UC_ARM_REG_R9) and access == UC_MEM_READ_UNMAPPED and size == 4
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -655,2 +655,4 @@
+                               and r["task"] == provider and (r["name"] in ("LogMsgSvcTask", "LicenseTicker")
++                              or hasattr(interface, "ip_turns") and active == 0x2407c000
++                              and (r["name"], r["handle"], r["priority"]) == ("IP->ROM", 330, 10)
+                               or interface is not None and interface.inet_start is not None and active == 0x240a0000
+@@ -805,3 +807,5 @@
+         events.extend(turn)
+-        if hasattr(interface, "reset_turns"):
++        if hasattr(interface, "ip_turns"):
++            interface.ip_turns.extend(turn)
++        elif hasattr(interface, "reset_turns"):
+             interface.reset_turns.extend(turn)
+@@ -936,2 +940,6 @@
+                     print("BOARD_WAIT", json.dumps(interface.reset_turns), flush=True)
++                    interface.ip_turns = []
++                elif (hasattr(interface, "ip_turns") and active == 0x2407c000
++                      and turn[-1]["event"] == "svcsILO filesystem header and path delivered"):
++                    print("IP_RETURN", json.dumps(interface.ip_turns), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3096,3 +3104,3 @@
+         if (machine is cpu and (polling and (partition, handle, operation) == (26, 137, 152)
+-                                or followup and (partition, handle, operation) in ((31, 109, 152), (3, 79, 152)))
++                                or followup and (partition, handle, operation) in ((31, 109, 152), (3, 79, 152), (25, 338, 152)))
+                 and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a0):
+@@ -3334,3 +3342,4 @@
+                         if getattr(interface, "ip_gpio", False):
+-                            assert (gpio.board_byte, value) == (0x80, 0xa0)
++                            expected = (0xa0, 0x80) if hasattr(interface, "ip_turns") else (0x80, 0xa0)
++                            assert (gpio.board_byte, value) == expected
+                         else:
+@@ -3872,4 +3881,17 @@
+             return True
+-        idle_file = (followup and machine is cpu and filesystem_path is not None and task == 0x240a0000
++        idle_file = (followup and machine is cpu and filesystem_path is not None and task in (0x240a0000, 0x2407c000)
+                      and (partition, handle, operation) == (25, 50, 152) and current == 0x22d3f000)
++        if idle_file and task == 0x2407c000 and address == prefix + 0x51ef4:
++            assert current == waiting_receive.worker and access == UC_MEM_READ_UNMAPPED and size == 4
++            assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b3018
++            client = runtime_filesystem_sends[-1]
++            assert (client.task, client.request, client.descriptor) == (task, request, local)
++            assert struct.unpack_from("<2I", client.page, local % 4096 + 20) == (address - prefix, 20)
++            descriptor = page_descriptor(cpu, page)
++            physical = descriptor & ~4095
++            assert descriptor & 4095 == 0xaae and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++            assert bytes(cpu.mem_read(physical + address % 4096, 20)) == client.path == b"i:/vol0/cfg/ilo.bin\0"
++            cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
++            kernel_pages.append(page)
++            return True
+         if idle_file and address == prefix + local:
+@@ -3881,3 +3903,3 @@
+             assert word(request + 40) == waiting_receive.request and word(waiting_receive.request + 40) == request
+-            assert word(request + 36) == local and client.header[0] == 4
++            assert word(request + 36) == local and (client.header[0] == 4 if task == 0x240a0000 else client.header[0] in (8,12,9))
+             assert page_descriptor(cpu, page) == client.physical | 0xffe
+@@ -3887,3 +3909,3 @@
+             kernel_pages.append(page)
+-            events.append(dict(event="IdleTask source during PJFS dispatch", task=task, worker=current,
++            events.append(dict(event="IP to ROM source during PJFS dispatch" if task == 0x2407c000 else "IdleTask source during PJFS dispatch", task=task, worker=current,
+                                descriptor=local, request=request, receiver=waiting_receive.request,
+@@ -4730,3 +4752,3 @@
+             if partition in (25, 47):
+-                label = "iLOService queue page fill" if task == 0x240a6000 else (
++                label = "OEM queue page fill" if task == 0x24074000 else "iLOService queue page fill" if task == 0x240a6000 else (
+                     "log queue private page fill" if partition == 25 else "NVDIMM private page fill")
+@@ -5601,3 +5623,3 @@
+                                                   prefix, (source, handle), 0x6000)
+-            if syslog_phase and operation == 21 and (task == 0x240a6000 and handle == 69 or smif is not None and task == smif.worker or following_gpio and partition == 33 or partition == 37 or (
++            if syslog_phase and operation == 21 and (task == 0x24074000 and handle == 388 or task == 0x240a6000 and handle == 69 or smif is not None and task == smif.worker or following_gpio and partition == 33 or partition == 37 or (
+                     usb_phase and partition in (2, 4, 31, 36, 47)
+@@ -5718,3 +5740,3 @@
+                     command, path_length = 8, header[15]
+-                    late_config = hasattr(interface, "after_media") and task in (0x240bc000, 0x24088000)
++                    late_config = hasattr(interface, "after_media") and task in (0x240bc000, 0x24088000, 0x2407c000)
+                     assert path_length in {len(path) for path in PROVIDER_FILES} or (late_config and path_length == 20)
+@@ -6565,3 +6587,4 @@
+                     assert service_copy.receiver == 0x23240000
+-                    assert service_copy.payload == bytes.fromhex("e10d00000020000004000000")
++                    mask = 0x20 if hasattr(interface, "ip_turns") else 0x2000
++                    assert service_copy.payload == struct.pack("<3I", 0xde1, mask, 4)
+                     events.append(dict(event="IP to ROM GPIO request", task=task, payload=service_copy.payload.hex()))
+@@ -8692,3 +8715,3 @@
+                 from provider_receive import observe_result
+-                if (task, operation, handle, output) in ((0x240a6000, 59, 154, 136), (0x240a6000, 59, 226, 205)):
++                if (task, operation, handle, output) in ((0x240a6000, 59, 154, 136), (0x240a6000, 59, 226, 205), (0x24074000, 59, 386, 379)):
+                     record, link = object_record(handle), object_record(output)
+@@ -8713,3 +8736,3 @@
+                 elif (reload_timing and operation == 59 and word(object_record(output)) & 63 == 9
+-                      and (task == 0x240ac000 or (task == 0x240a6000 and (handle, output) in ((59, 57), (229, 294))))):
++                      and ((task, handle, output) in ((0x24074000, 377, 376), (0x24074000, 391, 390)) or task == 0x240ac000 or (task == 0x240a6000 and (handle, output) in ((59, 57), (229, 294))))):
+                     # A semaphore receive uses a request record, but cannot serve endpoint clients.
+@@ -8722,3 +8745,3 @@
+                     assert word(record + 52) == word(record + 56) == 0
+-                    label = "iLOService semaphore receive" if task == 0x240a6000 else "log queue semaphore receive"
++                    label = "OEM semaphore receive" if task == 0x24074000 else "iLOService semaphore receive" if task == 0x240a6000 else "log queue semaphore receive"
+                     events.append(dict(event=label, task=task, handle=handle,

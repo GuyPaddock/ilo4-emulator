@@ -75,6 +75,8 @@ REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-media-set
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-second-log
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-config
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-board-wait
+REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-ip-return
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-chif-handler
 ```
 
@@ -224,4 +226,4 @@ Use `--through-perstat` and `--through-perstat-high` for the [logger comparison]
 
 Use `--through-media` and `--through-media-set` for [scheduled embedded-media startup](media-boot.md) after the zero PERSTAT sample. Check both saved traces with `python3 -B offline/check_media_boot.py`.
 
-The clear branch continues through [log publication](second-log.md) with `--through-second-log` and [configuration readback](provider-config.md) with `--through-provider-config`. The archived checks are `python3 -B offline/check_second_log.py` and `python3 -B offline/check_provider_config.py`. Run `python3 -B offline/check_fan_deadline.py` for the remaining simulated interval at the last recorded idle delivery.
+The clear branch continues through [log publication](second-log.md) with `--through-second-log` and [configuration readback](provider-config.md) with `--through-provider-config`. The archived checks are `python3 -B offline/check_second_log.py` and `python3 -B offline/check_provider_config.py`. Use `--through-board-wait` for [the device wait](board-wait.md) or `--through-ip-return` for [the returning network client](ip-return.md). Check the recordings with `python3 -B offline/check_board_wait.py` and `python3 -B offline/check_ip_return.py`. Run `python3 -B offline/check_fan_deadline.py` for the remaining simulated interval at the last recorded idle delivery.

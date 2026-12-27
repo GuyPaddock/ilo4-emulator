@@ -42,6 +42,8 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Scheduled embedded-media startup](media-boot.md) | Compare [clear](media-boot-clear.ndjson.gz) and [set](media-boot-set.ndjson.gz) after zero PERSTAT. |
 | [Second log publication](second-log.md) | Match the [six shared pages](second-log.ndjson.gz) to their previous publishers and readers. |
 | [Configuration round trip](provider-config.md) | Check the [partition 26 exchange](provider-config.ndjson.gz), file submission and three returned buffers. |
+| [Board waits](board-wait.md) | Follow [three children and autodet](board-wait.ndjson.gz) through the next idle delivery. |
+| [IP-to-ROM return](ip-return.md) | Match the [network and GPIO transfers](ip-return.ndjson.gz) before the configuration request. |
 
 ## Check the saved runs
 
@@ -80,7 +82,9 @@ python3 -B offline/check_perstat.py
 python3 -B offline/check_media_boot.py
 python3 -B offline/check_second_log.py
 python3 -B offline/check_provider_config.py
+python3 -B offline/check_board_wait.py
+python3 -B offline/check_ip_return.py
 python3 -B offline/check_fan_deadline.py
 ```
 
-To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers`, `--through-fan-startup`, `--through-fan-retry`, `--through-eeprom-queue`, `--through-eeprom-cycles`, `--through-worker-delays`, `--through-dhcp6-client`, `--through-client-timers`, `--through-ers-wait` and `--through-eeprom-return` for the later polls. The [service checkpoints](ilo-client.md) continue through `--through-ilo-client` and [host publication](host-service.md) with `--through-host-service`. Use `--through-host-monitors` for the subsequent host suspension. The [PERSTAT commands](perstat.md) follow both register samples. The [media runs](media-boot.md) continue from zero with `--through-media` or `--through-media-set`. The clear path continues with `--through-second-log` and `--through-provider-config`. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.
+To execute the ARM code, follow [offline setup](../../offline/README.md) and run the retry clock script with `--through-gpio-queue`, `--through-gpio-index`, `--through-gpio-reply`, `--through-gpio-peer`, `--through-gpio-second`, `--through-gpio-scan` or one of the PECI checkpoints (`--through-peci-start`, `--through-peci-clients`, `--through-peci-wait`, `--through-peci-timeout`, `--through-peci-domains`), followed by `--through-thermal-workers`, `--through-fan-startup`, `--through-fan-retry`, `--through-eeprom-queue`, `--through-eeprom-cycles`, `--through-worker-delays`, `--through-dhcp6-client`, `--through-client-timers`, `--through-ers-wait` and `--through-eeprom-return` for the later polls. The [service checkpoints](ilo-client.md) continue through `--through-ilo-client` and [host publication](host-service.md) with `--through-host-service`. Use `--through-host-monitors` for the subsequent host suspension. The [PERSTAT commands](perstat.md) follow both register samples. The [media runs](media-boot.md) continue from zero with `--through-media` or `--through-media-set`. The clear path continues with `--through-second-log`, `--through-provider-config`, `--through-board-wait` and `--through-ip-return`. A matching trace reproduces behavior with the specified inputs. The synthetic register values remain unverified on physical hardware.

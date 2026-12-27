@@ -13,7 +13,7 @@ The 18-byte file originated inside this replay. It cannot establish the configur
 
 ## Time to the next fan retry
 
-The [deadline check](../../offline/check_fan_deadline.py) follows the last blocked fan wait in [the EEPROM return trace](eeprom-return.ndjson.gz) across 11 saved traces on the zero PERSTAT and clear media branch. After a failed `pwrmgr_api` lookup, task `0x229ee000` arms timer 407 for 125 simulated ms. Its deadline is 555,480,219,314 in Q32 units. The last recorded idle delivery reports 555,338,601,357. The difference is 141,617,957 units, or **32.973 simulated ms**.
+The [deadline check](../../offline/check_fan_deadline.py) follows the last blocked fan wait in [the EEPROM return trace](eeprom-return.ndjson.gz) across the first 11 saved traces on the zero PERSTAT and clear media branch. After a failed `pwrmgr_api` lookup, task `0x229ee000` arms timer 407 for 125 simulated ms. Its deadline is 555,480,219,314 in Q32 units. The last recorded idle delivery reports 555,338,601,357. The difference is 141,617,957 units, or **32.973 simulated ms**.
 
 There is no recorded intervening fan selection or rearm. This measures the gap at that clock observation. It cannot predict actual dispatch latency, how many tasks will run first or whether the next lookup will succeed.
 
@@ -27,10 +27,8 @@ python3 -B offline/check_fan_deadline.py
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-provider-config
 ```
 
-A fresh cold start from an extracted bundle reproduced all 654 configuration events, the preceding 1,653 log events and the earlier startup checks. The deadline calculation runs separately against the saved traces.
+A fresh cold start from an extracted bundle reproduced all 654 configuration events, the preceding 1,653 log events and the earlier startup checks. The deadline calculation now includes the [two later intervals](ip-return.md).
 
-## Beyond the recording
+## Continuation
 
-The next observed partition 25 load is a byte at `0xc0000002` from PC `0x126c8`. A separate exploratory continuation used zero from the simulated board page, recorded a store of `0x10` without modeling hardware effects and retained a change from zero to eight at `0xd1000010`. Three priority-190 children preempted the parent. `Reset-VFS sync` and `RESET ILO` blocked on semaphores 341 and 339. `rstreq` reached an unsupported word read at `0xc00000b4` from PC `0x125f4`. No reset was established. These observations used temporary instrumentation outside the packaged replay.
-
-The next step is to verify those register inputs, child objects and waits together before advancing the scheduler. The power manager and initial PWM dispatch remain outstanding.
+The [board replay](board-wait.md) follows the three priority-190 children and the partition 26 suspension. The [IP-to-ROM replay](ip-return.md) continues through the next network and GPIO calls and the request to reopen the configuration file.
