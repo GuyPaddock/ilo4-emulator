@@ -21,6 +21,24 @@ stack_poll=false
 log_open=false
 log_queue=false
 adr=false
+listener_budget=false
+if [[ ${2:-} == --through-listener-budget ]]; then
+    listener_budget=true
+    set -- "$1" --through-listener-clock
+fi
+listener_workers=false
+if [[ ${2:-} == --through-listener-workers ]]; then
+    listener_workers=true
+    set -- "$1" --through-listener-clock
+fi
+listener_clock=false
+if [[ ${2:-} == --through-listener-clock || ${2:-} == --through-listener-frozen ]]; then
+    listener_clock=true
+    export REPLAY_LISTENER_CLOCK=tick
+    if [[ $listener_budget == true ]]; then export REPLAY_LISTENER_CLOCK=budget; fi
+    if [[ $2 == --through-listener-frozen ]]; then export REPLAY_LISTENER_CLOCK=frozen; fi
+    set -- "$1" --through-console-workers
+fi
 console_workers=false
 if [[ ${2:-} == --through-console-workers ]]; then
     console_workers=true
@@ -775,6 +793,15 @@ if [[ $console_workers == true ]]; then
     cp offline/console_workers.py "$scratch/offline/qualification/"
     probes+=(console-workers)
 fi
+if [[ $listener_clock == true ]]; then
+    probes+=(listener-clock)
+fi
+if [[ $listener_budget == true ]]; then
+    probes+=(listener-budget)
+fi
+if [[ $listener_workers == true ]]; then
+    probes+=(listener-workers)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -964,6 +991,12 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_host_monitors.py "$log"
         PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
             "${REPLAY_PYTHON:-python3}" -B offline/check_region_catalog.py "$firmware"
+    fi
+    if [[ $listener_workers == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_listener_workers.py "$log"
+    fi
+    if [[ $listener_clock == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_listener_clock.py "$REPLAY_LISTENER_CLOCK" "$log"
     fi
     if [[ $console_workers == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_console_workers.py "$log"

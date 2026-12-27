@@ -1,0 +1,277 @@
+--- a/offline/qualification/dhcp6_buffer.py
++++ b/offline/qualification/dhcp6_buffer.py
+@@ -13,6 +13,11 @@
+ def expose_source(cpu: Uc, guest: Uc, dram, base: int, prefix: int, address: int,
+-                  sender: int, endpoint: int, events: list, *, ers=False) -> None:
++                  sender: int, endpoint: int, events: list, *, ers=False, listener=False) -> None:
+     """Expose one guest page read-only and witness each kernel store."""
+     receiver = word(cpu, sender + 40)
+-    if ers:
++    if listener:
++        assert (sender, receiver) == (0x2575F8C0, 0x26380040)
++        assert endpoint == 0x2575FB40 and word(cpu, receiver + 36) == 0x20593DC8
++        handle, cursor, source, length = 227, 0x543C20, 0x3B6C20, 28
++        target, expected = 0x20594214, 0x25553C20
++    elif ers:
+         assert (sender, receiver) == (0x24C13300, 0x2637A280)
+@@ -47,3 +52,3 @@
+         assert machine.mem_read(destination, length) == machine.mem_read(physical, length) == data
+-        events.append(dict(event="ERS buffer copied" if ers else "DHCPv6 buffer copied", request=sender, receiver=receiver,
++        events.append(dict(event="listener buffer copied" if listener else "ERS buffer copied" if ers else "DHCPv6 buffer copied", request=sender, receiver=receiver,
+                            address=address, physical=physical, destination=destination, stores=stores))
+--- a/offline/qualification/ers_command.py
++++ b/offline/qualification/ers_command.py
+@@ -35,3 +35,3 @@
+         if pc == 0x138e4:
+-            assert read(worker) == context and read(header + 60) == 20
++            assert read(worker) == context and read(header + 60) in (20, 25)
+             events.append(dict(event="PJFS command 10 entry", task=task, worker_record=worker,
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -71,3 +71,3 @@
+             assert command in runtime_commands[count] or (
+-                task, local, count, command) == (0x24F5B000, 0x1FECFC, 0, 10)
++                task, local, count, command) in ((0x24F5B000, 0x1FECFC, 0, 10), (0x25748000, 0x542374, 0, 10))
+         if count == 0:
+@@ -215,3 +215,7 @@
+             if index == 4:
+-                assert dest % 4096 <= 4096 - size
++                if dest % 4096 + size > 4096:
++                    assert (client.task, client.descriptor, dest, size) == (0x25748000, 0x541ecc, 0x541ffc, 16)
++                    assert word(cpu, client.task + 0x1ec) <= dest <= word(cpu, client.task + 0x1f0) - size
++                    assert (dest + 4) in client.buffers
++                    assert client.buffers[dest + 4][0] != client.physical
+                 if dest // 4096 != client.descriptor // 4096:
+@@ -290,3 +294,9 @@
+             local = address & 0x1ffffff
+-            if local == self.header_dest:
++            if self.header_dest == 0x541ffc and local == 0x542000:
++                assert pc == 0x200b301c and self.mapped == 2
++                assert client.task == 0x25748000 and not self.resumed and word(cpu, 0x203b5b4c) == receive.worker
++                assert word(cpu, client.request + 40) == receive.request
++                assert word(cpu, receive.request + 40) == client.request
++                assert cpu.mem_read(client.physical + 4092, 4) == self.after_header[client.physical][-4:]
++            elif local == self.header_dest:
+                 assert not self.resumed and word(cpu, 0x203b5b4c) == receive.worker
+@@ -321,3 +331,3 @@
+         for address, (physical, _) in client.buffers.items():
+-            if (address <= self.header_dest < address + 4096 and not self.resumed or
++            if (address < self.header_dest + 16 and self.header_dest < address + 4096 and not self.resumed or
+                     self.final_length and address < client.destination + self.final_length and address + 4096 > client.destination):
+@@ -336,2 +346,5 @@
+                       status=0, first_bytes=16, second_bytes=self.final_length, resume=client.resume)
++        if self.header_dest == 0x541ffc:
++            result.update(header=self.header_dest, first_part=4, second_part=12,
++                          header_page=client.physical, next_page=client.buffers[0x542000][0])
+         if (client.task, client.descriptor) in ((0x240BC000, 376244), (0x24088000, 961636), (0x2407C000, 1006088)) and self.final_length:
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -205,3 +205,3 @@
+             from initial_task_services import page_descriptor
+-            nested_only = (returns_object and (partition in (8, 34) and name == "smif_service" or (task, partition, name) in ((0x23490000, 15, "NetworkService"), (0x23844000, 19, "secmgr_config")))
++            nested_only = (returns_object and (partition in (8, 34) and name == "smif_service" or (task, partition, name) in ((0x25748000, 40, "IODNETCFG"), (0x23490000, 15, "NetworkService"), (0x23844000, 19, "secmgr_config")))
+                            and second - 4096 <= payload <= second - length and second <= nested <= second + 4080)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1042,5 +1042,4 @@
+                 elif (hasattr(interface, "ers_storage") and active == 0x25748000
+-                      and (turn[-1]["event"] == "listener frozen clock boundary"
+-                           or turn[-1]["event"] == "partition 40 filesystem header and path delivered"
+-                           and turn[-1]["descriptor"] == 0x541ecc)):
++                      and turn[-1]["event"] == "native semaphore wait on unowned object"
++                      and turn[-1]["handle"] == 315):
+                     rows = interface.ers_storage
+@@ -1057,4 +1056,8 @@
+                     print("CONSOLE_WORKERS", json.dumps(rows[shared:last]), flush=True)
+-                    label = "LISTENER_FROZEN" if turn[-1]["event"] == "listener frozen clock boundary" else "LISTENER_CLOCK"
+-                    print(label, json.dumps(rows[last:]), flush=True)
++                    split = next(i for i, row in enumerate(rows) if row["event"] == "partition 40 filesystem header and path delivered"
++                                 and row["descriptor"] == 0x541ecc) + 1
++                    print("LISTENER_CLOCK", json.dumps(rows[last:split]), flush=True)
++                    metadata = [{k: v for k, v in r.items() if k not in ("before", "after", "payload_hex", "reply_hex")}
++                                for r in rows[split:]]
++                    print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+@@ -3090,2 +3093,4 @@
+     inet_request = 0
++    listener_cursor = 0
++    listener_done = None
+     shared_fyi = FyiRegion.board_bounds(cpu) if has_shared_boot_fyi else None
+@@ -3104,3 +3109,3 @@
+         nonlocal usb
+-        nonlocal event_copy, service_copy, transfer_stores, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
++        nonlocal listener_cursor, listener_done, event_copy, service_copy, transfer_stores, first_write, copy_destination, sram_read, inet_request, rom_payload, rom_rx, rom_phys
+         nonlocal rom_expected
+@@ -4806,3 +4811,3 @@
+                 and (partition in (8, 34) and resource_lookup.name == "smif_service"
+-                     or (partition, task, resource_lookup.name) in ((15, 0x23490000, "NetworkService"), (19, 0x23844000, "secmgr_config")))):
++                     or (partition, task, resource_lookup.name) in ((40, 0x25748000, "IODNETCFG"), (15, 0x23490000, "NetworkService"), (19, 0x23844000, "secmgr_config")))):
+             lookup = resource_lookup
+@@ -4850,2 +4855,52 @@
+             copy_loads = (0x200b2fe8, 0x200b3018)
++            if (task, current, handle, operation, pc) == (0x25748000, inet_server, 316, 60, 0x200b2fe8):
++                assert inet_request == object_record(handle) and word(inet_request + 36) == listener_cursor + 32
++                assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == prefix + 0x3cdfc4
++                assert machine.reg_read(UC_ARM_REG_R1) == address and machine.reg_read(UC_ARM_REG_LR) == 0x200a7558
++                pte = page_descriptor(cpu, page)
++                physical = pte & ~4095
++                assert pages[page] == pte == 0x2556bffe and guest.mem_read(page, 4096) == cpu.mem_read(physical, 4096)
++                assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
++                assert listener_done is None
++                destination = machine.reg_read(UC_ARM_REG_R0)
++                receiver = word(inet_request + 40)
++                assert receiver == 0x26380040 and word(receiver + 40) == inet_request
++                assert struct.unpack("<4I", cpu.mem_read(word(receiver + 36), 16)) == (17, destination, 9216, 0)
++                before = bytes(guest.mem_read(page, 4096))
++                data = before[-60:]
++                writes = []
++                copied = []
++
++                def check_listener_copy(m, pc, size, ctx):
++                    assert m.mem_read(destination, 60) == data
++                    copied.append(pc)
++                    m.hook_del(done_listener)
++
++                def observe_return(m, access, ptr, size, value, ctx):
++                    assert copied and address <= ptr <= address + 56 and size == 4
++                    writes.append(ptr - address)
++
++                def finish_listener(pending):
++                    cpu.hook_del(observer)
++                    assert copied == [0x200a7558]
++                    assert cpu.mem_read(physical, 4096 - 60) == before[:-60]
++                    assert writes == ([] if pending else list(range(0, 60, 4)))
++                    if pending:
++                        assert cpu.mem_read(physical + 4096 - 60, 60) == data
++                    events.append(dict(event="listener asynchronous transfer", task=task, handle=handle,
++                                       request=inet_request, physical=physical, length=60, stores=len(writes)))
++
++                done_listener = cpu.hook_add(UC_HOOK_CODE, check_listener_copy, begin=0x200a7558, end=0x200a7558)
++                observer = cpu.hook_add(UC_HOOK_MEM_WRITE, observe_return, begin=page, end=page + 4095)
++                listener_done = finish_listener
++                cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + physical - dram_base)
++                kernel_pages.append(page)
++                return True
++            if task == 0x25748000 and current == inet_server and handle == 227 and pc == 0x200b3018:
++                import dhcp6_buffer
++                assert partition == 40 and access == UC_MEM_READ_UNMAPPED and size == 4 and request == inet_request
++                assert (handle, operation) == (227, 152) and pages[page] == page_descriptor(cpu, page) == 0x25553ffe
++                dhcp6_buffer.expose_source(cpu, guest, dram, dram_base, prefix, address, request, object_record(handle), events, listener=True)
++                kernel_pages.append(page)
++                return True
+             if (task, current, handle, operation, pc) == (0x24f5b000, inet_server, 50, 152, 0x200b3018):
+@@ -4985,3 +5040,3 @@
+                 receiver = machine.reg_read(UC_ARM_REG_R6)
+-                if ((task, handle) == (0x23490000, 308) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60:
++                if ((task, handle) in ((0x25748000, 316), (0x23490000, 308)) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60:
+                     assert sender == object_record(handle) and word(sender) == handle << 6 | 5
+@@ -4998,4 +5053,11 @@
+                     if operation == 60:
+-                        assert (task, handle) == (0x23490000, 308) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)
+-                        if task == 0x23490000:
++                        assert (task, handle) in ((0x25748000, 316), (0x23490000, 308)) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)
++                        if task == 0x25748000:
++                            assert address - prefix in (0x3cf3c8, 0x3bedbc)
++                            listener_cursor = address - prefix
++                            pointer = 3994764 if listener_cursor == 0x3cf3c8 else 3927680
++                            assert list(struct.iter_unpack("<4I", guest.mem_read(address, 80))) == [
++                                (0, 36, 0, 0), (1, pointer, 32, 0), (65, 0x3cdfc4, 60, 0),
++                                (0, 0, 0, 0), (129, 0x3cdfc4, 60, 0)]
++                        elif task == 0x23490000:
+                             assert address - prefix == 0x18a1ac and list(struct.iter_unpack("<4I", guest.mem_read(address, 80))) == [
+@@ -5278,3 +5340,3 @@
+         mode = machine.reg_read(UC_ARM_REG_SPSR) & 31
+-        if (((task, handle) == (0x23490000, 308) or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60 and target != resume and mode == 16
++        if (((task, handle) in ((0x25748000, 316), (0x23490000, 308)) or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60 and target != resume and mode == 16
+                 and word(0x203b5b4c) == task and machine.reg_read(UC_ARM_REG_LR) == resume):
+@@ -6161,3 +6223,3 @@
+                     else:
+-                        assert command in (4, 8, 9, 12, 13, 18, 20)
++                        assert command in (4, 8, 9, 12, 13, 18, 20) or (task, local, command, path_length, capacity, data_length) == (0x25748000, 0x542374, 10, 25, 0, 0)
+                     assert 0 <= path_length <= 256 and bool(path_length) == (command in (8, 10, 18, 20))
+@@ -6212,2 +6274,5 @@
+                     assert filesystem_path in (b"", b"i:/vol0/cfg\0", b"i:/vol0/certs\0")
++                elif (task, local, command, path_length) == (0x25748000, 0x542374, 10, 25):
++                    assert filesystem_path.startswith(b"i:/vol0/") and filesystem_path.endswith(bytes(1))
++                    assert not any(c in filesystem_path[:-1] for c in (bytes(1), b".."))
+                 elif (syslog_phase and is_config_request and task == 0x25748000
+@@ -6833,3 +6898,3 @@
+             target = resume
+-            if after_rdp_reply and ((partition, handle, operation) == (25, 180, 59) or ((task, handle) == (0x23490000, 308) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60):
++            if after_rdp_reply and ((partition, handle, operation) == (25, 180, 59) or ((task, handle) in ((0x25748000, 316), (0x23490000, 308)) or partition == 2 or dhcp6_client and handle in (85, 89, 93, 97, 101)) and operation == 60):
+                 assert callback_frame is None
+@@ -6838,3 +6903,3 @@
+                 callback_frame = (resume, guest.reg_read(UC_ARM_REG_SP))
+-            if after_rdp_reply and (task == 0x23490000 or partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
++            if after_rdp_reply and (task in (0x25748000, 0x23490000) or partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
+                 assert callback_frame and resume == 0x17a3f2c
+@@ -7012,2 +7077,16 @@
+                 events.append(exrom.complete(cpu))
++            if (task, handle, operation) == (0x25748000, 316, 60):
++                assert listener_done is not None
++                listener_done(target == resume)
++                listener_done = None
++            if (task, handle, operation) == (0x25748000, 316, 60) and target == resume:
++                assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b0b0c and callback_frame is not None
++                cpu.emu_start(0x200b0b0c, resume, count=1)
++                assert cpu.reg_read(UC_ARM_REG_PC) == resume and inet_request == object_record(handle)
++                assert word(task + 0x118) == word(task + 0x124) == request == 0x2575f8c0
++                assert word(inet_request + 40) == 0x26380040 and word(0x26380040 + 40) == inet_request
++                assert word(inet_request + 36) == listener_cursor + 48
++                events.append(dict(event="listener send pending", task=task, request=inet_request, receiver=0x26380040, cursor=word(inet_request + 36)))
++                callback_frame = None
++                inet_request = 0
+             if (task, handle, operation) == (0x23490000, 308, 60) and target == resume:
+@@ -7167,5 +7246,7 @@
+             if inet_request and operation == 60:
+-                assert ((task, handle) == (0x23490000, 308) or partition == 2 or dhcp6_client) and callback_frame is not None
++                assert ((task, handle) in ((0x25748000, 316), (0x23490000, 308)) or partition == 2 or dhcp6_client) and callback_frame is not None
+                 assert word(task + 0x118) == inet_request | 1 and word(task + 0x124) == inet_request
+-                if task == 0x23490000:
++                if task == 0x25748000:
++                    expected_cursor = listener_cursor + 80
++                elif task == 0x23490000:
+                     expected_cursor = 0x18a1fc
+@@ -7177,3 +7258,3 @@
+                 assert word(task + 0x158) == 0 and word(0x203b5b4c) == task
+-                events.append(dict(event="USB InetServer immediate" if task == 0x23490000 else "DHCPv6 immediate transfer" if dhcp6_client else "STACKVAS asynchronous transfer", task=task, handle=handle,
++                events.append(dict(event="listener immediate transfer" if task == 0x25748000 else "USB InetServer immediate" if task == 0x23490000 else "DHCPv6 immediate transfer" if dhcp6_client else "STACKVAS asynchronous transfer", task=task, handle=handle,
+                                    request=inet_request, cursor=word(inet_request + 36), server=inet_server))
+@@ -7695,2 +7776,14 @@
+                         expected_priority = 120
++                    if (task, operation, entry) == (0x25748000, 54, 0x198fc):
++                        assert ready_tasks[selected] == partition == 40 and word(task + 0x78) == word(selected + 0x78)
++                        child_record = object_record(handle)
++                        assert word(child_record) == (handle << 6) | 6 and word(child_record + 16) == selected
++                        assert cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)).startswith(b"WebServ_Worker_")
++                        expected_priority = 128
++                        events.append(dict(event="listener worker activated", task=selected, handle=handle, record=child_record, priority=priority, entry=entry))
++                    if (task, handle, operation, selected) == (0x25748000, 315, 153, 0x25753000):
++                        assert ready_tasks[selected] == 40 and word(selected + 0x78) == word(task + 0x78) and entry == 0x20324
++                        assert word(object_record(182) + 16) == selected
++                        expected_priority = 10
++                        events.append(dict(event="listener lower priority peer selected", task=selected, entry=entry, priority=priority))
+                     if priority != expected_priority:
+@@ -8151,2 +8244,11 @@
+                     assert (word(node + 32) << 9) & 0xffffffff == task
++                    if (partition, handle) == (40, 234):
++                        from provider_clients import queued as waiter_tree
++                        waiters = waiter_tree(cpu, semaphore, ready_tasks, (128,))
++                        assert waiters[node] == task and not word(semaphore + 32)
++                        assert all(ready_tasks[t] == 40 and word(t + 0x78) == word(task + 0x78) for t in waiters.values())
++                        assert word(semaphore + 28) == (1 << 32) - len(waiters) and selected == 0x25748000
++                        assert len(waiters) == len(set(waiters.values()))
++                        events.append(dict(event="listener worker blocked", task=task, handle=handle, semaphore=semaphore, request=node, selected=selected, depth=len(waiters)))
++                        return events
+                     if handle == 233 and word(semaphore + 12) != node and (task == 0x24088000 or (
+@@ -8966,2 +9068,5 @@
+                         return events
++                    if task == 0x25748000 and operation == 54:
++                        assert events[-1]["next_task"] == selected and events[-2]["event"]=="listener worker activated"
++                        return events
+                     assert (handle, operation) == (5, 152) and word(task + 0x158) == 0
+@@ -9051,3 +9156,3 @@
+                 continue
+-            if after_rdp_reply and (task == 0x23490000 or partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
++            if after_rdp_reply and (task in (0x25748000, 0x23490000) or partition in (2, 25) or dhcp6_client or ers_client or timed and task == interface.parent) and (handle, operation) == (1, 168):
+                 assert (word(task + 28), cpu.reg_read(UC_ARM_REG_SP)) == callback_frame

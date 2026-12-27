@@ -10,7 +10,7 @@ The last eleven idle deliveries advance the observed clock from 555871310446 to 
 (556017279204 - 555905683069) × 1000 / 2^32 = 25.983 ms
 ```
 
-The [deadline check](../../offline/check_fan_deadline.py) follows the timer record and dispatches across 32 recordings. Expiry only makes the task eligible to run. Delivery granularity and scheduling can add delay. A successful lookup, usable platform data and an observed native PWM dispatch are separate milestones. This interval predicts neither the first output nor wall-clock replay time.
+Through this point the [deadline check](../../offline/check_fan_deadline.py) follows the timer record and dispatches across 32 recordings. Its default now includes the [timed listener continuation](listener-clock.md). Expiry only makes the task eligible to run. Delivery granularity and scheduling can add delay. A successful lookup, usable platform data and an observed native PWM dispatch are separate milestones. This interval predicts neither the first output nor wall-clock replay time.
 
 The [power manager](power-delay.md) has a separate timer. Task `0x23990000` blocked on timer 47, record `0x23858e40`, until 557516175544. No selection of that task appears in the 11,825 subsequent events. The remaining 374.972 simulated ms puts the scheduled wake about 349 ms after the next fan deadline. A different task also uses handle 47. Checking the owner prevents that activity from being mistaken for a power-manager wake. The power task could still be awakened by another event, and timer expiry alone does not establish service publication.
 

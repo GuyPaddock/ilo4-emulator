@@ -1,0 +1,13 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1057,3 +1057,4 @@
+                     print("CONSOLE_WORKERS", json.dumps(rows[shared:last]), flush=True)
+-                    label = "LISTENER_FROZEN" if turn[-1]["event"] == "listener frozen clock boundary" else "LISTENER_CLOCK"
++                    assert os.environ["REPLAY_LISTENER_CLOCK"] == "budget"
++                    label = "LISTENER_BUDGET"
+                     print(label, json.dumps(rows[last:]), flush=True)
+@@ -5493,3 +5494,3 @@
+         for index in range(1024 if (partition == 24 and reload_timing or track_smif and partition == 25
+-                                  or following_gpio and partition == 34) else 256):
++                                  or following_gpio and partition == 34) else 512 if task == 0x25748000 else 256):
+             resource_lookup: RuntimeLookup | None = None

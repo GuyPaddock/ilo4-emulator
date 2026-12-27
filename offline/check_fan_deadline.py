@@ -76,7 +76,9 @@ def rearmed_wait(arm: dict, earlier: Rows, rows: Rows) -> tuple[dict, int]:
     now = wake
     for row in rows[index + 1:]:
         assert FAN not in (row.get("next_task"), row.get("selected"), row.get("task"))
-        if row["event"] == clock:
+        if row["event"] in (clock, "modeled yield clock delivery"):
+            if row["event"] != clock:
+                assert now == row["before"] < row["deadline"] <= row["now"]
             assert now <= row["now"] < wait["deadline"]
             now = row["now"]
     return wait, wait["deadline"] - now
@@ -125,9 +127,11 @@ if __name__ == "__main__":
     extension.extend(load_rows(EXPECTED.with_name("ers-services.ndjson.gz")))
     extension.extend(load_rows(EXPECTED.with_name("console-start.ndjson.gz")))
     extension.extend(load_rows(EXPECTED.with_name("console-workers.ndjson.gz")))
+    extension.extend(load_rows(EXPECTED.with_name("listener-clock.ndjson.gz")))
+    extension.extend(load_rows(EXPECTED.with_name("listener-workers.ndjson.gz")))
     wait, gap = rearmed_wait(arm, later, rows + extension)
-    print(f"Fan timer {TIMER} rearmed to {wait['deadline']}. At the latest idle delivery "
-          f"{gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) remain across {len(PATH) + 12} traces.")
+    print(f"Fan timer {TIMER} rearmed to {wait['deadline']}. At the latest clock delivery "
+          f"{gap} Q32 units ({gap * 1000 / 2**32:.3f} simulated ms) remain across {len(PATH) + 14} traces.")
     chronology = later + rows + extension
     now = wait["deadline"] - gap
     power_gap = power_remaining(chronology, now)

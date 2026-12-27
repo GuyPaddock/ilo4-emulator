@@ -43,7 +43,8 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Compare the [two poll outcomes](media-poll.md) from the same pending read. The fan deadline follows the waiting branch through [discovery](discovery.md) and [ERS storage](ers-storage.md) through [readback](ers-readback.md). Preserve the split at the pending command within the same scheduled turn. Exclude paths and hashes from these service traces and distinguish successful IPC from file-operation results.
 - Link [ERS service calls](ers-services.md) to the pending handle 50 submission. Retain clock deliveries separately from instruction slices. Keep the [console byte](console-start.md) pending in the predecessor and distinguish the modeled value from the observed store.
 - Preserve the [console workers](console-workers.md) boundary at partition 6 timer 55. Record queue and BLACKBOX metadata only. Keep the retry deadline separate from first PWM dispatch.
-- For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed idle delivery. Check intervening dispatches and rearming before reporting a remaining interval.
+- The [listener schedules](listener-clock.md) share a prefix. Only the timed branch continues to [worker activation](listener-workers.md). Exclude paths, raw buffers and payload hashes. Require independent header page checks and wait-tree ownership.
+- For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance
 
