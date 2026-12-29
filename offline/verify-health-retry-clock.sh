@@ -39,6 +39,11 @@ if [[ ${2:-} == --trial-power-wake ]]; then
     worker_trials=true
     set -- "$1" --through-power-wake
 fi
+power_api=false
+if [[ ${2:-} == --through-power-api ]]; then
+    power_api=true
+    set -- "$1" --through-power-monitor
+fi
 power_monitor=false
 if [[ ${2:-} == --trial-power-monitor ]]; then
     worker_trials=true
@@ -934,6 +939,9 @@ if [[ $power_monitor == true ]]; then
     probes+=(power-monitor)
     cp offline/power_monitor.py "$scratch/offline/qualification/"
 fi
+if [[ $power_api == true ]]; then
+    probes+=(power-api)
+fi
 if [[ $worker_trials == true ]]; then
     if [[ $power_monitor == true ]]; then
         probes+=(monitor-trials)
@@ -1175,6 +1183,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $power_monitor == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_monitor_trace.py "$log"
+    fi
+    if [[ $power_api == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_power_api_trial.py --cold "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

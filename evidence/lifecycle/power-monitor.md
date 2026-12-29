@@ -54,4 +54,4 @@ The [trace checker](../../offline/check_monitor_trace.py) validates scheduling, 
 
 ## Verification and further exploration
 
-The independent cold run from a clean archive matched all 200 events and passed the earlier checkpoints. A separate trial parent matched the four prefix recordings before accepting input. The [API launch trial](power-api-trial.md) continues after this point. Its additional models are excluded from the ordinary replay.
+The independent cold run from a clean archive matched all 200 events and passed the earlier checkpoints. A separate trial parent matched the four prefix recordings before accepting input. The [API launch trial](power-api-trial.md) continues after this point. The separate `--through-power-api` run now reproduces that launch from cold startup.

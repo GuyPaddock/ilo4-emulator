@@ -1,0 +1,127 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1086,4 +1086,13 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "power_api"):
++                    from power_wake import metadata
++                    rows = interface.power_api
++                    rows.extend(metadata(turn))
++                    assert len(rows) <= 528
++                    if active == 0x23969000 and turn[-1]["event"] == "power manager BLACKBOX delivery":
++                        assert len(rows) == 528 and turn[-1]["handle"] == 235
++                        print("POWER_API", json.dumps(rows), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "power_monitor"):
+                     from power_wake import metadata
+@@ -1095,5 +1104,5 @@
+                         assert not interface.child_gpio.pending and len(rows) == 200
+                         print("POWER_MONITOR", json.dumps(rows), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        interface.power_api = []
+                 elif hasattr(interface, "power_wake"):
+                     from power_wake import metadata
+@@ -2856,4 +2865,8 @@
+              physical=physical, sha256=hashlib.sha256(entry_page).hexdigest())
+     ]
++    if hasattr(interface, "power_api"):
++        directory = bytes(cpu.mem_read(word(0x20009c00), 1024 * 100))
++        matches = sum(directory.startswith(b"pwrmgr_api\0", i) for i in range(0, len(directory), 100))
++        events.append(dict(event="power API directory sample", task=task, matches=matches))
+     if task == 0x23990000 and hasattr(interface, "power_wake"):
+         from power_wake import observe
+@@ -3721,4 +3734,14 @@
+             map_rom_view(cpu, guest, task, object_record(97), page, address, access, size, dram, dram_base, events)
+             return True
++        if machine is guest and task == 0x23972000 and page - prefix in (0x106000, 0x107000):
++            phys = 0x67fe3000 + (page - prefix - 0x106000)
++            assert current == task and partition == 20 and page_descriptor(cpu, page) == phys | 0xff2
++            assert access == UC_MEM_WRITE_UNMAPPED and size == 4 and address == page and value == 0
++            assert guest.reg_read(UC_ARM_REG_PC) == 0x1782b98
++            assert dram_base <= phys - 0x40000000 <= dram_base + ctypes.sizeof(dram) - 4096
++            guest.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + phys - 0x40000000 - dram_base)
++            pages[page] = phys | 0xff2
++            events.append(dict(event="power measurement shared page", task=task, physical=phys, local=page-prefix))
++            return True
+         if track_smif and machine is guest and partition == 11 and 0x1000 <= page-prefix < 0x9000:
+             off = page - prefix - 0x1000
+@@ -4520,5 +4543,5 @@
+         i2c_log = machine is cpu and i2c_logger and (handle, operation) == (224, 152)
+         host_log = machine is cpu and (task, partition, handle, operation) in ((0x2360d000, 17, 156, 152), (0x235fd000, 17, 207, 152))
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((task,partition,handle,operation)==(0x23990000, 20, 100,152) or task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (task, partition, handle, operation) in ((0x234b9000, 15, 415, 152), (0x25cd7000, 42, 106, 152), (0x2426a000, 27, 276, 152)) or (partition, handle, operation) in ((35, 69, 152), (19, 126, 152), (1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((task,partition,handle,operation) in ((0x23990000, 20, 100,152),(0x23969000,20,235,152)) or task == perstat.LOGGER or host_log or i2c_log or (partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 299, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (task, partition, handle, operation) in ((0x234b9000, 15, 415, 152), (0x25cd7000, 42, 106, 152), (0x2426a000, 27, 276, 152)) or (partition, handle, operation) in ((35, 69, 152), (19, 126, 152), (1, 169, 152), (8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+             owner = (word(rx+32)<<9) & 0xffffffff
+@@ -4583,5 +4606,5 @@
+         if (track_smif and machine is cpu and current != task and (partition, handle, operation) == (25, 110, 59)
+                 and address & ~0x1ffffff == prefix and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8):
+-            assert (ready_tasks[current] == 11 or (current, ready_tasks[current]) in ((0x23603000, 17), (0x234a1000, 15))) and provider_clients.pending[current] == cpu.reg_read(UC_ARM_REG_R7)
++            assert (ready_tasks[current] == 11 or (current, ready_tasks[current]) in ((0x23978000, 20), (0x23603000, 17), (0x234a1000, 15))) and provider_clients.pending[current] == cpu.reg_read(UC_ARM_REG_R7)
+             assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == cpu.reg_read(UC_ARM_REG_R10)
+             post = provider_clients.post[task]
+@@ -7823,4 +7846,8 @@
+                     assert bytes(cpu.mem_read(word(task + 0xc4), word(task + 0xc8))) == b"report_diags"
+                     events.append(dict(event="PJFS reporter suspended", task=task, handle=handle, slot=slot, state=5))
++                elif (task, partition, handle, operation) == (0x2397b000, 20, 146, 55):
++                    record = object_record(handle)
++                    assert word(record) == handle << 6 | 6 and word(record + 16) == task and word(task + 0x158) == 4
++                    events.append(dict(event="power log child stopped into idle", task=task, handle=handle, operation=operation))
+                 else:
+                     assert word(task + 0x158) == 21
+@@ -7841,4 +7868,6 @@
+                         provider_clients.sent(cpu, task, handle, request, ready_tasks)
+                         events.append(dict(event="iLOEvents client queued into idle", task=task, handle=handle, endpoint=endpoint, request=request))
++                    elif (task, handle, operation) == (0x23990000, 161, 152):
++                        events.append(provider_clients.sent(cpu, task, handle, request, ready_tasks))
+                     else:
+                         assert (handle, operation) == (1, 56) or operation == 153
+@@ -8249,8 +8278,12 @@
+                         print("DISPATCH_PRIORITY", hex(task), partition, handle, operation, hex(selected),bytes(cpu.mem_read(word(selected+0xc4),word(selected+0xc8))),priority,expected_priority,word(selected+0x98),hex(word(selected+28)),flush=True)
+                     if selected == 0x23978000 and operation == 66:
+-                        assert (task, handle) in ((0x240a6000, 68), (0x23240000, 53))
++                        assert (task, handle) in ((0x240a6000, 68), (0x240a6000, 67), (0x240b1000, 110), (0x23240000, 53))
+                         assert ready_tasks[selected] == 20 and word(selected + 0x90) == 190 and entry == 0x1780a28
+                         assert not word(selected + 0x158)
+                         expected_priority = 190
++                    if selected == 0x2397b000:
++                        assert ready_tasks[selected] == 20 and word(selected + 0x90) == 120 and entry == 0x20a2c
++                        assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"pwrmgr_host_power_log_shutdown"
++                        expected_priority = 120
+                     assert priority == expected_priority or (retry_waiter_priorities is not None
+                                                              and priority == retry_waiter_priorities.get(selected))
+@@ -9212,6 +9245,6 @@
+                             result.extend(cpu.mem_read(backing + cursor % 4096, min(length - len(result), 4096 - cursor % 4096)))
+                         assert expected == result and word(table + 28) == length
+-                        if (task, partition, handle) in ((0x23990000, 20, 100),(0x234b9000, 15, 415), (perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (42, 27, 35, 19, 1, 2, 11, 26, 39, 41, 43, 7):
+-                            assert provider_clients is not None and handle in {20: (100,), 15: (415,), 42: (106,), 27: (276,), 35: (69,), 19: (126,), 1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
++                        if (task, partition, handle) in ((0x23969000, 20, 235), (0x23990000, 20, 100),(0x234b9000, 15, 415), (perstat.LOGGER, 25, 324), (0x2360d000, 17, 156), (0x235fd000, 17, 207)) or i2c_logger and handle == 224 or timed and partition == 49 or partition in (42, 27, 35, 19, 1, 2, 11, 26, 39, 41, 43, 7):
++                            assert provider_clients is not None and handle in {20: (100, 235), 15: (415,), 42: (106,), 27: (276,), 35: (69,), 19: (126,), 1: (169,), 25: (324,), 17: (156, 207), 9: (224,), 49: (168,), 2: (103, 119), 43: (60,), 26: (124,), 39: (64,), 11: (110, 113, 299), 41: (63,), 7: (109,)}[partition]
+                             events.append(dict(event="power manager BLACKBOX delivery" if partition == 20 else "host monitor BLACKBOX delivery" if partition == 17 else "I2C BLACKBOX delivery" if partition == 9 else "PMCI BLACKBOX delivery" if partition == 49 else "resumed client BLACKBOX delivery", task=task, worker=owner,
+                                                length=length, handle=handle, digest=hashlib.sha256(result).hexdigest()))
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -208,5 +208,5 @@
+         11: (("BLACKBOX", 298), ("xeplat_service", 299), ("uefi_api", 306)),
+         25: (("MRFYIRAM", 315), ("NetworkService", 320), ("SNTPService", 321),
+-             ("iLOEvents", 322), ("BLACKBOX", 323), ("LogService", 328), ("GpioService", 336), ("TM_SVC reference", 410), ("TM_SVC reference", 415), ("TM_SVC reference", 416), ("event endpoint", 411), ("event endpoint", 412)),
++             ("iLOEvents", 322), ("BLACKBOX", 323), ("LogService", 328), ("GpioService", 336), ("TM_SVC reference", 410), ("TM_SVC reference", 415), ("TM_SVC reference", 416), ("TM_SVC reference", 417), ("event endpoint", 411), ("event endpoint", 412)),
+     }
+     assert (name, total) in allowed[partition]
+--- a/offline/qualification/provider_clients.py
++++ b/offline/qualification/provider_clients.py
+@@ -224,5 +224,5 @@
+             assert task in (0x25cd7000, 0x23990000) and post.task == 0x240b3000 and kind == 6
+             if task == 0x23990000:
+-                assert (handle, word(cpu, record + 16)) in ((118, 0x23983000), (138, 0x2397E000))
++                assert (handle, word(cpu, record + 16)) in ((118, 0x23983000), (138, 0x2397E000), (154, 0x23978000))
+                 assert word(cpu, word(cpu, record + 16) + 0x78) == word(cpu, task + 0x78)
+             growth = next_record(cpu, post.namespace, 25, "TM_SVC reference")
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -181,4 +181,6 @@
+         if late_services and (task, partition) == (0x2247c000, 1) and name in ("webconfig", "usb_service"):
+             delayed_client = True
++        if late_services and (task, partition, name) == (0x23966000, 20, "beaconService"):
++            delayed_client = True
+         if late_services and partition == 33 and name in ("beaconService", "secmgr_service"):
+             delayed_client = True

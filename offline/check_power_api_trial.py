@@ -1,4 +1,4 @@
-"""Verify the exploratory power API task launch separately from service publication."""
+"""Verify the power API task launch separately from service publication."""
 
 from copy import deepcopy
 import json
@@ -50,9 +50,14 @@ def check(rows: Rows):
 
 
 if __name__ == "__main__":
-    assert __debug__ and len(sys.argv) in (1, 2)
+    cold = len(sys.argv) == 3 and sys.argv[1] == "--cold"
+    assert __debug__ and (cold or len(sys.argv) in (1, 2))
     rows = load_rows(EXPECTED)
-    if len(sys.argv) == 2:
+    if cold:
+        with Path(sys.argv[2]).open() as stream:
+            actual, = [json.loads(line.split(" ", 1)[1]) for line in stream if line.startswith("POWER_API ")]
+        assert actual == rows
+    elif len(sys.argv) == 2:
         lines = Path(sys.argv[1]).read_text().splitlines()
         turns = [json.loads(line.split(" ", 1)[1]) for line in lines if line.startswith("POWER_API_TURN ")]
         assert len(turns) == 48 and [r for turn in turns for r in turn] == rows
@@ -68,4 +73,4 @@ if __name__ == "__main__":
         except AssertionError:
             continue
         raise AssertionError((event, key))
-    print("Matched 528 exploratory events, 48 directory samples and six negative controls.")
+    print("Matched 528 power API events, 48 directory samples and six negative controls.")

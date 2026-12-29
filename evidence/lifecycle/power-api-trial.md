@@ -1,6 +1,6 @@
-# Power API task launch in a fork
+# Power API task launch in cold and forked runs
 
-**Exploratory result.** The kernel schedules the task named `pwrmgr_api`. It has yet to demonstrate publication of that service or a successful HEALTH connection. The [cold monitor checkpoint](power-monitor.md) remains the independent comparison boundary.
+**Cold replay.** The [cold observer](power-api.diff) follows the [monitor checkpoint](power-monitor.md) without the interactive hooks. A clean run matched all 528 archived events from the original fork. This reproduces task launch under the same modeled inputs. A [later fork](power-registration.md) observes service publication separately.
 
 ## Evidence
 
@@ -14,7 +14,7 @@ The observer examines the 1,024 simulated service directory records at each reco
 
 The trial extends previously observed reply, queue, task and namespace checks to the power workers. It admits the third task reference via `TM_SVC` and the power-capping client's existing beacon lookup. The measurement worker uses the kernel's shared DRAM alias for two `MRSHMW` pages. Both first accesses are zero stores at `0x1782b98`. The physical pages are `0x67fe3000` and `0x67fe4000`. Page descriptors and backing ranges are checked. Physical shared-memory contents remain unverified.
 
-The last completed turn delivers 4,164 bytes to the modeled BLACKBOX path. At the following receive mapping, the group-capping task has paired its request on handle 236 with the beacon worker. The trial checks the two request links, then stops before completing that transfer. The next step is to establish the descriptor and copy contract and follow the pending API event. No beacon response or power service registration is supplied.
+The last completed turn delivers 4,164 bytes to the modeled BLACKBOX path. At the following receive mapping, the group-capping task has paired its request on handle 236 with the beacon worker. The trial checks the two request links, then stops before completing that transfer. No beacon response or power service registration is supplied.
 
 ## Reproduction
 
@@ -22,6 +22,7 @@ Run with the [stock replay prerequisites](health-retry-clock.md) at the archive 
 
 ```sh
 python3 -B offline/check_power_api_trial.py
+bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-power-api
 bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --trial-power-monitor
 ```
 
