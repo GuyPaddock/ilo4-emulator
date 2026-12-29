@@ -1,0 +1,197 @@
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -28,15 +28,23 @@
+         self.sender, self.receiver = owner(cpu, self.tx), owner(cpu, self.rx)
+         assert operation in (152, 59, 66)
+-        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200A38A0 if operation == 59 else 0x200A38A8)
++
+         server = self.sender if self.reply else self.receiver
+-        assert server in (HOST, 0x23844000)
++        engine = server in (0x25759000, 0x240A6000)
++        receiving = operation == 59 or engine and operation == 152
++        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200A38A0 if engine or receiving else 0x200A38A8)
++        assert engine or server in (HOST, 0x23844000)
+         self.metadata_only = server != HOST
+         send_size, reply_size = (16456, 1880) if self.metadata_only else (SEND, RETURN)
+         client = self.receiver if self.reply else self.sender
+-        if self.metadata_only:
++        self.engine = engine
++        if engine:
++            assert client == 0x2247C000 and operation in (152, 66)
++            send_size, reply_size, handle = (3080, 3340, 210) if server == 0x25759000 else (268, 268, 211)
++        elif self.metadata_only:
+             handle = {0x2518D000: 68, 0x24F5B000: 96, 0x25EE1000: 62, 0x25CD7000: 62, 0x25763000: 112, 0x25748000: 222, 0x234B9000: 385}[client]
+         else:
+             handle = CLIENTS[client]
+-        assert task == (self.receiver if operation == 59 else self.sender) == word(cpu, 0x203B5B4C)
++        assert task == (self.receiver if operation == 59 else self.sender)
++        assert word(cpu, 0x203B5B4C) == (self.receiver if receiving else self.sender)
+         namespace = word(cpu, client + 0x78)
+         self.reference = local_slot(cpu, namespace, handle)
+@@ -46,5 +54,6 @@
+         assert word(cpu, self.endpoint) & 63 == word(cpu, self.peer) & 63 == 2
+         assert word(cpu, self.peer + 16) == self.endpoint
+-        assert local_slot(cpu, word(cpu, server + 0x78), 123 if self.metadata_only else 153) == self.peer
++        server_handle = {HOST: 153, 0x23844000: 123, 0x25759000: 186, 0x240A6000: 295}[server]
++        assert local_slot(cpu, word(cpu, server + 0x78), server_handle) == self.peer
+         assert word(cpu, self.tx + 40) == self.rx and word(cpu, self.rx + 40) == self.tx
+         self.source, self.destination = src & MASK, dst & MASK
+@@ -76,6 +85,8 @@
+             fields = struct.unpack_from("<12I", source, start)
+             pointer = fields[5]
+-            assert fields == (0, 256, 0, 0, 65, pointer, send_size, 0, 145, pointer + send_size, reply_size, 0)
+-            assert pointer + send_size + reply_size <= MASK + 1
++            response = pointer - reply_size if engine else pointer + send_size
++            assert fields == (0, 256, 0, 0, 65, pointer, send_size, 0, 145, response, reply_size, 0)
++            assert response > 0
++            assert max(pointer + send_size, response + reply_size) <= MASK + 1
+             fields = struct.unpack_from("<12I", target, end)
+             output = fields[1]
+@@ -127,5 +138,5 @@
+             assert word(cpu, self.sender + 0x124) == self.tx and word(cpu, self.sender + 0x158) == 21
+         if self.metadata_only:
+-            return dict(event="partition 19 service copy", sender=self.sender, receiver=self.receiver, tx=self.tx,
++            return dict(event="engine service copy" if self.engine else "partition 19 service copy", sender=self.sender, receiver=self.receiver, tx=self.tx,
+                         rx=self.rx, reference=self.reference, endpoint=self.endpoint, peer=self.peer,
+                         length=len(self.payload), stores=len(self.stores), split=self.split, pages=len(self.pages))
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -54,5 +54,5 @@
+         assert (kind, done) == (129, 0)
+         if count == 10:
+-            assert task in (0x25763000, 0x25748000) and destination == local + 0x1cc
++            assert task in (0x25763000, 0x25748000, 0x25759000) and destination == local + 0x1cc
+             assert struct.unpack_from("<I", header)[0] == 12
+         elif count in (22, 24):
+--- a/offline/qualification/host_service.py
++++ b/offline/qualification/host_service.py
+@@ -58,5 +58,5 @@
+             assert transfer.declared == len(transfer.payload) == (272 if transfer.reply else 144)
+         else:
+-            assert client in (HOST, 0x235ff000, 0x24115000, 0x2384a000, 0x23844000, 0x234b9000, 0x22d3d000)
++            assert client in (HOST, 0x235ff000, 0x24115000, 0x2384a000, 0x23844000, 0x234b9000, 0x22d3d000, 0x2247c000)
+             assert (transfer.sender if transfer.reply else transfer.receiver) == PROVIDER
+             assert len(transfer.payload) == transfer.declared == 268
+@@ -130,5 +130,5 @@
+     client = word(cpu, active.record + 40)
+     sender = word(cpu, client + 32) << 9 & 0xFFFFFFFF
+-    assert sender in (HOST, 0x235FF000, 0x24115000, 0x2384A000, 0x23844000, 0x22D3D000) and word(cpu, sender + 0x124) == client
++    assert sender in (HOST, 0x235FF000, 0x24115000, 0x2384A000, 0x23844000, 0x22D3D000, 0x2247C000) and word(cpu, sender + 0x124) == client
+     other.queued(cpu)
+     assert active == Receive.resolve(cpu, PROVIDER, active.handle, 295)
+@@ -140,4 +140,7 @@
+     if sender == 0x2384A000:
+         assert selected == word(cpu, 0x203B5B4C) and selected in {67: (0x234B9000, WORKERS[0]), 68: (0x23990000,)}[active.handle]
++        assert not word(cpu, selected + 0x158)
++    elif sender == 0x2247C000:
++        assert active.handle == 67 and selected == word(cpu, 0x203B5B4C) == 0x24088000
+         assert not word(cpu, selected + 0x158)
+     elif sender == 0x24115000:
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -178,5 +178,5 @@
+         published = late_services and name in ("OEM_service", "hostService", "iLOService")
+         delayed_client = late_services and name == "secmgr_service" and (task, partition) in (
+-            (0x25EE1000, 44), (0x25CD7000, 42), (0x25763000, 40), (0x25748000, 40))
++            (0x2247C000, 1), (0x25EE1000, 44), (0x25CD7000, 42), (0x25763000, 40), (0x25748000, 40))
+         if late_services and (task, partition, name) == (0x2247c000, 1, "webconfig"):
+             delayed_client = True
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1072,4 +1072,13 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "engine"):
++                    import busy_worker
++                    omit = {"first", "second", "third", "fourth", "payload", "message"}
++                    interface.engine.extend({k: v for k, v in row.items() if k not in omit}
++                                            for row in busy_worker.metadata(turn))
++                    assert len(interface.engine) <= 122
++                    if turn[-1]["event"] == "engine directory return":
++                        print("ENGINE_SERVICE", json.dumps(interface.engine), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "repoll"):
+                     import busy_worker
+@@ -1078,5 +1087,5 @@
+                     if turn[-1]["event"] == "engine service acquired":
+                         print("USB_REPOLL", json.dumps(interface.repoll), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        interface.engine = []
+                 elif hasattr(interface, "busy_trace"):
+                     import busy_worker
+@@ -3342,5 +3351,7 @@
+                            address, access, size, dram, dram_base, kernel_pages, events)
+             return True
+-        if (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in (
++        engine_copy = (machine is cpu and hasattr(interface, "engine") and
++                       (task, partition, handle, operation) in ((0x2247c000, 1, 211, 152), (0x2247c000, 1, 210, 152), (0x25759000, 40, 185, 66)))
++        if engine_copy or (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in (
+                 (0x25ee1000, 44, 62, 152), (0x25cd7000, 42, 62, 152), (0x25763000, 40, 112, 152),
+                 (0x234b9000, 15, 385, 152), (0x25748000, 40, 222, 152), (0x23844000, 19, 122, 59), (0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+@@ -3445,5 +3456,5 @@
+                     if operation == 66:
+                         receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
+-                        expected = (25, {0x22d3d000: 12, 0x24115000: 26, 0x2384a000: 19, 0x23844000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
++                        expected = (25, {0x2247c000: 1, 0x22d3d000: 12, 0x24115000: 26, 0x2384a000: 19, 0x23844000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
+                     else:
+                         expected = (partition, 25, 268)
+@@ -4176,14 +4187,21 @@
+         idle_file = (followup and machine is cpu and filesystem_path is not None and task in (0x240a0000, 0x2407c000)
+                      and (partition, handle, operation) == (25, 50, 152) and current == 0x22d3f000)
+-        if idle_file and task == 0x2407c000 and address == prefix + 0x51ef4:
++        engine_file = (machine is cpu and hasattr(interface, "engine") and filesystem_path is not None
++                       and (task, partition, handle, operation, current) == (0x2247c000, 1, 48, 152, 0x22d3f000))
++        idle_file = idle_file or engine_file
++        if (idle_file and task == 0x2407c000 and address == prefix + 0x51ef4
++                or engine_file and address == prefix + 0x46190):
+             assert current == waiting_receive.worker and access == UC_MEM_READ_UNMAPPED and size == 4
+             assert cpu.reg_read(UC_ARM_REG_PC) == 0x200b3018
+             client = runtime_filesystem_sends[-1]
+             assert (client.task, client.request, client.descriptor) == (task, request, local)
+-            assert struct.unpack_from("<2I", client.page, local % 4096 + 20) == (address - prefix, 20)
++            length = len(client.path)
++            assert 0 < length <= 4096 - address % 4096
++            assert struct.unpack_from("<2I", client.page, local % 4096 + 20) == (address - prefix, length)
+             descriptor = page_descriptor(cpu, page)
+             physical = descriptor & ~4095
+             assert descriptor & 4095 == 0xaae and dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+-            assert bytes(cpu.mem_read(physical + address % 4096, 20)) == client.path == b"i:/vol0/cfg/ilo.bin\0"
++            assert bytes(cpu.mem_read(physical + address % 4096, length)) == client.path
++            assert engine_file or client.path == b"i:/vol0/cfg/ilo.bin\0"
+             cpu.mem_map_ptr(page, 4096, 1, ctypes.addressof(dram) + physical - dram_base)
+             kernel_pages.append(page)
+@@ -4202,5 +4220,5 @@
+             cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + client.physical - dram_base)
+             kernel_pages.append(page)
+-            events.append(dict(event="IP to ROM source during PJFS dispatch" if task == 0x2407c000 else "IdleTask source during PJFS dispatch", task=task, worker=current,
++            events.append(dict(event="engine source during PJFS dispatch" if engine_file else "IP to ROM source during PJFS dispatch" if task == 0x2407c000 else "IdleTask source during PJFS dispatch", task=task, worker=current,
+                                descriptor=local, request=request, receiver=waiting_receive.request,
+                                physical=client.physical, command=client.header[0]))
+@@ -7872,4 +7890,7 @@
+                         expected_priority = 10
+                     if (task, handle, operation, selected) == (0x234b9000, 61, 153, 0x2247c000):
++                        assert ready_tasks[selected] == 1 and entry == 0x1780a28
++                        expected_priority = 120
++                    if task in (0x25759000, 0x22d3f000, 0x240a6000) and (handle, operation, selected) == (1, 56, 0x2247c000):
+                         assert ready_tasks[selected] == 1 and entry == 0x1780a28
+                         expected_priority = 120
+@@ -9161,4 +9182,8 @@
+                         assert events[-1]["next_task"] == selected and events[-2]["event"]=="listener worker activated"
+                         return events
++                    if (task, handle, operation, selected) in ((0x2247c000, 210, 152, 0x25759000), (0x2247c000, 211, 152, 0x240a6000)):
++                        assert events[-2]["event"] == "engine service copy" and request == events[-2]["tx"]
++                        assert word(task + 0x158) == 21
++                        return events
+                     if task == 0x25753000 and hasattr(interface, "busy_trace"):
+                         assert (handle, operation, selected) == (6, 69, 0x2264b000)
+@@ -9749,4 +9774,10 @@
+                     del pages[page]
+             guest.context_restore(cpu.context_save())
++            if (hasattr(interface, "engine") and task == 0x2247c000 and (handle, operation) == (5, 152)
++                    and resource_lookup is not None and resource_lookup.name == "secmgr_service"):
++                assert result == 0 and word(0x203b5b4c) == task and guest.reg_read(UC_ARM_REG_PC) == resume
++                assert events[-2]["event"] == "runtime resource lookup reply" and events[-2]["handle"] == 213
++                events.append(dict(event="engine directory return", task=task, handle=213, resume=resume))
++                return events
+             if (hasattr(interface, "repoll") and task == 0x2247c000 and (handle, operation) == (5, 152)
+                     and resource_lookup is not None and resource_lookup.name == "webconfig"):

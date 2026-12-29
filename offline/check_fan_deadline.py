@@ -185,9 +185,13 @@ if __name__ == "__main__":
     grid = load_rows(EXPECTED.with_name("busy-grid.ndjson.gz"))
     current = busy_retry(grid, wait, wait["deadline"] - gap)
     repoll = load_rows(EXPECTED.with_name("usb-repoll.ndjson.gz"))
+    engine = load_rows(EXPECTED.with_name("engine-service.ndjson.gz"))
+    assert engine[0]["entry"] == repoll[-1]["resume"] and engine[0]["task"] == repoll[-1]["task"]
+    assert engine[-1]["event"] == "engine directory return"
+    repoll.extend(engine)
     now = after_retry(repoll, current)
     print(f"On the modeled busy grid, fan timer {TIMER} expired and rearmed to {current['deadline']}. "
-          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 17} traces.")
+          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 18} traces.")
     chronology = later + rows + extension + grid + repoll
     power_gap = power_remaining(chronology, now)
     for field in ("task", "selected", "next_task"):

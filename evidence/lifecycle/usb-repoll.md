@@ -20,7 +20,7 @@ The [read model](../../offline/usb_repoll.py) checks the scheduled task, PC, vir
 | `0xc0010014` | 4 | `0x800` | Reads the retained USB control model at `0x1d3c8`. This assumes no autonomous change since the previous modeled store. |
 | `0x80200070` | 4 | 0 | Reuses the [shared board sample](health-provider-rtc-0.ndjson.gz) with bit 24 clear at `0x3803c`. This value is synthetic. |
 
-The parent blocks on timer 61 for four simulated seconds. The scheduler selects the priority-120 engine at `0x2247c000`. Its [first lookup](dvi-services.md) returned 138. After [registration](listener-clock.ndjson.gz), the same descriptor now returns handle 210. The native directory record, linked endpoints, reply page and client handle binding are checked. The trace ends after the supervisor return, before any request on that handle. It establishes neither an IP address nor an external connection.
+The parent blocks on timer 61 for four simulated seconds. The scheduler selects the priority-120 engine at `0x2247c000`. Its [first lookup](dvi-services.md) returned 138. After [registration](listener-clock.ndjson.gz), the same descriptor now returns handle 210. The native directory record, linked endpoints, reply page and client handle binding are checked. The trace ends after the supervisor return, before any request on that handle. The [next recording](engine-service.md) follows the call and reply. This lookup establishes neither an IP address nor an external connection.
 
 ## Timing and reproduction
 

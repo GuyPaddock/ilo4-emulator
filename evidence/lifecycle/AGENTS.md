@@ -47,6 +47,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Link the [listener peer](listener-peer.md) to the prior selection and service endpoint. Preserve the distinction between successful transport and the resource lookup result. Keep local messages out of saved traces.
 - Keep the [three runnable schedules](busy-worker.md) separate. Continue the deadline chronology only through the grid. Track the final outstanding USB log delivery across both fan selections and the new timer wait.
 - Start [USB resampling](usb-repoll.md) with the prior pending delivery. Compare the engine lookup against both the earlier absence and observed registration. Keep modeled register values separate from live measurements.
+- Link [engine calls](engine-service.md) to the previous handle and supervisor return. Keep service and filesystem payloads out of the trace. Count only observed clock deliveries toward the fan deadline.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

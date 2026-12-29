@@ -26,6 +26,11 @@ if [[ ${2:-} == --through-listener-budget ]]; then
     listener_budget=true
     set -- "$1" --through-listener-clock
 fi
+engine_service=false
+if [[ ${2:-} == --through-engine-service ]]; then
+    engine_service=true
+    set -- "$1" --through-usb-repoll
+fi
 usb_repoll=false
 if [[ ${2:-} == --through-usb-repoll ]]; then
     usb_repoll=true
@@ -830,6 +835,9 @@ if [[ $usb_repoll == true ]]; then
     probes+=(usb-repoll)
     cp offline/usb_repoll.py "$scratch/offline/qualification/"
 fi
+if [[ $engine_service == true ]]; then
+    probes+=(engine-service)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -1022,6 +1030,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $usb_repoll == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_usb_repoll.py "$log"
+    fi
+    if [[ $engine_service == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_engine_service.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"
