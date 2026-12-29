@@ -82,6 +82,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Engine resume during the fan wait](engine-resume-trial.md) | Run `python3 -B offline/check_engine_trial.py` to check the buffer, platform samples and timer through turn 607. |
 | [Fan output count](iml-trial.md#what-another-fan-pass-could-establish) | Use the [isolated ARM instructions](iml-trial.md#reproduce) to compare channel stores across two modes and three counts. |
 | [Cold fan index construction](fan-volume.md) | Run `python3 -B offline/check_fan_volume.py` to verify the two builds, three locks and event 127 wait. |
+| [Populated reload through lock release](volume-events.md) | Run `python3 -B offline/check_volume_events.py` to check five timer wakes, the third build, two transfers and the queued event. |
 | [Native fan index construction](fan-index.md) | Run [the isolated index test](fan-index.md#reproduce) for stock record reads, publication, lookup and channel output. |
 | [Cold registration](power-registration.md) | Check the queue and linked service with `python3 -B offline/check_power_registration.py`. |
 | [Power API launch](power-api-trial.md) | Check the cold task launch and directory snapshots with `python3 -B offline/check_power_api_trial.py`. |

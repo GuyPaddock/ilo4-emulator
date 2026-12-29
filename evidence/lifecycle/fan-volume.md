@@ -33,7 +33,7 @@ Removing the first scan delay also changes peer scheduling. The recorded BLACKBO
 
 A separate observation at 0x7e45c before lookup saw a 40-byte message with word 0 equal to 4 and word 7 equal to 127. The [isolated client test](../../offline/check_volume_reader.py) reproduces this layout through lookup failure, a modeled delay return and a synthetic handle. It checks the descriptor for operation 152 and separate send outcomes 0 and 58. This differs from the type-2 message for event 126. No handle or timer return is injected into the scheduled case.
 
-Next follow the actual event provider until it services this earlier request. Keep all three lock owners and the indexed physical pages under observation. Verify event delivery, the reload return, lock release, fan creation and subsequent channel stores on this same schedule. The [existing event replay](health-events.md) begins with different lock ownership and a later clock. Its handles and timer sequence cannot simply be reused.
+The [populated continuation](volume-events.md) follows event 127 through transfer and observes another rebuild before lock release. The [empty event replay](health-events.md) begins with different lock ownership and a later clock. The populated worker and its first dispatch remain open.
 
 ## Reproduce
 

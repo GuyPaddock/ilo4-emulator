@@ -10,6 +10,7 @@ unset PYTHONOPTIMIZE
 platform_record=false
 reload=false
 fan_volume=false
+volume_events=false
 events=false
 publication=false
 delivery=false
@@ -487,6 +488,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-events ]]; then
+    volume_events=true
+    set -- "$1" --through-health-event-return
+fi
 if [[ ${2:-} == --through-health-event-return ]]; then
     event_return=true
     set -- "$1" --through-event-delivery
@@ -657,6 +662,11 @@ fi
 if [[ $event_return == true ]]; then
     probes+=(health-event-return)
     cp offline/nvdimm_inputs.py "$scratch/offline/qualification/"
+    if [[ $volume_events == true ]]; then
+        probes+=(volume-events)
+        cp offline/fan_volume.py "$scratch/offline/qualification/"
+        export PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline"
+    fi
 fi
 if [[ $network_wait == true ]]; then
     probes+=(health-network-wait)
@@ -1391,6 +1401,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_peer_queue.py "$log"
     elif [[ $network_wait == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_health_network_wait.py "$log"
+    elif [[ $volume_events == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_fan_volume.py "$log"
+        "${REPLAY_PYTHON:-python3}" -B offline/check_volume_events.py "$log"
     elif [[ $event_return == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_event_return.py "$log"
     elif [[ $delivery == true ]]; then
