@@ -39,7 +39,7 @@ The [zero power sample](fan-power-trial.md) led to mode 3 at release. No evidenc
 
 ## Next dependency
 
-A disposable continuation showed that the engine clock observer consulted an earlier DVC trace instead of the preceding scheduler switch. Using the latest switch in that experiment exposed board reads at offsets 0x408 and 0x40c of physical page 0xc0000000. Supplying the simulator's existing words led to a store at local 0x6db68 in MRDVCBUF. That offset is 2,920 bytes into the page. If the new fill is again 1,460 bytes it spans a second page. The length and backing must be verified before admitting that access. The earlier PECI accesses at the same offsets refer to a different physical page. The recording stops before the engine resumes and makes no claim about these exploratory inputs.
+The [engine continuation](engine-resume-trial.md) verifies the current scheduler switch, second buffer page and clear length. Its next 272 turns use the zero GPIO case only.
 
 ## Reproduce
 
@@ -72,4 +72,4 @@ python3 -B offline/check_iml_trial.py "$trial_dir/trial-2.log" "$trial_dir/trial
 patch --fuzz=0 -R -d "$trial_dir" -p1 < evidence/lifecycle/iml-high.diff
 ```
 
-Enter `quit` to discard the temporary tree. The diffs apply to the offline emulator only.
+To continue, follow the [engine instructions](engine-resume-trial.md#reproduce). Otherwise enter `quit` to discard the temporary tree. The diffs apply to the offline emulator only.
