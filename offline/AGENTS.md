@@ -44,6 +44,8 @@ This directory owns the shell entry points, Python probes and helpers, trace che
 
 ## Work Guidance
 
+- In the [power wake probe](check_power_sleep.py), restore the pre-sleep caller context before exercising the continuation. Keep synthetic table cases on separate mappings and out of scheduled startup.
+
 - Follow the existing checkpoint dependency order in `verify-health-retry-clock.sh`. Reuse native task and object identities across dispatches. Label every synthetic input and any provisional service behavior.
 - When extending the replay, read [the lifecycle evidence contract](../evidence/lifecycle/AGENTS.md). Update the runner, matching checks, artifacts, reproduction directions and affected bundle together.
 - Use the current checked-in archives as regression references. Investigate divergences before updating expected results.

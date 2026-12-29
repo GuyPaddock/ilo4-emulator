@@ -24,6 +24,21 @@ The [isolated call check](../../offline/check_power_sleep.py) begins at the [ear
 
 At `0x1d584` the code sets byte `0xad560` to one, then passes 500,000 microseconds into the shared sleep routine. Its conversion matches the scheduled interval. The separately exercised continuation clears that byte. Its purpose and the scheduled return remain open. No service publication or first PWM command follows from this isolated test.
 
+### What to watch when timer 47 expires
+
+The probe restores the caller registers saved at sleep entry and starts at the return site `0x1d590`. It supplies no timer event. ARM code restores the parent frame and reaches `0x3eb04`. All four lengths take the same branch for a given [modeled selector](../../offline/provider_rtc.py). The read at `0x21230` requests four bytes at `0x1f02070`. The continuous replay already checks the mapping to physical `0x80200070` for this task. A sample of `1 << 24` leads to `0x719f0` with index 4 and a stack destination. Zero leads to `0x5d598` with index 2.
+
+Five separate ARM runs begin at `0x3eb40` on the zero branch. These cases predict the next dependency without assuming the scheduled task's table contents.
+
+| Starting state in the isolated mapping | First observed call boundary of interest |
+| --- | --- |
+| Original zero word at `0xb95d8` | `0x1882118` with `xeplat_service`, lengths 12 and 40 |
+| Synthetic word 1, bit 2 set at table base `0x8fb4c` | `0x7cb48` directly after the first test |
+| Synthetic word 1, bit 80 alone set | `0x7cb48` after the second test |
+| Synthetic word 1, all tested bytes zero or only neighboring bits 3 and 79 set | `0x188223c` with `iLOService`, request word 11 and length 268 |
+
+The tests stop before those calls execute. At the scheduled wake, observe the actual guard and table reads before choosing which dependency to investigate. No flags or table values from these probes enter cold startup.
+
 ## Reproduction
 
 Run the [cold replay](health-retry-clock.md) with `--through-power-delay`. The runner includes the earlier checkpoints and isolated ARM cases. For archived verification only, run
