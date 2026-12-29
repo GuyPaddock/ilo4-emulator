@@ -26,6 +26,11 @@ if [[ ${2:-} == --through-listener-budget ]]; then
     listener_budget=true
     set -- "$1" --through-listener-clock
 fi
+beacon_start=false
+if [[ ${2:-} == --through-beacon-start ]]; then
+    beacon_start=true
+    set -- "$1" --through-dvc-buffer
+fi
 dvc_buffer=false
 if [[ ${2:-} == --through-dvc-buffer ]]; then
     dvc_buffer=true
@@ -861,6 +866,9 @@ if [[ $dvc_buffer == true ]]; then
     probes+=(dvc-buffer)
     cp offline/dvc_buffer.py "$scratch/offline/qualification/"
 fi
+if [[ $beacon_start == true ]]; then
+    probes+=(beacon-start)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -1062,6 +1070,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $dvc_buffer == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_dvc_buffer.py "$log"
+    fi
+    if [[ $beacon_start == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_beacon_start.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

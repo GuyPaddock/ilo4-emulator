@@ -136,20 +136,37 @@ def after_retry(rows: Rows, wait: dict) -> int:
 
 
 def engine_time(rows: Rows, timer: dict, now: int, interval: int, *, buffer: bool = False) -> int:
-    """Count engine callbacks and require poller service before the next sample."""
+    """Count engine callbacks and the subsequent handoff to a runnable peer."""
     assert interval in (500, 1000)
-    counter = 69548562 if buffer else 69521562
+    if buffer:
+        return runnable_time(rows, timer, now, interval, 69548562, 5, [11] * 15)
+    return runnable_time(rows, timer, now, interval, 69521562, 27, [])
+
+
+def beacon_time(rows: Rows, timer: dict, now: int) -> int:
+    """The eighth callback precedes operation 90 rather than the usual operation 69."""
+    return runnable_time(rows, timer, now, 1000, 69568562, 0, [11] * 6 + [5, 5, 20] + [11] * 4)
+
+
+def runnable_time(rows: Rows, timer: dict, now: int, interval: int, counter: int,
+                  engine_samples: int, peer_indices: list[int]) -> int:
+    """Require each scheduled sample to lead to one poller wait before another sample."""
     samples = polls = 0
     for index, row in enumerate(rows):
         assert FAN not in (row.get("task"), row.get("selected"), row.get("next_task"))
         assert row["event"] not in ("idle clock delivery", "modeled yield clock delivery")
         if row["event"] == "modeled runnable clock sample":
             assert samples == polls
-            if buffer and samples >= 5:
+            if samples >= engine_samples:
+                assert samples - engine_samples < len(peer_indices)
                 assert row["task"] == 0x25753000
-                call = rows[index+1]
+                call, switch = rows[index+1:index+3]
                 assert call["event"] == "peer reached supervisor call" and call["task"] == row["task"]
-                assert (call["operation"], call["budget"], call["index"]) == (69, 40000000, 11)
+                expected = (182, 90) if counter == 69575562 else (6, 69)
+                assert (call["handle"], call["operation"]) == (switch["handle"], switch["operation"]) == expected
+                assert switch["event"] == "native task switch" and switch["task"] == row["task"]
+                assert switch["state"] == 0 and switch["next_task"] == 0x2264B000
+                assert call["budget"] == 40000000 and call["index"] == peer_indices[samples - engine_samples]
             else:
                 assert rows[index-1]["task"] == row["task"] == 0x2247C000
                 assert rows[index-1]["entry"] == row["pc"] == 0x1780A28
@@ -167,7 +184,7 @@ def engine_time(rows: Rows, timer: dict, now: int, interval: int, *, buffer: boo
             assert rows[index-1]["task"] == row["task"] and rows[index-1]["operation"] == 153
             polls += 1
             assert polls == samples
-    assert samples == polls == (20 if buffer else 27)
+    assert samples == polls == engine_samples + len(peer_indices)
     return now
 
 
@@ -231,9 +248,11 @@ if __name__ == "__main__":
     now = engine_time(timed, current, now, 1000)
     buffer_rows = load_rows(EXPECTED.with_name("dvc-buffer.ndjson.gz"))
     now = engine_time(buffer_rows, current, now, 1000, buffer=True)
+    beacon = load_rows(EXPECTED.with_name("beacon-start.ndjson.gz"))
+    now = beacon_time(beacon, current, now)
     print(f"On the modeled busy grid, fan timer {TIMER} expired and rearmed to {current['deadline']}. "
-          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 20} traces.")
-    chronology = later + rows + extension + grid + repoll + timed + buffer_rows
+          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 21} traces.")
+    chronology = later + rows + extension + grid + repoll + timed + buffer_rows + beacon
     power_gap = power_remaining(chronology, now)
     for field in ("task", "selected", "next_task"):
         try:

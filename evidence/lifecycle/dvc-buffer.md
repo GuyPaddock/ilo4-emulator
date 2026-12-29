@@ -1,10 +1,10 @@
 # Engine buffer and timer handoff
 
-The [engine grid](engine-clock.md) selects task `0x2247c000`. The next [553 events](dvc-buffer.ndjson.gz) include five more engine clock samples, the engine sleeping on timer 208, and 15 samples from a busy peer. The last poller wait selects `0x24f5b000`.
+The [engine grid](engine-clock.md) selects task `0x2247c000`. The next [553 events](dvc-buffer.ndjson.gz) include five more engine clock samples, the engine sleeping on timer 208, and 15 samples from a busy peer. The last poller wait selects [the ERS parent](beacon-start.md) at `0x24f5b000`.
 
 ## What the countdown measures
 
-The fan task has already run and [retried its service lookup](worker-delays.md). Timer 407 belongs to its current wait. Its recorded deadline is 556554154411 in Q32 seconds. At the last sample the simulated clock reads 556378060752. Subtracting and multiplying by 1000 / 2³² gives **41.000 simulated ms until timer expiry**. The power manager's own timer 47 has **264.988 simulated ms** remaining. The [deadline check](../../offline/check_fan_deadline.py) follows both owners across 40 recordings and rejects an intervening dispatch of either task.
+The fan task has already run and [retried its service lookup](worker-delays.md). Timer 407 belongs to its current wait. Its recorded deadline is 556554154411 in Q32 seconds. At the last sample the simulated clock reads 556378060752. Subtracting and multiplying by 1000 / 2³² gives **41.000 simulated ms until timer expiry**. The power manager's own timer 47 has **264.988 simulated ms** remaining. The [deadline check](../../offline/check_fan_deadline.py) follows both owners through the first 40 recordings and rejects an intervening dispatch of either task.
 
 The [previous expiry](busy-grid.ndjson.gz) shows why the distinction matters. The kernel selected the fan task, its lookup returned 138, and the worker rearmed the same timer for 125 ms. Since then 37 USB, 27 engine and 20 further samples account for 84 ms on this grid. That leaves 125 − 84 = 41 ms. The power manager may still be asleep at the next retry. Its own wakeup does not guarantee service publication.
 

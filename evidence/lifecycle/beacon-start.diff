@@ -1,0 +1,283 @@
+--- a/offline/qualification/busy_worker.py
++++ b/offline/qualification/busy_worker.py
+@@ -76,5 +76,13 @@
+ def continue_peer(cpu, guest, task, prefix, index, budget, traps, counter, events):
+     assert task == PEER and budget == 40000000 and not traps
+-    if counter >= 69553562:
++    if counter >= 69568562:
++        pcs = (0x19DCB28, 0x19D90DC, 0x19DAC90, 0x19D9414, 0x19DC9E4,
++               0x19DCE00, 0x19DC398, 0x19DC930, 0x19D9350, 0x19D92C0,
++               0x19DC470, 0x19D93F4, 0x19D9304)
++        slot, remainder = divmod(counter - 69568562, 1000)
++        assert not remainder and slot < len(pcs)
++        assert index == {6: 5, 7: 5, 8: 20}.get(slot, 11)
++        assert guest.reg_read(UC_ARM_REG_PC) == pcs[slot]
++    elif counter >= 69553562:
+         pcs = (0x19DDA4C, 0x19D92BC, 0x19DC7E8, 0x19D92AC, 0x19DC8E8,
+                0x19DCE44, 0x19D9340, 0x19D9DA8, 0x19D92DC, 0x19D11B8,
+@@ -89,8 +97,9 @@
+     guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=budget)
+     assert traps == [2] and guest.reg_read(UC_ARM_REG_PC) == 0x1780A0C
+-    assert guest.reg_read(UC_ARM_REG_R0) == 6 and guest.reg_read(UC_ARM_REG_R1) == 69
++    handle, operation = guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)
++    assert (handle, operation) == ((182, 90) if counter == 69576562 else (6, 69))
+     assert word(cpu, 0x203B5B54) == events[-1]["queued"]
+     events.append(dict(event="peer reached supervisor call", task=task, index=index, budget=budget,
+-                       handle=6, operation=69, resume=guest.reg_read(UC_ARM_REG_PC)))
++                       handle=handle, operation=operation, resume=guest.reg_read(UC_ARM_REG_PC)))
+     return counter
+
+--- a/offline/qualification/provider_receive.py
++++ b/offline/qualification/provider_receive.py
+@@ -142,5 +142,5 @@
+         if not free:
+             from chif_handler import next_record
+-            assert task == 0x25748000 and post.task == 0x240b1000
++            assert task in (0x25748000, 0x24f29000) and post.task == 0x240b1000
+             growth = next_record(cpu, post.namespace, 25, "event endpoint")
+         return cls(task, post, tx, source, target, src - prefix, dst & 0x1FFFFFF, origin, before, offered, retained, free, continuation, growth)
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -207,5 +207,5 @@
+         11: (("BLACKBOX", 298), ("xeplat_service", 299), ("uefi_api", 306)),
+         25: (("MRFYIRAM", 315), ("NetworkService", 320), ("SNTPService", 321),
+-             ("iLOEvents", 322), ("BLACKBOX", 323), ("LogService", 328), ("GpioService", 336), ("TM_SVC reference", 410), ("event endpoint", 411)),
++             ("iLOEvents", 322), ("BLACKBOX", 323), ("LogService", 328), ("GpioService", 336), ("TM_SVC reference", 410), ("event endpoint", 411), ("event endpoint", 412)),
+     }
+     assert (name, total) in allowed[partition]
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -53,5 +53,11 @@
+         kind, destination, count, done = struct.unpack_from("<4I", page, offset + 80)
+         assert (kind, done) == (129, 0)
+-        if count == 10:
++        if count == 100:
++            assert (task, local, destination) == (0x249E9000, 0x8AC8, 0xFFB10)
++            assert struct.unpack_from("<I", header)[0] == 12
++        elif count == 1292:
++            assert task == 0x24F5B000 and 0x1FE000 <= local <= 0x1FE894 and destination == local + 0x260
++            assert struct.unpack_from("<I", header)[0] == 12
++        elif count == 10:
+             assert task in (0x25763000, 0x25748000, 0x25759000) and destination == local + 0x1cc
+             assert struct.unpack_from("<I", header)[0] == 12
+@@ -313,5 +319,5 @@
+                         assert self.final_length in (12, 24, 68, 72, 144, 2048) or (
+                             client.task, client.descriptor, client.destination, self.final_length
+-                        ) == (0x2426a000, 0xabdbc, 0xd3704, 6)
++                        ) in ((0x2426a000, 0xabdbc, 0xd3704, 6), (0x249e9000, 0x8ac8, 0xffb10, 100))
+                     assert word(cpu, receive.request + 40) == client.request
+                     assert word(cpu, client.request + 40) == receive.request
+--- a/offline/qualification/startup_region.py
++++ b/offline/qualification/startup_region.py
+@@ -41,5 +41,5 @@
+         return cls(owner, source, destination, page, physical, table, prior)
+
+-    def verify_mapping(self, cpu: Uc) -> None:
++    def verify_mapping(self, cpu: Uc, flags: int = 0xff2) -> None:
+         """Check the reciprocal binding, physical extent and complete native coarse table."""
+         physical = struct.unpack("<16I", cpu.mem_read(self.source, 64))
+@@ -49,6 +49,7 @@
+         assert virtual[6:8] == (self.page & 0x1ffffff, (self.page & 0x1ffffff) + 4095)
+         assert physical[13] == self.destination and virtual[12] == self.source and virtual[15] == 1
++        assert flags in (0xff2, 0xffe)
+         expected = bytearray(self.prior)
+-        struct.pack_into("<I", expected, ((self.page >> 12) & 255) * 4, self.physical | 0xff2)
++        struct.pack_into("<I", expected, ((self.page >> 12) & 255) * 4, self.physical | flags)
+         assert cpu.mem_read(self.table, 1024) == expected
+
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -16,5 +16,5 @@
+ SEND = 4360
+ RETURN = 4364
+-CLIENTS = {0x229F4000: 412, 0x22613000: 145, 0x2260B000: 143, POWER: 93, 0x22610000: 141, 0x247D3000: 64, 0x23568000: 89, 0x2471A000: 78, 0x23B43000: 114}
++CLIENTS = {0x24F5B000: 202, 0x229F4000: 412, 0x22613000: 145, 0x2260B000: 143, POWER: 93, 0x22610000: 141, 0x247D3000: 64, 0x23568000: 89, 0x2471A000: 78, 0x23B43000: 114}
+
+
+@@ -32,12 +32,18 @@
+         engine = server in (0x25759000, 0x240A6000, 0x23485000, 0x23D86000)
+         switched_send = self.sender in (0x2247C000, 0x25D71000) and server == 0x23844000
+-        receiving = operation == 59 or (engine or switched_send) and operation == 152
+-        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200A38A0 if engine or receiving else 0x200A38A8)
++        local_web = server == 0x25759000 and (self.receiver if self.reply else self.sender) in (0x24F5B000, 0x249F6000)
++        receiving = operation == 59 or ((engine and not local_web) or switched_send) and operation == 152
++        source_first = receiving or (engine and self.reply)
++        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200A38A0 if source_first else 0x200A38A8)
+         assert engine or server in (HOST, 0x23844000)
+         self.metadata_only = server != HOST
+         send_size, reply_size = (16456, 1880) if self.metadata_only else (SEND, RETURN)
+         client = self.receiver if self.reply else self.sender
++        self.local_web = local_web
+         self.engine = engine
+-        if engine:
++        if local_web:
++            assert operation in (152, 66)
++            send_size, reply_size, handle = 3080, 3340, {0x24F5B000: 97, 0x249F6000: 108}[client]
++        elif engine:
+             assert client == 0x2247C000 and operation in (152, 66)
+             send_size, reply_size, handle = {0x25759000: (3080, 3340, 210), 0x240A6000: (268, 268, 211),
+@@ -144,5 +150,5 @@
+             assert word(cpu, self.sender + 0x124) == self.tx and word(cpu, self.sender + 0x158) == 21
+         if self.metadata_only:
+-            return dict(event="engine service copy" if self.engine else "partition 19 service copy", sender=self.sender, receiver=self.receiver, tx=self.tx,
++            return dict(event="local webconfig copy" if self.local_web else "engine service copy" if self.engine else "partition 19 service copy", sender=self.sender, receiver=self.receiver, tx=self.tx,
+                         rx=self.rx, reference=self.reference, endpoint=self.endpoint, peer=self.peer,
+                         length=len(self.payload), stores=len(self.stores), split=self.split, pages=len(self.pages))
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1072,4 +1072,15 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "beacon_trace"):
++                    import busy_worker
++                    omit = {"first", "second", "third", "fourth", "payload", "message", "data", "status_words"}
++                    rows = interface.beacon_trace
++                    rows.extend({k: v for k, v in row.items() if k not in omit}
++                                for row in busy_worker.metadata(turn))
++                    assert len(rows) <= 2448
++                    if active == 0x249f6000 and turn[-1].get("next_task") == 0x249e3000:
++                        assert len(interface.beacon_maps) == 49
++                        print("BEACON_START", json.dumps(rows), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "dvc_trace"):
+                     import busy_worker
+@@ -1083,5 +1094,5 @@
+                         assert interface.dvc_page.index == 3 and interface.dvc_page.board_index == 15
+                         print("DVC_BUFFER", json.dumps(rows), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        interface.beacon_trace = []
+                 elif hasattr(interface, "engine_clock"):
+                     import busy_worker
+@@ -3392,5 +3403,5 @@
+                        (task, partition, handle, operation) in ((0x25d71000, 43, 98, 152), (0x2247c000, 1, 215, 152), (0x23485000, 15, 379, 66), (0x2247c000, 1, 214, 152), (0x2247c000, 1, 213, 152), (0x2247c000, 1, 211, 152), (0x2247c000, 1, 210, 152), (0x25759000, 40, 185, 66)))
+         if engine_copy or (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in (
+-                (0x25ee1000, 44, 62, 152), (0x25cd7000, 42, 62, 152), (0x25763000, 40, 112, 152),
++                (0x24f5b000, 35, 202, 152), (0x24f5b000, 35, 97, 152), (0x249f6000, 33, 108, 152), (0x25ee1000, 44, 62, 152), (0x25cd7000, 42, 62, 152), (0x25763000, 40, 112, 152),
+                 (0x234b9000, 15, 385, 152), (0x25748000, 40, 222, 152), (0x23844000, 19, 122, 59), (0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+                 and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
+@@ -5246,5 +5257,12 @@
+         physical = descriptor & ~4095
+         assert dram_base <= physical <= dram_base + ctypes.sizeof(dram) - 4096
+-        if region is not None and page == region.page and machine is guest:
++        if machine is guest and partition == 33 and page in getattr(interface, "beacon_maps", {}):
++            assert current == task and descriptor == physical | 0xffe
++            assert physical == interface.beacon_maps[page]
++            assert access in (UC_MEM_WRITE_UNMAPPED, UC_MEM_READ_UNMAPPED)
++            events.append(dict(event="partition 33 mapped access", task=task, page=page, physical=physical,
++                               pc=machine.reg_read(UC_ARM_REG_PC), offset=address-page, size=size, write=int(access == UC_MEM_WRITE_UNMAPPED)))
++            protection = 3
++        elif region is not None and page == region.page and machine is guest:
+             assert physical == region.physical and descriptor == physical | 0xff2
+             assert access == UC_MEM_WRITE_UNMAPPED and size == 4
+@@ -5702,5 +5720,5 @@
+     try:
+         timer = None
+-        for index in range(1024 if (partition == 24 and reload_timing or track_smif and partition == 25
++        for index in range(1024 if (task == 0x249f6000 and hasattr(interface, "beacon_trace") or partition == 24 and reload_timing or track_smif and partition == 25
+                                   or following_gpio and partition == 34) else 256):
+             resource_lookup: RuntimeLookup | None = None
+@@ -5770,6 +5788,6 @@
+             if not traps and task == 0x24f5b000 and hasattr(interface, "ers_writes"):
+                 pause = guest.reg_read(UC_ARM_REG_PC)
+-                assert pause in (0x17b7cb4, 0x1ad7f44, 0x19a7c48, 0x19a8800, 0x1abb684), hex(pause)
+-                guest.emu_start(pause, 0, count=8000000 if pause == 0x17b7cb4 else 1000000)
++                assert pause in (0x1a0c55c, 0x17b2950, 0x17b7cb4, 0x1ad7f44, 0x19a7c48, 0x19a8800, 0x1abb684), hex(pause)
++                guest.emu_start(pause, 0, count={0x17b7cb4: 8000000, 0x1a0c55c: 3000000}.get(pause, 1000000))
+                 events.append(dict(event="ERS parent continued slice", task=task, index=index,
+                                    pause=pause, resume=guest.reg_read(UC_ARM_REG_PC)))
+@@ -5785,4 +5803,10 @@
+                 guest.emu_start(pause, 0, count=8000000)
+                 events.append(dict(event="USB parent continued slice", task=task, index=index,
++                                   pause=pause, resume=guest.reg_read(UC_ARM_REG_PC)))
++            if not traps and task == 0x249f6000 and hasattr(interface, "beacon_trace"):
++                pause = guest.reg_read(UC_ARM_REG_PC)
++                assert (index, pause) in ((0, 0x1ad81b8), (1, 0x19a8a18))
++                guest.emu_start(pause, 0, count=8000000)
++                events.append(dict(event="partition 33 continued slice", task=task, index=index,
+                                    pause=pause, resume=guest.reg_read(UC_ARM_REG_PC)))
+             if not traps and task == 0x25753000 and hasattr(interface, "busy_trace"):
+@@ -6375,5 +6399,5 @@
+                         assert (command, capacity) in ((18, 28), (8, 0), (16, 1024), (9, 0))
+                     else:
+-                        assert command in (4, 8, 9, 12, 13, 18, 20) or (task, local, command, path_length, capacity, data_length) == (0x25748000, 0x542374, 10, 25, 0, 0)
++                        assert command in (4, 8, 9, 12, 13, 18, 20) or (task, local, command, path_length, capacity, data_length) in ((0x25748000, 0x542374, 10, 25, 0, 0), (0x249e9000, 0x8b10, 14, 0, 0, 0))
+                     assert 0 <= path_length <= 256 and bool(path_length) == (command in (8, 10, 18, 20))
+                     assert bool(data_length) == (command == 13)
+@@ -7971,4 +7995,15 @@
+                         assert word(selected + 0x158) == 0 and word(selected + 0x90) == 120
+                         expected_priority = 120
++                    if (task, operation) == (0x24f5b000, 54) and handle in (169, 184):
++                        child_record = object_record(handle)
++                        assert word(child_record) == (handle << 6) | 6 and word(child_record + 16) == selected
++                        assert word(selected + 0x78) == word(task + 0x78) and ready_tasks[selected] == 35
++                        name = bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)))
++                        assert (selected, entry, name) == {
++                            169: (0x24f32000, 0x1d208, b"ers_service_main_task"),
++                            184: (0x24f2d000, 0x1d230, b"ers_service_trap_task")}[handle]
++                        assert priority == word(selected + 0x90) == 128
++                        expected_priority = 128
++                        events.append(dict(event="ERS worker activated", task=selected, handle=handle, record=child_record, priority=priority, entry=entry))
+                     if priority != expected_priority:
+                         print("DISPATCH_PRIORITY", hex(task), partition, handle, operation, hex(selected),bytes(cpu.mem_read(word(selected+0xc4),word(selected+0xc8))),priority,expected_priority,word(selected+0x98),hex(word(selected+28)),flush=True)
+@@ -9218,5 +9253,5 @@
+                         assert any(r.get("tx") == request and r.get("sender") == task for r in events)
+                         return events
+-                    if (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, handle, operation) in ((0x229f4000, 412, 152), (0x22610000, 141, 152), (0x2260b000, 143, 152), (0x22613000, 145, 152)):
++                    if (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, handle, operation) in ((0x24f5b000, 202, 152), (0x229f4000, 412, 152), (0x22610000, 141, 152), (0x2260b000, 143, 152), (0x22613000, 145, 152)):
+                         assert word(task + 0x158) == 21 and word(task + 0x124) == request
+                         assert events[-2]["event"] == "hostService payload copied" and events[-2]["tx"] == request
+@@ -9260,6 +9295,18 @@
+                         assert local_copy is not None and selected == 0x2384a000 and request == local_copy.tx
+                         return events
++                    if (task, operation) == (0x24f5b000, 54) and handle in (169, 184):
++                        assert events[-2]["event"] == "ERS worker activated"
++                        return events
+                     if task == 0x25748000 and operation == 54:
+                         assert events[-1]["next_task"] == selected and events[-2]["event"]=="listener worker activated"
++                        return events
++                    if (task, handle, operation, selected) == (0x249f6000, 108, 152, 0x249e3000):
++                        assert word(task + 0x158) == 21 and word(task + 0x124) == request
++                        assert events[-2]["event"] == "cold startup peer scheduled" and events[-2]["handle"] == 129
++                        assert any(row["event"] == "local webconfig copy" and row["tx"] == request for row in events)
++                        return events
++                    if (task, handle, operation, selected) in ((0x24f5b000, 97, 152, 0x25759000), (0x249f6000, 108, 152, 0x25759000)):
++                        assert events[-2]["event"] == "local webconfig copy" and request == events[-2]["tx"]
++                        assert word(task + 0x158) == 21
+                         return events
+                     if (task, handle, operation, selected) in ((0x2247c000, 215, 152, 0x23d86000), (0x2247c000, 214, 152, 0x23485000), (0x2247c000, 210, 152, 0x25759000), (0x2247c000, 211, 152, 0x240a6000)):
+@@ -9268,5 +9315,5 @@
+                         return events
+                     if task == 0x25753000 and hasattr(interface, "busy_trace"):
+-                        assert (handle, operation, selected) == (6, 69, 0x2264b000)
++                        assert (handle, operation) in ((6, 69), (182, 90)) and selected == 0x2264b000
+                         assert word(task + 0x158) == word(0x203b5b54) == 0
+                         assert events[-2]["event"] == "peer reached supervisor call"
+@@ -9663,8 +9710,9 @@
+                     length = reply.final_length
+                     assert client.header[:4] == struct.pack("<I", 12) and client.capacity == length
+-                    assert (length, client.destination) in ((2048, 0x1fe5e4), (72, 0x1fede4))
++                    assert (length, client.destination) in ((2048, 0x1fe5e4), (72, 0x1fede4), (1292, client.descriptor + 0x260))
+                     assert client.destination // 4096 == client.descriptor // 4096
+                     assert client.destination % 4096 + length <= 4096
+-                    assert cpu.mem_read(client.physical + client.destination % 4096, length) == interface.ers_writes.pop(length)
++                    saved = interface.ers_writes[length] if length == 1292 else interface.ers_writes.pop(length)
++                    assert cpu.mem_read(client.physical + client.destination % 4096, length) == saved
+                     events.append(dict(event="ERS readback matched", task=client.task, worker=task, length=length,
+                                        destination=client.destination, source_pages=1 + int(reply.extra_seen)))
+@@ -9744,6 +9792,14 @@
+             if region is not None and operation == 21 and (object_record(handle) == region.destination or ((partition in (9, 15, 25, 42) and handle == 257) or (partition, handle) in ((49, 258), (15, 258), (1, 259))) and word(object_record(handle) + 32) == region.destination):
+                 assert result == 0
+-                region.verify_mapping(cpu)
+-                if usb_client is None:
++                if task == 0x249f6000:
++                    assert partition == 33 and region.page & ~0x1ffffff == prefix
++                    region.verify_mapping(cpu, flags=0xffe)
++                    if not hasattr(interface, "beacon_maps"):
++                        interface.beacon_maps = {}
++                    assert region.page not in interface.beacon_maps and region.physical not in interface.beacon_maps.values()
++                    interface.beacon_maps[region.page] = region.physical
++                else:
++                    region.verify_mapping(cpu)
++                if usb_client is None and task != 0x249f6000:
+                     guest.hook_add(UC_HOOK_CODE, after_first_store, begin=0x1782b9c, end=0x1782b9c)
+                 events.append(dict(event="private RAM region mapped", owner=region.owner, source=region.source,

@@ -70,6 +70,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Engine exchanges](engine-service.md) | Check [service copies, filesystem calls and task continuity](../../offline/check_engine_service.py) with `python3 -B offline/check_engine_service.py`. |
 | [Engine clock schedules](engine-clock.md) | Check [restarts, semaphore ownership and timed exchanges](../../offline/check_engine_clock.py) with `python3 -B offline/check_engine_clock.py`. |
 | [Engine buffer handoff](dvc-buffer.md) | Verify [fills, transfers and timer ownership](../../offline/check_dvc_buffer.py) with `python3 -B offline/check_dvc_buffer.py`. |
+| [ERS wake and beacon startup](beacon-start.md) | Verify [ERS reads, peer calls and notifier selection](../../offline/check_beacon_start.py) with `python3 -B offline/check_beacon_start.py`. |
 
 ## Check the saved runs
 
