@@ -189,7 +189,7 @@ def runnable_time(rows: Rows, timer: dict, now: int, interval: int, counter: int
 
 
 def peer_clock(rows: Rows, timer: dict, now: int, *, counter: int, tasks: tuple[int, ...],
-               alternate_calls: tuple[int, ...] = ()) -> int:
+               alternate_calls: tuple[int, ...] = (), alternate_handle: int = 4) -> int:
     """Pair each grid sample with the next peer call and completed clock poll."""
     parent, poller = 0x22A28000, 0x2264B000
     prefixes = {0x25753000: 0x0C000000, 0x25EE1000: 0x18000000}
@@ -210,7 +210,7 @@ def peer_clock(rows: Rows, timer: dict, now: int, *, counter: int, tasks: tuple[
             assert abs(1000 * (row["now"] - now) - 2**32) < 1000
             assert row["now"] <= timer["deadline"]
             call, switch = rows[i+1:i+3]
-            expected = (4, 90) if samples in alternate_calls else (6, 69)
+            expected = (alternate_handle, 90) if samples in alternate_calls else (6, 69)
             assert call["event"] == "peer reached supervisor call" and call["budget"] == 40000000
             assert (call["handle"], call["operation"]) == (switch["handle"], switch["operation"]) == expected
             assert row["task"] == call["task"] == switch["task"]
@@ -234,6 +234,17 @@ def network_client_time(rows: Rows, timer: dict) -> int:
     assert now == 556867687024 < timer["deadline"]
     assert all(FAN not in (r.get("task"), r.get("selected"), r.get("next_task")) for r in rows)
     assert rows[-2]["next_task"] == 0x24642000 and rows[-1]["task"] == 0x2264B000
+    return now
+
+
+def snmp_time(rows: Rows, timer: dict, now: int) -> int:
+    """Follow the same fan timer while the SNMP and log workers run."""
+    assert now == 556867687024 and timer["deadline"] == 557091025323
+    now = peer_clock(rows, timer, now, counter=69682562, tasks=(0x25753000,) * 20,
+                     alternate_calls=(18, 19), alternate_handle=182)
+    assert now == 556953586370 < timer["deadline"]
+    assert all(FAN not in (r.get("task"), r.get("selected"), r.get("next_task")) for r in rows)
+    assert rows[-2]["next_task"] == 0x25753000 and rows[-1]["task"] == 0x2264B000
     return now
 
 
@@ -330,9 +341,11 @@ if __name__ == "__main__":
     current = beacon_retry(retry, current, now)
     client = load_rows(EXPECTED.with_name("network-client.ndjson.gz"))
     now = network_client_time(client, current)
+    snmp = load_rows(EXPECTED.with_name("snmp-log.ndjson.gz"))
+    now = snmp_time(snmp, current, now)
     print(f"On the modeled busy grid, fan timer {TIMER} expired and rearmed to {current['deadline']}. "
-          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 23} traces.")
-    chronology = later + rows + extension + grid + repoll + timed + buffer_rows + beacon + retry + client
+          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 24} traces.")
+    chronology = later + rows + extension + grid + repoll + timed + buffer_rows + beacon + retry + client + snmp
     power_gap = power_remaining(chronology, now)
     for field in ("task", "selected", "next_task"):
         try:

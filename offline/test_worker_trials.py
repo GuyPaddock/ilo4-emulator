@@ -1,5 +1,7 @@
 """Check process isolation and log ownership without booting firmware."""
 
+import gzip
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,6 +50,14 @@ class WorkerTrialTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             with self.assertRaisesRegex(AssertionError, "diverged"):
                 explore(None, Path(directory), [], idle_seconds=0)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_reject_divergent_second_checkpoint_before_any_trial(self):
+        with gzip.open("evidence/lifecycle/network-client.ndjson.gz") as archive:
+            prior = [json.loads(line) for line in archive]
+        with TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(AssertionError, "SNMP log"):
+                explore(None, Path(directory), prior, snmp_rows=[], idle_seconds=0)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
 

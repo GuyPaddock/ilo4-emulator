@@ -54,6 +54,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Link [beacon worker lookups](beacon-retry.md) to the registered endpoint. Count 28 clock samples and distinguish parent timer 66 from fan timer 407 and power timer 47.
 - For the [partition 44 client](network-client.md), distinguish an FYI mapping from a fresh read. Check both reference allocations, ordered exchanges and all 73 clock deliveries. An extra instruction slice must not advance the clock on its own.
 - The [trial hook](worker-trials.diff) follows the network client diff only in exploratory mode. Apply the [identity experiment](worker-identity.diff) only after the trial prompt in the disposable tree. Keep scratch logs out of the bundle and record which state the parent retains.
+- The [SNMP observer](snmp-log.diff) follows the network client directly. Keep the [SNMP trial hook](snmp-trials.diff) exclusive to the later trial mode. Record configuration equality without the payload and distinguish extra CPU slices from extra clock deliveries.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

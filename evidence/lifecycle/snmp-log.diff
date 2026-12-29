@@ -1,0 +1,320 @@
+--- a/offline/qualification/sntp_message.py
++++ b/offline/qualification/sntp_message.py
+@@ -21,5 +21,6 @@
+         queued = operation == 59
+         assert operation in (152, 59, 66)
+-        assert task == word(cpu, 0x203B5B4C) == (receiver if queued else sender)
++        switched = task == 0x24630000 and operation == 152
++        assert task == (receiver if queued else sender) and word(cpu, 0x203B5B4C) == (receiver if switched else task)
+         worker, client = (sender, receiver) if reply else (receiver, sender)
+         service = {31: "SNTPService", 25: "LogService"}[tasks[worker]]
+@@ -75,5 +76,5 @@
+         destination[end:end + length] = payload
+         faults = [(0x200A38A8, dst, UC_MEM_READ_UNMAPPED)]
+-        if queued:
++        if queued or switched:
+             faults.insert(0, (0x200A38A0, src, UC_MEM_READ_UNMAPPED))
+         witness = cls(tx, rx, sender, receiver, src & MASK, dst & MASK, expected, mappings, faults, payload, length, reply)
+--- a/offline/qualification/sntp_start.py
++++ b/offline/qualification/sntp_start.py
+@@ -66,5 +66,5 @@
+         19: (0xD1000000, {0x15E68: (0, 1)}),
+         20: (0xC0000000, {0x226F0: (0xA0, 4)}),
+-        29: (0xC0000000, {0x1FCC8: (0xA0, 4)}),
++        29: (0xC0000000, {0x1FCC8: (0xA0, 4), 0xB3668: (12, 2)}),
+         48: (0xC0000000, {0x10DCC: (0xA0, 4)}),
+     }[partition]
+--- a/offline/qualification/gpio_backlog.py
++++ b/offline/qualification/gpio_backlog.py
+@@ -49,5 +49,5 @@
+     from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R9, UC_ARM_REG_R10
+
+-    remote = {(0x2247C000, 58): 0x12000000, (0x25D71000, 56): 0x02000000}
++    remote = {(0x24630000, 100): 0x10000000, (0x2247C000, 58): 0x12000000, (0x25D71000, 56): 0x02000000}
+     if (task, handle) in remote:
+         assert current == 0x240B1000 and prefix == remote[task, handle]
+@@ -71,4 +71,11 @@
+     if pc == 0x200A38A0:
+         assert address == src
++    elif task == 0x24630000:
++        from provider_receive import EventOffer
++        from provider_clients import ReferenceCall
++        assert pc == 0x200A38A8 and address == dst
++        kind = word(cpu, backing(cpu, src, 48, base, high) + 16)
++        capture = {66: EventOffer, 67: ReferenceCall}[kind]
++        copy = capture.capture(cpu, task, {110: clients.post[current]}, prefix, dst, access, size, base, high)
+     else:
+         assert pc == 0x200A38A8 and address == dst
+--- a/offline/qualification/host_service.py
++++ b/offline/qualification/host_service.py
+@@ -58,5 +58,5 @@
+             assert transfer.declared == len(transfer.payload) == (272 if transfer.reply else 144)
+         else:
+-            assert client in (HOST, 0x235ff000, 0x24115000, 0x2384a000, 0x23844000, 0x234b9000, 0x22d3d000, 0x2247c000)
++            assert client in (HOST, 0x24642000, 0x235ff000, 0x24115000, 0x2384a000, 0x23844000, 0x234b9000, 0x22d3d000, 0x2247c000)
+             assert (transfer.sender if transfer.reply else transfer.receiver) == PROVIDER
+             assert len(transfer.payload) == transfer.declared == 268
+@@ -130,5 +130,5 @@
+     client = word(cpu, active.record + 40)
+     sender = word(cpu, client + 32) << 9 & 0xFFFFFFFF
+-    assert sender in (HOST, 0x235FF000, 0x24115000, 0x2384A000, 0x23844000, 0x22D3D000, 0x2247C000) and word(cpu, sender + 0x124) == client
++    assert sender in (HOST, 0x24642000, 0x235FF000, 0x24115000, 0x2384A000, 0x23844000, 0x22D3D000, 0x2247C000) and word(cpu, sender + 0x124) == client
+     other.queued(cpu)
+     assert active == Receive.resolve(cpu, PROVIDER, active.handle, 295)
+@@ -141,4 +141,7 @@
+         assert selected == word(cpu, 0x203B5B4C) and selected in {67: (0x234B9000, WORKERS[0]), 68: (0x23990000,)}[active.handle]
+         assert not word(cpu, selected + 0x158)
++    elif sender == 0x24642000:
++        assert active.handle == 68 and selected == word(cpu, 0x203B5B4C) == WORKERS[0]
++        assert word(cpu, selected + 0x158) == 0
+     elif sender == 0x2247C000:
+         assert active.handle == 67 and selected == word(cpu, 0x203B5B4C) == 0x24088000
+--- a/offline/qualification/pjfs_receive.py
++++ b/offline/qualification/pjfs_receive.py
+@@ -355,5 +355,5 @@
+             result.update(header=self.header_dest, first_part=4, second_part=12,
+                           header_page=client.physical, next_page=client.buffers[0x542000][0])
+-        if (client.task, client.descriptor) in ((0x240BC000, 376244), (0x24088000, 961636), (0x2407C000, 1006088)) and self.final_length:
++        if (client.task, client.descriptor) in ((0x240BC000, 376244), (0x24088000, 961636), (0x2408D000, 941156), (0x2407C000, 1006088)) and self.final_length:
+             assert self.final_length == client.capacity == 18 and client.header[:4] == struct.pack("<I", 12)
+             offset = client.destination % 4096
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -50,5 +50,5 @@
+                                              0x23485000: (460, 3084, 214), 0x23D86000: (2112, 2112, 215)}[server]
+         elif self.metadata_only:
+-            handle = {0x25D71000: 98, 0x2247C000: 213, 0x2518D000: 68, 0x249F6000: 293, 0x249E3000: 288, 0x24F5B000: 96, 0x25EE1000: 62, 0x25CD7000: 62, 0x25763000: 112, 0x25748000: 222, 0x234B9000: 385}[client]
++            handle = {0x25D71000: 98, 0x2247C000: 213, 0x2518D000: 68, 0x249F6000: 293, 0x24642000: 117, 0x249E3000: 288, 0x24F5B000: 96, 0x25EE1000: 62, 0x25CD7000: 62, 0x25763000: 112, 0x25748000: 222, 0x234B9000: 385}[client]
+         else:
+             handle = CLIENTS[client]
+--- a/offline/qualification/console_workers.py
++++ b/offline/qualification/console_workers.py
+@@ -64,4 +64,9 @@
+               (0x1C32F70, 4, 2), (0x1C33D10, 60, 0)]
+
++    label = "console log queue store"
++    if task == 0x24630000:
++        stores = stores[:3]
++        label = "SNMP log queue store"
++
+     def store(machine, access, address, size, value, data):
+         pc = machine.reg_read(UC_ARM_REG_PC)
+@@ -69,5 +74,5 @@
+         assert stores and size == 4 and (pc, offset, value) == stores.pop(0)
+         expected[offset:offset+4] = value.to_bytes(4, "little")
+-        events.append(dict(event="console log queue store", task=task, pc=pc, offset=offset, value=value))
++        events.append(dict(event=label, task=task, pc=pc, offset=offset, value=value))
+
+     guest.hook_add(UC_HOOK_MEM_WRITE, store, begin=page, end=page+4095)
+--- a/offline/qualification/busy_worker.py
++++ b/offline/qualification/busy_worker.py
+@@ -76,5 +76,15 @@
+ def continue_peer(cpu, guest, task, prefix, index, budget, traps, counter, events):
+     assert (task == PEER or (task == 0x25EE1000 and counter >= 69584562)) and budget == 40000000 and not traps
+-    if counter >= 69609562:
++    if counter >= 69682562:
++        slot, remainder = divmod(counter - 69682562, 1000)
++        samples = (
++            (0x19D9D70, 11), (0x19D9380, 11), (0x19DA004, 11), (0x19DC8D8, 17), (0x19DD034, 11),
++            (0x19DE04C, 17), (0x19DC9DC, 11), (0x19D934C, 11), (0x19DA6C4, 11), (0x19D933C, 11),
++            (0x19DCB5C, 11), (0x19DCB54, 11), (0x19DC414, 11), (0x19D9D40, 11), (0x19D9D70, 11),
++            (0x19D9380, 11), (0x19DC1A8, 11), (0x19D8D5C, 5), (0x19D9FE0, 11), (0x19D9390, 32),
++        )
++        assert task == PEER and not remainder and slot < len(samples)
++        assert (guest.reg_read(UC_ARM_REG_PC), index) == samples[slot]
++    elif counter >= 69609562:
+         slot, remainder = divmod(counter - 69609562, 1000)
+         # Native PCs and supervisor indices at the modeled interrupt, in delivery order.
+@@ -130,4 +140,7 @@
+     counter = sample(cpu, guest, task, prefix, counter, events)
+     guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=budget)
++    if counter == 69702562:
++        assert not traps and task == PEER and guest.reg_read(UC_ARM_REG_PC) == 0x19D93F0
++        guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=budget)
+     if counter == 69665562:
+         assert not traps and task == 0x25EE1000
+@@ -136,9 +149,12 @@
+     assert traps == [2] and guest.reg_read(UC_ARM_REG_PC) == 0x1780A0C
+     handle, operation = guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)
+-    expected = {69576562: (182, 90), 69587562: (4, 90), 69590562: (4, 90)}
++    expected = {69576562: (182, 90), 69587562: (4, 90), 69590562: (4, 90),
++                69701562: (182, 90), 69702562: (182, 90)}
+     assert (handle, operation) == expected.get(counter, (6, 69))
+     assert word(cpu, 0x203B5B54) == events[-1]["queued"]
+     events.append(dict(event="peer reached supervisor call", task=task, index=index, budget=budget,
+                        handle=handle, operation=operation, resume=guest.reg_read(UC_ARM_REG_PC)))
++    if counter == 69702562:
++        events[-1].update(extra_budget=budget, continuation=0x19D93F0)
+     if counter == 69665562:
+         events[-1].update(extra_budget=budget, continuation=0x19D9D98)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -665,4 +665,16 @@
+                               or interface is not None and interface.inet_start is not None and active == 0x240a0000
+                               and (r["name"], r["handle"], r["priority"]) == ("IdleTask", 152, 1)) for r in reversed(events)))
++        if hasattr(interface, "snmp_log") and active == 0x2408d000:
++            assert partition == 25 and after_rdp_reply and provider == 0x240bc000
++            launch, = (r for r in events if r["event"] == "provider activation request" and r["child"] == active)
++            assert (launch["task"], launch["priority"], launch["handle"]) == (0x240a6000, 127, 136)
++            assert (launch["name"], launch["entry"]) == ("iLOService_Worker_1", 25693336)
++            namespace = read_word(cpu, provider + 0x78)
++            assert namespace == read_word(cpu, active + 0x78) == read_word(cpu, launch["task"] + 0x78)
++            record = local_slot(cpu, namespace, 136)
++            assert read_word(cpu, record) == 136 << 6 | 6 and read_word(cpu, record + 16) == active
++            assert read_word(cpu, active + 0x1ec) == launch["bottom"] <= cpu.reg_read(UC_ARM_REG_SP)
++            assert read_word(cpu, active + 0x1f0) == launch["top"] >= cpu.reg_read(UC_ARM_REG_SP)
++            provider_file_worker = True
+         if active == 0x24082000 and hasattr(interface, "repoll"):
+             namespace = read_word(cpu, provider + 0x78)
+@@ -1072,4 +1084,20 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "snmp_log"):
++                    import busy_worker
++                    rows = interface.snmp_log
++                    for item in turn:
++                        if item["event"] == "PJFS client reply completed" and item["task"] == 0x2408d000 and item["second_bytes"]:
++                            assert item["second_bytes"] == 18
++                            item["matches_configuration"] = item["digest"] == "3d822259286ecb9e8c3b7c6b5e60c881ded6afb67c8235f2c640e19ddbdf5cc7"
++                            assert item["matches_configuration"]
++                    omit = {"first", "second", "third", "fourth", "payload", "message", "data", "status_words"}
++                    for row in busy_worker.metadata(turn):
++                        rows.append({k: v for k, v in row.items() if k not in omit
++                                     and (not isinstance(v, str) or k in ("event", "name", "mode"))})
++                    assert len(rows) <= 1545
++                    if active == 0x2264b000 and len(rows) == 1545 and turn[-2].get("next_task") == 0x25753000:
++                        print("SNMP_LOG", json.dumps(rows), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "network_client"):
+                     import busy_worker
+@@ -1081,5 +1109,5 @@
+                     if active == 0x2264b000 and turn[-2].get("next_task") == 0x24642000:
+                         print("NETWORK_CLIENT", json.dumps(rows), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        interface.snmp_log = []
+                 elif hasattr(interface, "beacon_retry"):
+                     import busy_worker
+@@ -2805,4 +2833,9 @@
+              physical=physical, sha256=hashlib.sha256(entry_page).hexdigest())
+     ]
++    if hasattr(interface, "snmp_log") and task == 0x2408d000:
++        tx, rx = 0x242ef300, 0x240bb380
++        assert word(rx + 40) == tx and word(tx + 40) == rx
++        assert (word(tx + 32) << 9) & 0xffffffff == 0x24642000
++        assert (word(rx + 32) << 9) & 0xffffffff == host_service.PROVIDER
+     if hasattr(interface, "engine_clock") and task == 0x2247c000 and entry == 0x1780a28:
+         import busy_worker
+@@ -3426,5 +3459,5 @@
+         if engine_copy or (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in (
+                 (0x24f5b000, 35, 202, 152), (0x24f5b000, 35, 97, 152), (0x25ee1000, 44, 150, 152), (0x249f6000, 33, 108, 152), (0x25ee1000, 44, 62, 152), (0x25cd7000, 42, 62, 152), (0x25763000, 40, 112, 152),
+-                (0x234b9000, 15, 385, 152), (0x25748000, 40, 222, 152), (0x23844000, 19, 122, 59), (0x249f6000, 33, 293, 152), (0x249e3000, 33, 288, 152), (0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
++                (0x234b9000, 15, 385, 152), (0x25748000, 40, 222, 152), (0x23844000, 19, 122, 59), (0x249f6000, 33, 293, 152), (0x24642000, 29, 117, 152), (0x249e3000, 33, 288, 152), (0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+                 and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
+             from power_host import HostMessage
+@@ -3449,5 +3482,5 @@
+         host_copy = (machine is cpu and hasattr(interface, "endpoint_start")
+                      and (task, partition, handle, operation) in (
+-                         (0x22d3d000, 12, 96, 152), (0x24115000, 26, 142, 152), (0x2384a000, 19, 115, 152), (0x23844000, 19, 119, 152), (0x234b9000, 15, 143, 152),
++                         (0x22d3d000, 12, 96, 152), (0x24115000, 26, 142, 152), (0x24642000, 29, 115, 152), (0x2384a000, 19, 115, 152), (0x23844000, 19, 119, 152), (0x234b9000, 15, 143, 152),
+                          (host_service.HOST, 17, 118, 152), (0x235ff000, 17, 206, 152), (host_service.PROVIDER, 25, 67, 66), (host_service.PROVIDER, 25, 68, 66)))
+         if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and (dvi_transfer or host_copy or oem_copy or
+@@ -3527,5 +3560,5 @@
+                     if operation == 66:
+                         receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
+-                        expected = (25, {0x2247c000: 1, 0x22d3d000: 12, 0x24115000: 26, 0x2384a000: 19, 0x23844000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
++                        expected = (25, {0x24642000: 29, 0x2247c000: 1, 0x22d3d000: 12, 0x24115000: 26, 0x2384a000: 19, 0x23844000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
+                     else:
+                         expected = (partition, 25, 268)
+@@ -4485,5 +4518,5 @@
+         if (indexed and machine is cpu and (task, current, handle, operation) in (
+                 (0x240a0000, 0x240b1000, 113, 152), (0x2247c000, 0x240b1000, 58, 152),
+-                (0x25d71000, 0x240b1000, 56, 152))):
++                (0x24630000, 0x240b1000, 100, 152), (0x25d71000, 0x240b1000, 56, 152))):
+             from gpio_backlog import local_event
+             assert event_copy is None
+@@ -4598,7 +4631,15 @@
+             events.append(dict(event="ERS SNTP reference observed", task=task, handle=handle,
+                                slot=slot, endpoint=endpoint, retained=word(endpoint + 16)))
++        switched_log = track_sntp and machine is cpu and task == 0x24630000 and (task, handle, operation) == (0x24630000, 164, 152)
++        if track_sntp and machine is cpu and switched_log:
++            slot = object_record(handle)
++            assert word(slot) == handle << 6 | 1 and word(slot + 16) == word(task + 0x78)
++            endpoint = word(slot + 32)
++            assert ("LogService", endpoint) in sntp_clients.values()
++            assert current == 0x240ac000 and word(word(endpoint + 16) + 16) == endpoint
++            sntp_clients[task, handle] = ("LogService", endpoint)
+         if (track_sntp and machine is cpu and ((task, handle) in sntp_clients and operation == 152
+                 or (partition, handle) in ((31, 71), (25, 283)) and operation in (59, 66))
+-                and (service_copy is not None or machine.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
++                and (service_copy is not None or machine.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 or switched_log else 0x200a38a8))):
+             from sntp_message import SntpMessage
+             if service_copy is None:
+@@ -5340,4 +5381,22 @@
+             protection = 3
+             events.append(dict(event="first region store", address=address, value=value, size=size))
++        elif machine is guest and task == 0x24630000 and page == prefix + 0xe000:
++            from log_queue_client import QueueClient
++            assert current == task and partition == 29 and handle == 168
++            assert descriptor == 0x24096ff2 and access == UC_MEM_READ_UNMAPPED and size == 4 and address == page
++            assert machine.reg_read(UC_ARM_REG_PC) == 0x1c32634
++            refs = []
++            for i, source in zip((165, 166, 167), (278, 281, 282)):
++                slot = object_record(i)
++                assert word(slot) == i << 6 | 1 and word(slot + 16) == word(task + 0x78)
++                target = word(slot + 32)
++                assert word(target) == source << 6 | (4 if i == 165 else 9)
++                refs.append(target)
++            queue = QueueClient("lcq_snmp", task, 0, 165, tuple(refs))
++            mapping = queue.verify(cpu, handle, page - prefix, physical)
++            del mapping["descriptor"]  # Observed live slots, no captured lookup descriptor.
++            events.append(mapping)
++            log_transfers.append(console_workers.queue_stores(cpu, guest, task, page, physical, events))
++            protection = 3
+         elif machine is guest and task == 0x2424b000 and page == prefix + 0xf000:
+             assert current == task and access == UC_MEM_READ_UNMAPPED and size == 4 and address == page
+@@ -6481,5 +6540,5 @@
+                 if is_ilo_directory_request and header[0] == 8:
+                     command, path_length = 8, header[15]
+-                    late_config = hasattr(interface, "after_media") and task in (0x240bc000, 0x24088000, 0x2407c000)
++                    late_config = hasattr(interface, "after_media") and task in (0x240bc000, 0x24088000, 0x2407c000, 0x2408d000)
+                     assert path_length in {len(path) for path in PROVIDER_FILES} or (late_config and path_length == 20)
+                 if is_ilo_directory_request and header[0] == 6:
+@@ -7393,4 +7452,6 @@
+                 client_log_reply = None
+             if event_copy is not None:
++                if task == 0x24630000:
++                    assert not log_transfers
+                 transfer = event_copy.complete(cpu)
+                 if transfer["event"] == "single descriptor event transfer" and ready_tasks[event_copy.client] == 8:
+@@ -8084,4 +8145,8 @@
+                         expected_priority = 128
+                         events.append(dict(event="ERS worker activated", task=selected, handle=handle, record=child_record, priority=priority, entry=entry))
++                    if selected == 0x24630000:
++                        assert ready_tasks[selected] == 29 and word(selected + 0x90) == 63 and entry in (0x184c8, 0x1780a28)
++                        assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"log condition"
++                        expected_priority = 63
+                     if priority != expected_priority:
+                         print("DISPATCH_PRIORITY", hex(task), partition, handle, operation, hex(selected),bytes(cpu.mem_read(word(selected+0xc4),word(selected+0xc8))),priority,expected_priority,word(selected+0x98),hex(word(selected+28)),flush=True)
+@@ -8636,4 +8701,8 @@
+                     return events
+                 if after_rdp_reply and operation == 153 and (partition in (5, 14, 29) or (partition, handle) == (25, 173) or word(object_record(handle))==handle<<6|7 and not reply_address):
++                    if (task, handle) == (0x24630000, 169):
++                        from provider_usb import endpoint_wait
++                        events.append(endpoint_wait(cpu, task, handle, selected))
++                        return events
+                     wait = peer_wait(cpu, task, handle, object_record(handle))
+                     if hasattr(interface, "retry_turns") and (task, handle) == (0x229ee000, 407):
+@@ -8990,5 +9059,5 @@
+                 if (task, handle, operation) in (
+                         (0x24118000, 147, 152), (0x224a0000, 198, 66),
+-                        (0x22d3d000, 96, 152), (0x24115000, 142, 152), (0x2384a000, 115, 152), (0x23844000, 119, 152), (0x234b9000, 143, 152),
++                        (0x22d3d000, 96, 152), (0x24115000, 142, 152), (0x24642000, 115, 152), (0x2384a000, 115, 152), (0x23844000, 119, 152), (0x234b9000, 143, 152),
+                         (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2260b000, 144, 152), (0x2407c000, 337, 152), (0x23990000, 94, 152))) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     if cycling and partition == 5 and word(request + 40) == 127:
+@@ -9395,5 +9464,5 @@
+                                                    repeated=hasattr(interface, "network_client")))
+                         return events
+-                    if (task, handle, operation) in ((0x25d71000, 98, 152), (0x2247c000, 213, 152), (0x234b9000, 385, 152), (0x25748000, 222, 152), (0x2518d000, 68, 152), (0x249f6000, 293, 152), (0x249e3000, 288, 152), (0x24f5b000, 96, 152)):
++                    if (task, handle, operation) in ((0x25d71000, 98, 152), (0x2247c000, 213, 152), (0x234b9000, 385, 152), (0x25748000, 222, 152), (0x2518d000, 68, 152), (0x249f6000, 293, 152), (0x24642000, 117, 152), (0x249e3000, 288, 152), (0x24f5b000, 96, 152)):
+                         assert selected == {0x249e3000: 0x249de000, 0x249f6000: 0x249e9000}.get(task, 0x23844000)
+                         assert word(task + 0x158) == 21

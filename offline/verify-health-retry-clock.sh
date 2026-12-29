@@ -31,6 +31,15 @@ if [[ ${2:-} == --trial-network-client ]]; then
     worker_trials=true
     set -- "$1" --through-network-client
 fi
+if [[ ${2:-} == --trial-snmp-log ]]; then
+    worker_trials=true
+    set -- "$1" --through-snmp-log
+fi
+snmp_log=false
+if [[ ${2:-} == --through-snmp-log ]]; then
+    snmp_log=true
+    set -- "$1" --through-network-client
+fi
 network_client=false
 if [[ ${2:-} == --through-network-client ]]; then
     network_client=true
@@ -891,8 +900,15 @@ fi
 if [[ $network_client == true ]]; then
     probes+=(network-client)
 fi
+if [[ $snmp_log == true ]]; then
+    probes+=(snmp-log)
+fi
 if [[ $worker_trials == true ]]; then
-    probes+=(worker-trials)
+    if [[ $snmp_log == true ]]; then
+        probes+=(snmp-trials)
+    else
+        probes+=(worker-trials)
+    fi
     cp offline/worker_trials.py "$scratch/offline/qualification/"
 fi
 for probe in "${probes[@]}"; do
@@ -1115,6 +1131,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $network_client == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_network_client.py "$log"
+    fi
+    if [[ $snmp_log == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_snmp_log.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

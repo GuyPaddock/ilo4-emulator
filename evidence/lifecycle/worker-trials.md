@@ -14,6 +14,10 @@ The runner prints the disposable directory. Wait for the prompt. The first start
 2. For a short experiment, edit only the disposable Python observer in `offline/qualification/dispatched_startup.py` under that directory. Enter `run` again. Use the same control to test reproducibility. Leave the reference image unchanged.
 3. Save any useful source changes separately before entering `quit`. The runner removes the entire temporary directory on exit. Keep raw logs private. The prompt also exits after 15 minutes without input or 100 prompts. Each child gets a 180-second alarm and at most 1,024 additional scheduler turns. The shell bounds the session to one hour.
 
+## Branch after the SNMP log worker
+
+Use `--trial-snmp-log` in place of `--trial-network-client` to continue from the [later checkpoint](snmp-log.md). The [second hook](snmp-trials.diff) requires both recordings to match before accepting input. Follow the same control procedure. The optional `trace_trial_turn` function in the disposable dispatch module is reloaded in each child. It can observe subsequent turns without editing the active scheduler frame. Use `--through-snmp-log` for independent verification. The identity experiment below applies only at the earlier checkpoint.
+
 ## What can change
 
 The waiting process forks before the continuation. The child reloads the assembled Python dispatch module and returns to the active scheduling loop. Subsequent calls pick up changed worker functions such as `check_initial_partition`. The already executing outer Python frame keeps its original instructions. Imported dependencies stay loaded unless explicitly reloaded in the child. Start a new cold session for changes to the active loop, earlier initialization, mapping setup or timer history.
@@ -46,6 +50,6 @@ Enter `run` a third time. Compare the two control logs with `cmp "$trial_dir/tri
 
 In a local session the initial startup took about 20 minutes. Seven trials after that startup took 0.98–1.23 seconds each, including child exit. These timings apply to the first few turns after this particular checkpoint. Replaying a longer suffix costs more. The unchanged control produced identical logs before the observer edits, after restoration and after reversing the saved diff. The parent exited and the runner removed the temporary directory.
 
-Worker 1's local task slot was `0x240b9480`. It contained type 6, handle 136 and task `0x2408d000` in the provider namespace. The observed stack pointer 941608 was within the recorded bounds 925696–941764. The two linked requests `0x242ef300` and `0x240bb380` belonged to the partition 29 client and the provider. The outer scheduler's admission check still needs to connect this worker to the earlier activation. Changing that already active frame requires another cold start.
+Worker 1's local task slot was `0x240b9480`. It contained type 6, handle 136 and task `0x2408d000` in the provider namespace. The observed stack pointer 941608 was within the recorded bounds 925696–941764. The two linked requests `0x242ef300` and `0x240bb380` belonged to the partition 29 client and the provider. The [SNMP replay](snmp-log.md) now connects this worker to the earlier activation. Changing that already active frame requires another cold start.
 
 The trial parent used an earlier observer that emitted one additional reference event in the USB recording. Its network client recording matched all 2,511 expected events. The bundled observer limits the extra observation to the new interval. The ordinary cold run checks the USB recording separately.

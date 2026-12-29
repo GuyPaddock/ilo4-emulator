@@ -35,7 +35,7 @@ python3 -B offline/check_fan_deadline.py
 
 ## Next boundary outside this recording
 
-A separate exploratory continuation followed the selected partition 29 task to an iLOService call on handle 115. Receive 68 paired with the caller. The scheduler selected `0x2408d000`, which submitted a configuration open. An outer observer rejected the worker identity. The [earlier activation trace](ilo-endpoint.ndjson.gz) identifies it as `iLOService_Worker_1`, handle 136, priority 127. Its sibling uses handle 205. The [identity trial](worker-trials.md) checked the live slot, stack and paired requests. The outer scheduler still needs to verify this activation alongside the [semaphore waits](power-gpio.md). No configuration result or later time is counted here.
+A separate exploratory continuation followed the selected partition 29 task to an iLOService call on handle 115. Receive 68 paired with the caller. The scheduler selected `0x2408d000`, which submitted a configuration open. An outer observer rejected the worker identity. The [earlier activation trace](ilo-endpoint.ndjson.gz) identifies it as `iLOService_Worker_1`, handle 136, priority 127. Its sibling uses handle 205. The [identity trial](worker-trials.md) checked the live slot, stack and paired requests. The [SNMP continuation](snmp-log.md) connects the earlier activation to the live task and the [semaphore waits](power-gpio.md). No configuration result or later time is counted here.
 
 ## Cold verification
 

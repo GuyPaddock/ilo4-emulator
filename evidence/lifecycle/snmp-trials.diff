@@ -1,0 +1,34 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -506,4 +506,9 @@
+     return dict(event="runtime resource lookup reply",task=task,partition=partition,name=lookup.name,
+                 descriptor=lookup.descriptor,response_word=0)
++
++
++def trace_trial_turn(interface, active, partition, turn):
++    """Reloadable observer for the child process only."""
++    print("TRIAL_TURN", interface.worker_trial, partition, hex(active), turn[-1]["event"], flush=True)
+
+
+@@ -1084,4 +1089,9 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "worker_trial"):
++                    interface.worker_trial += 1
++                    trace_trial_turn(interface, active, partition, turn)
++                    if interface.worker_trial >= 1024:
++                        raise SystemExit("Trial reached its dispatch budget")
+                 elif hasattr(interface, "snmp_log"):
+                     import busy_worker
+@@ -1099,5 +1109,10 @@
+                     if active == 0x2264b000 and len(rows) == 1545 and turn[-2].get("next_task") == 0x25753000:
+                         print("SNMP_LOG", json.dumps(rows), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        import sys as trial_sys
++                        from pathlib import Path as TrialPath
++                        import worker_trials
++                        interface.worker_trial = 0
++                        worker_trials.explore(trial_sys.modules[__name__], TrialPath(__file__).resolve().parents[2],
++                                              interface.network_client, snmp_rows=rows)
+                 elif hasattr(interface, "network_client"):
+                     import busy_worker
