@@ -55,6 +55,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - For the [partition 44 client](network-client.md), distinguish an FYI mapping from a fresh read. Check both reference allocations, ordered exchanges and all 73 clock deliveries. An extra instruction slice must not advance the clock on its own.
 - The [trial hook](worker-trials.diff) follows the network client diff only in exploratory mode. Apply the [identity experiment](worker-identity.diff) only after the trial prompt in the disposable tree. Keep scratch logs out of the bundle and record which state the parent retains.
 - The [SNMP observer](snmp-log.diff) follows the network client directly. Keep the [SNMP trial hook](snmp-trials.diff) exclusive to the later trial mode. Record configuration equality without the payload and distinguish extra CPU slices from extra clock deliveries.
+- Apply the [power wake observer](power-wake.diff) after SNMP. Preserve both synthetic cases and their five sample differences. Only the zero case accepts the [power trial hook](power-trials.diff). Separate the second child selection from execution in a trial. Use the [power monitor trial](power-monitor-trial.diff) only after the trial prompt. Its first board store has no modeled effects and the second must stop.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

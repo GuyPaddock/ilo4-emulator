@@ -33,7 +33,8 @@ def trial(path: Path, resume) -> int | None:
     return child
 
 
-def explore(module, directory: Path, rows: list[dict], *, snmp_rows: list[dict] | None = None, idle_seconds=900) -> None:
+def explore(module, directory: Path, rows: list[dict], *,
+            snmp_rows: list[dict] | None = None, power_rows: list[dict] | None = None, idle_seconds=900) -> None:
     """Wait at one verified dispatch. Only the child returns to the emulator."""
     with gzip.open("evidence/lifecycle/network-client.ndjson.gz") as archive:
         if rows != [json.loads(line) for line in archive]:
@@ -42,6 +43,12 @@ def explore(module, directory: Path, rows: list[dict], *, snmp_rows: list[dict] 
         with gzip.open("evidence/lifecycle/snmp-log.ndjson.gz") as archive:
             if snmp_rows != [json.loads(line) for line in archive]:
                 raise AssertionError("Cold prefix diverged from the SNMP log recording")
+    if power_rows is not None:
+        if snmp_rows is None:
+            raise ValueError("Power wake trials require the SNMP log prefix")
+        with gzip.open("evidence/lifecycle/power-wake.ndjson.gz") as archive:
+            if power_rows != [json.loads(line) for line in archive]:
+                raise AssertionError("Cold prefix diverged from the power wake recording")
     print(f"Exploratory worker trials in {directory}. Edit the disposable {module.__file__}.",
           file=sys.stderr, flush=True)
     for number in range(1, 101):

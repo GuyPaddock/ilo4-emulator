@@ -294,6 +294,48 @@ def power_remaining(rows: Rows, now: int) -> int:
     return wait["deadline"] - now
 
 
+def power_wake(rows: Rows, timer: dict, now: int, power_deadline: int) -> tuple[dict, int]:
+    """Track poll-driven expiry, a new fan wait and both power timer generations."""
+    power = 0x23990000
+    clocks = matching(rows, "idle clock delivery")
+    assert len(clocks) == 150 and clocks[0]["now"] > now
+    assert not matching(rows, "modeled runnable clock sample")
+    previous = 69702562
+    for sample in clocks:
+        step = sample["counter"] - previous
+        assert 0 < step <= 1000 and now < sample["deadline"] <= sample["now"]
+        assert abs((sample["now"] - now) * 1000000 - step * 2**32) < 1000000
+        previous, now = sample["counter"], sample["now"]
+
+    def wake(task, deadline):
+        index = next(i for i, r in enumerate(clocks) if r["now"] >= deadline)
+        assert clocks[index - 1]["now"] < deadline
+        start = rows.index(clocks[index])
+        end = rows.index(clocks[index + 1]) if index + 1 < len(clocks) else len(rows)
+        assert any(r.get("next_task") == task for r in rows[start:end])
+        assert any(r.get("task") == task and r["event"].startswith("partition resumed") for r in rows[start:end])
+        return clocks[index]["now"]
+
+    expiry = wake(FAN, timer["deadline"])
+    for task in (0x22A28000, FAN):
+        found = single(rows, "runtime resource lookup reply", task=task, name="pwrmgr_api")
+        consumed = single(rows, "HEALTH service lookup result", task=task, name="pwrmgr_api")
+        assert found["response_word"] == consumed["result"] == 138
+        assert rows.index(found) < rows.index(consumed)
+    retry = single(rows, "timer blocked into idle", task=FAN, handle=TIMER)
+    assert retry["record"] == timer["record"] and retry["deadline"] == expiry + (1 << 29)
+    assert retry["remaining_q32"] == 1 << 29
+    assert not any(FAN in (r.get("next_task"), r.get("selected")) for r in rows[rows.index(retry)+1:])
+    arm = single(rows, "power delay argument", task=power)
+    assert expiry < power_deadline <= wake(power, power_deadline) == arm["now"]
+    short = single(rows, "timer blocked into idle", task=power, handle=47)
+    assert short["record"] == arm["record"] == 0x23858E40 and arm["packet"] == 0xBEE80
+    assert short["remaining_q32"] == arm["duration"] == 4294967
+    assert short["deadline"] == arm["now"] + arm["duration"]
+    assert wake(power, short["deadline"]) == now == 557520599363 < retry["deadline"]
+    return retry, now
+
+
 if __name__ == "__main__":
     assert __debug__
     arm, later = pending_wait()
@@ -353,5 +395,8 @@ if __name__ == "__main__":
         except AssertionError:
             continue
         raise AssertionError(field)
-    print(f"Power manager timer 47 has {power_gap * 1000 / 2**32:.3f} simulated ms remaining. "
-          "Neither deadline predicts the first PWM command.")
+    wake_rows = load_rows(EXPECTED.with_name("power-wake.ndjson.gz"))
+    current, now = power_wake(wake_rows, current, now, now + power_gap)
+    print(f"After the power manager wakes and starts two children, fan timer {TIMER} has "
+          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remaining. "
+          "This deadline does not predict the first PWM command.")

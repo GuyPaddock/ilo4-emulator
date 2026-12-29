@@ -60,6 +60,20 @@ class WorkerTrialTests(unittest.TestCase):
                 explore(None, Path(directory), prior, snmp_rows=[], idle_seconds=0)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    def test_power_checkpoint_requires_both_prefixes_and_low_board_case(self):
+        def recording(name):
+            with gzip.open(f"evidence/lifecycle/{name}.ndjson.gz") as archive:
+                return [json.loads(line) for line in archive]
+
+        prior = recording("network-client")
+        with TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "SNMP log prefix"):
+                explore(None, Path(directory), prior, power_rows=[], idle_seconds=0)
+            with self.assertRaisesRegex(AssertionError, "power wake"):
+                explore(None, Path(directory), prior, snmp_rows=recording("snmp-log"),
+                        power_rows=recording("power-wake-high"), idle_seconds=0)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

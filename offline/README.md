@@ -83,8 +83,10 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow [beacon workers through the next fan retry](../evidence/lifecycle/beacon-retry.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-beacon-retry` |
 | Follow the [partition 44 client](../evidence/lifecycle/network-client.md) through two local exchanges | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-network-client` |
 | Follow the [SNMP log worker](../evidence/lifecycle/snmp-log.md) through 20 further samples | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-snmp-log` |
+| Compare the [power wake](../evidence/lifecycle/power-wake.md) with three simulated bytes set to zero or 255 | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-power-wake` or repeat with `--through-power-wake-high` |
 | Repeat [exploratory worker trials](../evidence/lifecycle/worker-trials.md) from one cold startup | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --trial-network-client` |
 | Branch after the SNMP log worker with both recordings checked | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --trial-snmp-log` |
+| Branch at power child selection after checking all three recordings | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --trial-power-wake` |
 | Check [isolated PJFS command 10 dispatch](../evidence/lifecycle/ers-storage.md#isolated-command-10-dispatch) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_pjfs_command10.py .replay-cache/ilo4_277.bin` |
 | Isolate [USB diagnostic branches](../evidence/lifecycle/task-monitor.md#isolated-usb-diagnostic) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_usb_diagnostic.py .replay-cache/ilo4_277.bin` |
 

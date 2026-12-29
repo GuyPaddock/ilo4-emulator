@@ -18,6 +18,10 @@ The runner prints the disposable directory. Wait for the prompt. The first start
 
 Use `--trial-snmp-log` in place of `--trial-network-client` to continue from the [later checkpoint](snmp-log.md). The [second hook](snmp-trials.diff) requires both recordings to match before accepting input. Follow the same control procedure. The optional `trace_trial_turn` function in the disposable dispatch module is reloaded in each child. It can observe subsequent turns without editing the active scheduler frame. Use `--through-snmp-log` for independent verification. The identity experiment below applies only at the earlier checkpoint.
 
+## Branch at power child selection
+
+Use `--trial-power-wake` to start a trial at the [second power child](power-wake.md). The [hook](power-trials.diff) checks the network client, SNMP log and 1,986 power events before the prompt. This mode accepts only the three zero board samples. It rejects the alternate recording even though both cases select the same child. The reloadable observer and 1,024-turn limit apply here too. Use `--through-power-wake` for the ordinary cold comparison. See the [monitor experiment](power-wake.md#cold-checks-and-the-next-dependency) for a reversible trial after the prompt.
+
 ## What can change
 
 The waiting process forks before the continuation. The child reloads the assembled Python dispatch module and returns to the active scheduling loop. Subsequent calls pick up changed worker functions such as `check_initial_partition`. The already executing outer Python frame keeps its original instructions. Imported dependencies stay loaded unless explicitly reloaded in the child. Start a new cold session for changes to the active loop, earlier initialization, mapping setup or timer history.

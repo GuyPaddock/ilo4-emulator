@@ -22,7 +22,7 @@ At this checkpoint the [fan check](../../offline/check_fan_deadline.py) finds 25
 
 The [isolated call check](../../offline/check_power_sleep.py) begins at the [earlier caller](fan-retry.md) at `0x3eb00`. It reaches the host helper with key `CQHDVX` and a count initialized to eight. Using distinct marker bytes and counts 0, 2, 3 and 8, the argument setup calls the helper at `0x71880` for offsets `0x49` and `0x4a`. A count greater than two adds `0x4b`. The test skips the host and GPIO callees. It cannot establish the exact count returned by the scheduled host call.
 
-At `0x1d584` the code sets byte `0xad560` to one, then passes 500,000 microseconds into the shared sleep routine. Its conversion matches the scheduled interval. The separately exercised continuation clears that byte. Its purpose and the scheduled return remain open. No service publication or first PWM command follows from this isolated test.
+At `0x1d584` the code sets byte `0xad560` to one, then passes 500,000 microseconds into the shared sleep routine. Its conversion matches the scheduled interval. The separately exercised continuation clears that byte. The byte’s purpose remains open. The [scheduled continuation](power-wake.md) now reaches the return. No service publication or first PWM command follows from this isolated test.
 
 ### What to watch when timer 47 expires
 
@@ -37,7 +37,7 @@ Five separate ARM runs begin at `0x3eb40` on the zero branch. These cases predic
 | Synthetic word 1, bit 80 alone set | `0x7cb48` after the second test |
 | Synthetic word 1, all tested bytes zero or only neighboring bits 3 and 79 set | `0x188223c` with `iLOService`, request word 11 and length 268 |
 
-The tests stop before those calls execute. At the scheduled wake, observe the actual guard and table reads before choosing which dependency to investigate. No flags or table values from these probes enter cold startup.
+The tests stop before those calls execute. The scheduled wake follows the command 11 path. No flags or table values from these probes enter cold startup.
 
 ## Reproduction
 

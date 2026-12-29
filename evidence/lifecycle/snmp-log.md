@@ -20,7 +20,7 @@ At the first access to local page `0xe000`, slots 165–167 point to the [publis
 
 Partition 40 task `0x25753000` executes between the modeled 1 ms samples. Eighteen samples precede operation 69 on handle 6. The last two precede operation 90 on handle 182. On the last sample a 40-million-instruction execution budget ends at `0x19d93f0` with no supervisor trap. One additional bounded slice reaches the real call without scheduling a second clock delivery. The kernel selects the poller after every call. The clock advances from 556867687024 to 556953586370 Q32 ticks. The fan deadline stays at 557091025323.
 
-The recording ends when the poller waits on handle 55 and selects the partition 40 peer again. An exploratory continuation observed a file open with a 25-byte path at descriptor `0xa8f4`. The kernel switched to the filesystem worker before reading the caller page. No response to that open is claimed here.
+The recording ends when the poller waits on handle 55 and selects the partition 40 peer again. An exploratory continuation observed a file open with a 25-byte path at descriptor `0xa8f4`. The kernel switched to the filesystem worker before reading the caller page. The [power wake continuation](power-wake.md) follows the open and checks the subsequent split transfer.
 
 ## Reproduction
 
