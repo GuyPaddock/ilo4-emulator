@@ -27,6 +27,7 @@ Use `--trial-power-wake` to start a trial at the [second power child](power-wake
 Use `--trial-power-monitor` for the [IODSES continuation](power-monitor.md). The [observer](monitor-trials.diff) requires all three earlier recordings and the 200 monitor events. The branch begins after worker 2 sends its filesystem request. Do not apply the earlier monitor experiment to this mode. Use `--through-power-monitor` for the independent comparison. The [power API trial](power-api-trial.md) applies only after this later prompt. Follow it with the [registration trial](power-registration.md) for the linked directory entry. The independent `--through-power-api` run stops at launch and `--through-power-registration` checks publication. The [fan power trials](fan-power-trial.md) continue the fork to the two-second wait and nested HEALTH activation.
 
 Use `--trial-fan-sleep` to reproduce the zero case through nested activation from a cold start. The [service continuation](health-queue-trial.md) checks all eight recordings before the fork and applies its observer only in the disposable tree.
+Extend the disposable service observer with the [IML trials](iml-trial.md) to compare both GPIO inputs through the next engine selection.
 
 ## What can change
 

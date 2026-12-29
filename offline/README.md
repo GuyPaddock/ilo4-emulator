@@ -93,6 +93,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Continue through service publication | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-power-registration` |
 | Check [HEALTH power and sleep trials](../evidence/lifecycle/fan-power-trial.md) | `python3 -B offline/check_fan_power_trial.py` and `python3 -B offline/check_fan_sleep_trial.py` |
 | Branch after the fan arms its two-second wait | [Service publications](../evidence/lifecycle/health-queue-trial.md) with `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --trial-fan-sleep` |
+| Compare IML delivery and fan deadlines | Run `python3 -B offline/check_iml_trial.py` or follow the [fresh trial instructions](../evidence/lifecycle/iml-trial.md). |
 | Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |
 | Check [isolated PJFS command 10 dispatch](../evidence/lifecycle/ers-storage.md#isolated-command-10-dispatch) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_pjfs_command10.py .replay-cache/ilo4_277.bin` |

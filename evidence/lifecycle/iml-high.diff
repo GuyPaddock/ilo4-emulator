@@ -1,0 +1,7 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -10635,3 +10635,3 @@
+ import gpio_backlog
+ importlib.reload(gpio_backlog)
+-LED_SAMPLE = 0
++LED_SAMPLE = 255

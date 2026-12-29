@@ -1,4 +1,4 @@
-"""Check three native HEALTH service queues without supplying allocations or writes."""
+"""Check native service queues without supplying allocations or writes."""
 
 from dataclasses import dataclass
 
@@ -26,7 +26,11 @@ class Service:
 
 HEALTH = Service("HEALTH", 0x229DB000, 0x29448, (0x294C0, 0x28C28, 1092, 1100), 0xF000, 1, 2048, 16, 2080)
 PECI = Service("PECI", 0x229D6000, 0x630EC, (0x63200, 0x627B8, 368, 300), 0xBF000, 4, 512, 28, 2092)
+SYSINFO = Service("LIBSYSINFO_SRV", 0x2614F000, 0x16B6C, (0x16C38, 0x168F8, 16, 4936),
+                  0xF000, 128, 16, 524, 2588)
 PLATFORM = Service("platDefService", 0x229CF000, 0x29478, (0x294D0, 0x6C428, 100, 160), 0x1FA000, 16, 128, 76, 2140)
+THRESHOLD = Service("USERDEF_TEMP_THRES_ALERT", 0x229C2000, 0x7600C, (0x760B8, 0x29188, 3, 3),
+                    0x209000, 256, 4, 1036, 2076)
 
 
 class HealthQueue:
@@ -47,7 +51,7 @@ class HealthQueue:
     def before_map(self, source: int, view: int, low: int, high: int) -> StartupRegion:
         cpu, service = self.cpu, self.service
         assert self.region is None and word(cpu, 0x203B5B4C) == service.task
-        capture = queue_region if service == PLATFORM else referenced_queue_region
+        capture = queue_region if service in (PLATFORM, THRESHOLD) else referenced_queue_region
         region = capture(cpu, service.task, self.prefix, source, view, self.events, low, high)
         assert region.owner == word(cpu, service.task + 0x78) and region.page == self.prefix + service.view
         assert word(cpu, region.source + 52) == word(cpu, region.destination + 48) == 0
