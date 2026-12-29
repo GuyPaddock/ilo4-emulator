@@ -261,9 +261,14 @@ flowchart TD
     transaction -.-> resumeFan
     powerWait -.-> resumeFan[Follow next native fan pass]
     empty -.-> table[Load grounded thermal records]
-    table -.-> pwm[First native PWM dispatch]
-    resumeFan -.-> pwm
+    table -.-> count[Verify output count and record offsets]
+    resumeFan -.-> mode[Observe selected mode at decision]
+    mode -.-> output[Observe output routine and channel loop]
+    count -.-> output
+    output -.-> pwm[Verify first scheduled PWM register store]
 ```
+
+The [isolated fan decision](evidence/lifecycle/iml-trial.md#what-another-fan-pass-could-establish) reached the output routine with zero channel stores when the count at platform offset `0x1f50` was zero. With six synthetic records selected, modes 1 and 3 wrote different values. The next scheduled pass still needs independent evidence for the count, mode and register writes.
 
 The two continuous replays have separate fixtures. The missing internal TCP/IP endpoint explains the older fixture’s retries. The native network publication control proceeds after reporting that the sideband NIC did not respond. A working Ethernet link is therefore unnecessary for this internal publication path under the tested inputs. The earlier cold checkpoint ends before BLACKBOX publication. The subsequent exploratory run uses the internal endpoint without demonstrating an external IP lease. [Native network publication trace](evidence/lifecycle/kernel-network-publication.ndjson) · [Selector trace](evidence/lifecycle/xeplat-selector.json.gz)
 

@@ -24,13 +24,35 @@ The [comparison](../../offline/check_iml_trial.py) accounts for all differences 
 
 Timer 407 was armed at 557628016494 Q32 ticks and remains due at 566217951086. After 216 idle deliveries the kernel clock reads 558461334638. That is **194.022 simulated ms elapsed and 1,805.978 ms remaining**. The model supplies clock samples. This does not predict physical latency. Startup has not demonstrated populated fan input ranges, a subsequent fan pass or PWM output.
 
+## What another fan pass could establish
+
+The [isolated count test](../../offline/check_fan_output_count.py) exercises the stock decision at `0x391bc` through the release site at `0x3942c`. It loads the worker's state pointers but skips startup, semaphore acquisition and reload checks. It supplies a zero request byte, synthetic records, a zero-backed summary page and a private register bank. The [earlier reload](health-reload.md) left the halfword at platform offset `0x1f50` zero. The native load at `0x9e05c` reads this field as the output loop count. The [two earlier ranges](fan-startup.md) at `0x1f48` and `0x1f4c` stay empty in all six controls.
+
+| Synthetic mode | Count 0 | Count 1 | Count 6 |
+| --- | --- | --- | --- |
+| 1 | No channel store | One store of 87 | Six stores of 87 through 92 in order |
+| 3 | No channel store | One store of zero | Six stores of zero |
+
+Only mode 1 in these controls entered all three monitored thermal routines. Both modes reached `0x33fdc`. At count zero the preliminary helper still accessed the summary page, but the loop at `0x34a2c` skipped every channel. The probe checks entry into each channel, the dispatcher and the byte store at `0x20d90`, including target, value, order, cache and untouched channels. All six records are present even in the zero-count controls. Their group bytes are synthetic markers and have no thermal interpretation.
+
+The [zero power sample](fan-power-trial.md) led to mode 3 at release. No evidence yet establishes the mode or record contents at the next scheduled decision. A wake, entry into the output routine, a register store and a temperature-driven command are four distinct observations. For the cold run, trace the actual mode and the producer of the count and record offsets before interpreting an output. Never insert these synthetic records into startup.
+
 ## Next dependency
 
 A disposable continuation showed that the engine clock observer consulted an earlier DVC trace instead of the preceding scheduler switch. Using the latest switch in that experiment exposed board reads at offsets 0x408 and 0x40c of physical page 0xc0000000. Supplying the simulator's existing words led to a store at local 0x6db68 in MRDVCBUF. That offset is 2,920 bytes into the page. If the new fill is again 1,460 bytes it spans a second page. The length and backing must be verified before admitting that access. The earlier PECI accesses at the same offsets refer to a different physical page. The recording stops before the engine resumes and makes no claim about these exploratory inputs.
 
 ## Reproduce
 
-Use a clean extraction of the post-publication bundle. For archive-only verification run `python3 -B offline/check_iml_trial.py`. For fresh trials follow the [service instructions](health-queue-trial.md) through the first successful child. Keep the prompt open and use the same trial directory and Python environment.
+Use a clean extraction of the post-publication bundle. For archive-only verification run `python3 -B offline/check_iml_trial.py`. For the isolated count test alone, use a fresh source directory inside that extraction and a Unicorn-enabled Python.
+
+```sh
+mkdir source
+tar xf reference-source.tar.gz -C source
+PYTHONPATH="$PWD/source/offline/qualification:$PWD/source/offline/recovery:$PWD/source/offline:$PWD/offline" \
+  "$REPLAY_PYTHON" -B offline/check_fan_output_count.py /path/to/firmware.bin
+```
+
+For fresh scheduled trials follow the [service instructions](health-queue-trial.md) through the first successful child. Keep the prompt open and use the same trial directory and Python environment.
 
 ```sh
 patch --fuzz=0 -d "$trial_dir" -p1 < evidence/lifecycle/iml-trial.diff
