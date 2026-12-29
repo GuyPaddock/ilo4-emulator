@@ -1,0 +1,24 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1072,4 +1072,9 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "worker_trial"):
++                    interface.worker_trial += 1
++                    print("TRIAL_TURN", interface.worker_trial, partition, hex(active), turn[-1]["event"], flush=True)
++                    if interface.worker_trial >= 1024:
++                        raise SystemExit("Trial reached its dispatch budget")
+                 elif hasattr(interface, "network_client"):
+                     import busy_worker
+@@ -1081,5 +1086,10 @@
+                     if active == 0x2264b000 and turn[-2].get("next_task") == 0x24642000:
+                         print("NETWORK_CLIENT", json.dumps(rows), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        import sys as trial_sys
++                        from pathlib import Path as TrialPath
++                        import worker_trials
++                        assert len(rows) == 2511 and rows[-1]["handle"] == 55
++                        interface.worker_trial = 0
++                        worker_trials.explore(trial_sys.modules[__name__], TrialPath(__file__).resolve().parents[2], rows)
+                 elif hasattr(interface, "beacon_retry"):
+                     import busy_worker

@@ -26,6 +26,16 @@ if [[ ${2:-} == --through-listener-budget ]]; then
     listener_budget=true
     set -- "$1" --through-listener-clock
 fi
+worker_trials=false
+if [[ ${2:-} == --trial-network-client ]]; then
+    worker_trials=true
+    set -- "$1" --through-network-client
+fi
+network_client=false
+if [[ ${2:-} == --through-network-client ]]; then
+    network_client=true
+    set -- "$1" --through-beacon-retry
+fi
 beacon_retry=false
 if [[ ${2:-} == --through-beacon-retry ]]; then
     beacon_retry=true
@@ -878,9 +888,22 @@ if [[ $beacon_retry == true ]]; then
     probes+=(beacon-retry)
     cp offline/beacon_buffer.py "$scratch/offline/qualification/"
 fi
+if [[ $network_client == true ]]; then
+    probes+=(network-client)
+fi
+if [[ $worker_trials == true ]]; then
+    probes+=(worker-trials)
+    cp offline/worker_trials.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
+if [[ $worker_trials == true ]]; then
+    echo "Exploratory replay only. Temporary files in $scratch will be removed on exit." >&2
+    timeout --foreground 3600 "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
+        "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$scratch/cold.log"
+    exit 0
+fi
 if [[ $health_interface == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_health_interface "$firmware"
@@ -906,6 +929,10 @@ fi
 if [[ $sntp_start == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_sntp_start "$firmware"
+fi
+if [[ $network_client == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_network_pages
 fi
 if [[ $stack_naming == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
@@ -1085,6 +1112,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $beacon_retry == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_beacon_retry.py "$log"
+    fi
+    if [[ $network_client == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_network_client.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

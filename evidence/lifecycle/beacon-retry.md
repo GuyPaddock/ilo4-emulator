@@ -39,13 +39,11 @@ The notifier uses its returned handle to send a 16,456-byte request. The copy re
 
 The first three clock samples occur while partition 40 runs. The next 25 occur in partition 44. Each uses the existing 40-million-instruction budget and a modeled 1 ms callback. The scheduler selects the poller after the next native supervisor call. Two of the 28 calls are operation 90 on handle 4. The others are operation 69 on handle 6. One partition 44 turn reaches service index 526 before its sample, which exceeded the old 256-call limit. The emulator allows up to 1,024 calls in that turn. No extra time is credited for supervisor calls.
 
-Run `python3 -B offline/check_beacon_retry.py` for the saved events and 14 negative controls. Run `python3 -B offline/check_fan_deadline.py` to follow the fan and power waits across 42 recordings. Use the [cold runner](health-retry-clock.md) with `--through-beacon-retry` for continuous execution. This schedule measures simulated time only. The next wakeup cannot establish when the power service will become available.
+Run `python3 -B offline/check_beacon_retry.py` for the saved events and 14 negative controls. Run `python3 -B offline/check_fan_deadline.py` to follow the fan and power waits across the continuous recordings. Use the [cold runner](health-retry-clock.md) with `--through-beacon-retry` for continuous execution. This schedule measures simulated time only. The next wakeup cannot establish when the power service will become available.
 
-## Exploratory continuation outside the recording
+## Continuation
 
-A temporary continuation reached a new partition 44 lookup of `IODNETCFG` by task `0x25e86000`. Its request and output slot were on adjacent stack pages. The namespace had 395 slots before the call. The observer stopped on the next operation 152 via handle 5 at a descriptor read from `0x1811b010`. Check the task, receiver, translated page and descriptor ownership there before accepting another transfer.
-
-Reaching this point required several experimental observer changes. The partition 25 caller retained an FYI mapping without a fresh read in the same turn. One runnable peer needed another instruction slice before its supervisor call. A partition 44 transfer crossed the filesystem receiver's page boundary and a repeated service call selected the server directly. These observations need separate checks. They do not extend the verified clock interval above.
+The [partition 44 client](network-client.md) checkpoint verifies the previously unresolved lookup at `0x1811b010`, including both request owners and the two stack pages. Its 73 clock samples follow the rearm above.
 
 ## Reproduction result
 

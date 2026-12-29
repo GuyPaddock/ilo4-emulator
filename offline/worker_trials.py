@@ -1,0 +1,54 @@
+"""Interactive, process-local replay branches for development on a disposable tree."""
+
+import gzip
+import importlib
+import json
+import os
+from pathlib import Path
+import select
+import signal
+import sys
+import threading
+import time
+
+
+def trial(path: Path, resume) -> int | None:
+    """Run the continuation only in a child, leaving the calling parent at the same boundary."""
+    if threading.active_count() != 1:
+        raise RuntimeError("Trial replay requires a single Python thread")
+    sys.stdout.flush()
+    sys.stderr.flush()
+    with path.open("xb") as log:
+        child = os.fork()
+        if not child:
+            os.dup2(log.fileno(), 1)
+            os.dup2(log.fileno(), 2)
+            signal.alarm(180)
+            resume()
+            return
+    started = time.monotonic()
+    _, status = os.waitpid(child, 0)
+    print(f"{path.name} exited {os.waitstatus_to_exitcode(status)} after {time.monotonic() - started:.2f}s",
+          file=sys.stderr, flush=True)
+    return child
+
+
+def explore(module, directory: Path, rows: list[dict], *, idle_seconds=900) -> None:
+    """Wait at one verified dispatch. Only the child returns to the emulator."""
+    with gzip.open("evidence/lifecycle/network-client.ndjson.gz") as archive:
+        if rows != [json.loads(line) for line in archive]:
+            raise AssertionError("Cold prefix diverged from the network client recording")
+    print(f"Exploratory worker trials in {directory}. Edit the disposable {module.__file__}.",
+          file=sys.stderr, flush=True)
+    for number in range(1, 101):
+        print("Enter run to branch or quit to discard the checkpoint.", file=sys.stderr, flush=True)
+        if not select.select([sys.stdin], [], [], idle_seconds)[0]:
+            break
+        command = sys.stdin.readline()
+        if not command or command.strip() == "quit":
+            break
+        if command.strip() != "run":
+            continue
+        if not trial(directory / f"trial-{number}.log", lambda: importlib.reload(module)):
+            return
+    raise SystemExit(0)

@@ -1,0 +1,359 @@
+--- a/offline/qualification/network_message.py
++++ b/offline/qualification/network_message.py
+@@ -32,6 +32,16 @@
+     @classmethod
+-    def capture(cls, cpu, task, tasks, low, high, operation, references):
++    def capture(cls, cpu, task, tasks, low, high, operation, references, prefix=None, address=None):
+         tx, rx, src, dst = (cpu.reg_read(reg) for reg in
+                             (UC_ARM_REG_R7, UC_ARM_REG_R6, UC_ARM_REG_R9, UC_ARM_REG_R10))
++        crossing = address is not None and cpu.reg_read(UC_ARM_REG_PC) == 0x200B3018
++        if crossing:
++            # The short copy loop uses the saved request cursors instead of the usual argument registers.
++            assert (operation, task, address) == (66, 0x2250F000, 0x1811AFF4)
++            tx = word(cpu, task + 0x118) & ~63
++            rx = word(cpu, tx + 40)
++            assert (tx, rx) == (0x2251DD40, 0x25E89140)
++            src = prefix + word(cpu, tx + 36)
++            dst = address
++            assert src == 0x1E040DFC and word(cpu, rx + 36) == 0x11AFF4
+         sender, receiver = ((word(cpu, rec + 32) << 9) & 0xFFFFFFFF for rec in (tx, rx))
+         reply = operation == 66
+@@ -63,8 +73,14 @@
+         if reply:
+             (source, start, _), = pages(src, 16)
+-            (target, end, _), = pages(dst, 16)
++            descriptors = list(pages(dst, 16))
++            if crossing:
++                assert receiver == 0x25E86000 and [n for _, _, n in descriptors] == [12, 4]
++                assert [mappings[p] for p, _, _ in span(dst, 16)] == [0x25E88000, 0x25E87000]
++            else:
++                assert len(descriptors) == 1
++            target = b"".join(buf[pos:pos + n] for buf, pos, n in descriptors)
+             kind, pointer, length, used = struct.unpack_from("<4I", source, start)
+             assert (kind, length, used) == (145, SIZE, 0)
+-            kind, output, length, used = struct.unpack_from("<4I", target, end)
++            kind, output, length, used = struct.unpack_from("<4I", target, 0)
+             assert (kind, length, used) == (145, SIZE, 0)
+             assert 0 < pointer <= MASK + 1 - SIZE and 0 < output <= MASK + 1 - SIZE
+@@ -72,9 +88,10 @@
+             result = (dst & ~MASK) + output
+             (page, offset, _), = pages(origin, SIZE)
+-            assert page is not source and page is not target and origin > src + 16
++            assert page is not source and all(page is not buf for buf, _, _ in descriptors) and origin > src + 16
+             payload = bytes(page[offset:offset + SIZE])
+             assert result >= dst + 16
+             chunks = list(pages(result, SIZE))
+-            struct.pack_into("<I", target, end + 12, SIZE)
++            last, offset, n = descriptors[-1]
++            struct.pack_into("<I", last, offset + n - 4, SIZE)
+             pos = 0
+             for buffer, at, n in chunks:
+@@ -83,13 +100,20 @@
+             faults = [(0x200A38A8, dst, UC_MEM_READ_UNMAPPED),
+                       (0x200B2FE8, origin, UC_MEM_READ_UNMAPPED)]
++            if crossing:
++                faults[:1] = [(0x200B3018, dst, UC_MEM_READ_UNMAPPED),
++                              (0x200B3034, dst + 12, UC_MEM_READ_UNMAPPED),
++                              (0x200A38A0, src, UC_MEM_READ_UNMAPPED)]
+             for _, offset, n in span(result, SIZE):
+-                if result // 4096 != dst // 4096:
++                if result // 4096 != (dst + 15) // 4096:
+                     faults.append((0x200B2FEC, result, UC_MEM_WRITE_UNMAPPED))
+                 result += n
+             return cls(tx, rx, sender, receiver, src & MASK, dst & MASK, expected, mappings, faults,
+                        payload, SIZE, True)
+-        (source, start, _), = pages(src, 48)
++        descriptors = list(pages(src, 48))
++        if len(descriptors) != 1:
++            assert sender == 0x25E86000 and src == 0x1811AFD4 and [n for _, _, n in descriptors] == [44, 4]
++        source = b"".join(buf[pos:pos + n] for buf, pos, n in descriptors)
+         (target, end, _), = pages(dst, 48)
+-        fields = struct.unpack_from("<12I", source, start)
++        fields = struct.unpack_from("<12I", source)
+         pointer = fields[5]
+         assert fields == (0, 256, 0, 0, 65, pointer, SIZE, 0, 145, pointer - SIZE, SIZE, 0)
+--- a/offline/qualification/dhcp6_buffer.py
++++ b/offline/qualification/dhcp6_buffer.py
+@@ -13,7 +13,12 @@
+ def expose_source(cpu: Uc, guest: Uc, dram, base: int, prefix: int, address: int,
+-                  sender: int, endpoint: int, events: list, *, ers=False, listener=False) -> None:
++                  sender: int, endpoint: int, events: list, *, ers=False, listener=False, partition44=False) -> None:
+     """Expose one guest page read-only and witness each kernel store."""
+     receiver = word(cpu, sender + 40)
+-    if listener:
++    if partition44:
++        assert (sender, receiver) == (0x25E89140, 0x26380600)
++        assert endpoint == 0x25E89480 and word(cpu, receiver + 36) == 0x2059D2E4
++        handle, cursor, source, length = 392, 0x11BC2C, 0x7ADBC, 28
++        target, expected = 0x2059D730, 0x25DF0DBC
++    elif listener:
+         assert (sender, receiver) == (0x2575F8C0, 0x26380040)
+         assert endpoint == 0x2575FB40 and word(cpu, receiver + 36) == 0x20593DC8
+@@ -51,5 +56,5 @@
+         assert stores == [[0x200B301C, offset, 4] for offset in range(0, length - 4, 4)] + [[0x200B3038, length - 4, 4]]
+         assert machine.mem_read(destination, length) == machine.mem_read(physical, length) == data
+-        events.append(dict(event="listener buffer copied" if listener else "ERS buffer copied" if ers else "DHCPv6 buffer copied", request=sender, receiver=receiver,
++        events.append(dict(event="partition 44 buffer copied" if partition44 else "listener buffer copied" if listener else "ERS buffer copied" if ers else "DHCPv6 buffer copied", request=sender, receiver=receiver,
+                            address=address, physical=physical, destination=destination, stores=stores))
+         machine.hook_del(writes)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1072,4 +1072,14 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "network_client"):
++                    import busy_worker
++                    omit = {"first", "second", "third", "fourth", "payload", "message", "data", "status_words"}
++                    rows = interface.network_client
++                    rows.extend({k: v for k, v in row.items() if k not in omit}
++                                for row in busy_worker.metadata(turn))
++                    assert len(rows) <= 2511
++                    if active == 0x2264b000 and turn[-2].get("next_task") == 0x24642000:
++                        print("NETWORK_CLIENT", json.dumps(rows), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "beacon_retry"):
+                     import busy_worker
+@@ -1081,5 +1091,5 @@
+                     if busy_worker.done(rows):
+                         print("BEACON_RETRY", json.dumps(rows), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        interface.network_client = []
+                 elif hasattr(interface, "beacon_trace"):
+                     import busy_worker
+@@ -1557,8 +1567,9 @@
+                     assert any(item["event"] == "network client source mapped" and item["task"] == active
+                                and item["handle"] == 79 and item["endpoint"] == row["target"] for item in turn)
+-                elif active == 0x25753000 and name == "NetworkService":
++                elif active in (0x25753000, 0x25e86000) and name == "NetworkService":
+                     # The new handle was already used by the sender during this turn.
+-                    assert status == 0 and row["task"] == active and row["handle"] == 319
+-                    assert network_start.references[active, 319] == row["target"]
++                    client_handle = 319 if active == 0x25753000 else 397
++                    assert status == 0 and row["task"] == active and row["handle"] == client_handle
++                    assert network_start.references[active, client_handle] == row["target"]
+                     assert any(r["event"] == "NetworkService request delivered" and r["sender"] == active for r in turn)
+                 else:
+@@ -4614,9 +4625,11 @@
+                 and ((task, handle) in network_start.references and operation == 152
+                      or (partition, handle, operation) in ((2, 107, 66), (2, 107, 59)))
+-                and (service_copy is not None or machine.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 or task == 0x25753000 else 0x200a38a8))):
++                and (service_copy is not None
++                     or (operation == 66 and machine.reg_read(UC_ARM_REG_PC) == 0x200b3018 and address == 0x1811aff4)
++                     or machine.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 or task == 0x25753000 else 0x200a38a8))):
+             from network_message import NetworkMessage
+             if service_copy is None:
+                 service_copy = NetworkMessage.capture(cpu, task, ready_tasks, dram_base,
+-                                                      dram_base + ctypes.sizeof(dram), operation, network_start.references)
++                                                      dram_base + ctypes.sizeof(dram), operation, network_start.references, prefix, address)
+             assert isinstance(service_copy, NetworkMessage)
+             physical = service_copy.map_fault(cpu, address, access, size)
+@@ -4972,8 +4985,16 @@
+         if (track_smif and machine is cpu and resource_lookup is not None and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8
+                 and (partition in (8, 34) and resource_lookup.name == "smif_service"
+-                     or (partition, task, resource_lookup.name) in ((40, 0x25748000, "IODNETCFG"), (15, 0x23490000, "NetworkService"), (19, 0x23844000, "secmgr_config")))):
++                     or (partition, task, resource_lookup.name) in ((44, 0x25e86000, "IODNETCFG"), (40, 0x25748000, "IODNETCFG"), (15, 0x23490000, "NetworkService"), (19, 0x23844000, "secmgr_config")))):
+             lookup = resource_lookup
+             assert access == UC_MEM_READ_UNMAPPED and size == 4 and handle == 5 and operation == 152
+             assert current != task and cpu.mem_read(word(current+0xc4), word(current+0xc8)) == b"ResourceManager"
++            if partition == 44:
++                from provider_clients import owner as request_owner
++                tx, rx = cpu.reg_read(UC_ARM_REG_R6), cpu.reg_read(UC_ARM_REG_R7)
++                assert request_owner(cpu, tx) == task and request_owner(cpu, rx) == current
++                assert word(tx + 40) == rx and word(rx + 40) == tx
++                assert prefix + word(tx + 36) == address
++                assert lookup.descriptor == 0x11af18 and lookup.physical == 0x25e88000
++                assert lookup.following == 0x25e87000 and address == prefix + 0x11b010
+             nested = struct.unpack_from("<I", lookup.expected, lookup.descriptor % 4096 + 36)[0]
+             assert address == prefix + nested == cpu.reg_read(UC_ARM_REG_R10)
+@@ -4985,4 +5006,6 @@
+             kernel_pages.append(page)
+             label = "HEALTH SMIF reply page" if partition == 8 else "BLACKBOX SMIF reply page"
++            if partition == 44:
++                label = "partition 44 network lookup reply page"
+             if partition == 19:
+                 label = "partition 19 nested reply page"
+@@ -5067,4 +5090,12 @@
+                 listener_transfer = ListenerTransfer(cpu, guest, dram, dram_base, address, request,
+                                                      object_record(handle), interface.beacon_maps)
++                kernel_pages.append(page)
++                return True
++            if (task, current, handle, operation, pc) == (0x25e86000, inet_server, 392, 152, 0x200b3018):
++                import dhcp6_buffer
++                assert partition == 44 and access == UC_MEM_READ_UNMAPPED and size == 4 and request == inet_request
++                assert pages[page] == page_descriptor(cpu, page) == 0x25df0ffe
++                dhcp6_buffer.expose_source(cpu, guest, dram, dram_base, prefix, address,
++                                           request, object_record(handle), events, partition44=True)
+                 kernel_pages.append(page)
+                 return True
+@@ -5902,4 +5933,14 @@
+                                        local=send.local, physical=send.physical, fields=list(struct.unpack("<3I", send.payload))))
+                     assert shared_fyi and page_descriptor(cpu, prefix + 0x1BF000) == shared_fyi[0] | 0xFF2
++                elif fyi is None and task == 0x240a9000 and handle == 412 and hasattr(interface, "network_client"):
++                    assert partition == 25 and tcpip_endpoint and shared_fyi is not None
++                    assert word(task + 0x78) == 0x23fbb000 and object_record(handle) == 0x24073980
++                    assert word(object_record(handle) + 32) == xeplat_endpoint == 0x2637ca40
++                    descriptor = page_descriptor(cpu, prefix + 0x89000)
++                    assert descriptor == shared_fyi[0] | 0xff2
++                    assert cpu.mem_read(shared_fyi[0], 4096) == cpu.mem_read(shared_fyi[0] - 0x40000000, 4096)
++                    events.append(dict(event="svcsILO platform reference", task=task, handle=handle,
++                                       reference=object_record(handle), endpoint=xeplat_endpoint, fyi_page=descriptor,
++                                       local=guest.reg_read(UC_ARM_REG_R3)))
+                 elif fyi is None:
+                     assert tcpip_endpoint and shared_fyi is not None
+@@ -6472,5 +6513,5 @@
+                     assert filesystem_path in (b"", b"i:/vol0/cfg\0", b"i:/vol0/certs\0")
+                 elif (task, local, command, path_length) in (
+-                        (0x25748000, 0x542374, 10, 25), (0x25ee1000, 0x6cdf8, 8, 28)):
++                        (0x25748000, 0x542374, 10, 25), (0x25ee1000, 0x6cdf8, 8, 28), (0x25ee1000, 0x6addc, 8, 28)):
+                     assert filesystem_path.startswith(b"i:/vol0/") and filesystem_path.endswith(bytes(1))
+                     assert not any(c in filesystem_path[:-1] for c in (bytes(1), b".."))
+@@ -7468,4 +7509,16 @@
+                 events.append(dict(event="listener immediate transfer" if task == 0x25748000 else "USB InetServer immediate" if task == 0x23490000 else "DHCPv6 immediate transfer" if dhcp6_client else "STACKVAS asynchronous transfer", task=task, handle=handle,
+                                    request=inet_request, cursor=word(inet_request + 36), server=inet_server))
++                inet_request = 0
++            if inet_request and (task, handle, operation) == (0x25e86000, 392, 152) and word(task + 0x158) == 21:
++                assert switched and word(task + 0x118) == 0 and word(task + 0x124) == inet_request
++                assert inet_request == request and word(request + 32) << 9 & 0xffffffff == task
++                slot = object_record(handle)
++                assert word(slot) == handle << 6 | 2 and word(word(slot + 16) + 16) == slot
++                receiver = word(request + 40)
++                assert receiver == 0x26380600 and word(receiver + 40) == request
++                assert word(request + 36) == 0x11bc88
++                assert word(receiver + 32) << 9 & 0xffffffff == inet_server
++                events.append(dict(event="partition 44 InetServer send blocked", task=task, handle=handle, request=request,
++                                   receiver=receiver, cursor=word(request + 36), server=inet_server))
+                 inet_request = 0
+             if inet_request and (task, handle, operation) == (0x22495000, 146, 152) and word(task + 0x158) == 21:
+@@ -9331,4 +9384,7 @@
+                                            endpoint=target, depth=len(waiting)))
+                         return events
++                    if (task, handle, operation, selected) == (0x25e86000, 392, 152, 0x25753000):
++                        assert word(task + 0x158) == 21 and events[-2]["event"] == "partition 44 InetServer send blocked"
++                        return events
+                     if (task, handle, operation, selected) == (0x22495000, 146, 152, 0x2247c000):
+                         assert word(task + 0x158) == 21 and events[-3]["event"] == "DVI InetServer send blocked"
+@@ -9336,5 +9392,6 @@
+                     if (task, handle, operation) in ((0x25ee1000, 62, 152), (0x25cd7000, 62, 152), (0x25763000, 112, 152)):
+                         from power_host import service_wait
+-                        events.append(service_wait(cpu, task, request, selected, ready_tasks, events[-2]))
++                        events.append(service_wait(cpu, task, request, selected, ready_tasks, events[-2],
++                                                   repeated=hasattr(interface, "network_client")))
+                         return events
+                     if (task, handle, operation) in ((0x25d71000, 98, 152), (0x2247c000, 213, 152), (0x234b9000, 385, 152), (0x25748000, 222, 152), (0x2518d000, 68, 152), (0x249f6000, 293, 152), (0x249e3000, 288, 152), (0x24f5b000, 96, 152)):
+@@ -9370,4 +9427,9 @@
+                         assert word(task + 0x158) == word(0x203b5b54) == 0
+                         assert events[-2]["event"] == "peer reached supervisor call"
++                        return events
++                    if (task, handle, operation) == (0x25ee1000, 4, 90) and selected != 0x22a28000:
++                        assert (selected, ready_tasks[selected], entry, index) in ((0x23617000, 17, 0x1780a70, 0), (0x2518d000, 39, 0x1780a28, 0))
++
++                        assert word(task + 0x158) == word(0x203b5b54) == 0
+                         return events
+                     if (task, handle, operation, selected) == (0x25ee1000, 4, 90, 0x22a28000):
+@@ -9677,4 +9739,8 @@
+                     events.append(resource_lookup.complete(cpu, task, request, partition,
+                                                            include_physical_reference=resource_lookup.name == "MR81000" or task == 0x24250000))
++                if task == 0x25e86000 and resource_lookup.name == "NetworkService":
++                    # The sender uses the handle before the scheduler collects the lookup.
++                    assert events[-1]["handle"] == 397
++                    network_start.remember(events[-1])
+                 if task == 0x2361e000 and resource_lookup.name == "iLOService" and resource_lookup.service_endpoint:
+                     assert partition == 17 and events[-1]["target"] == resource_lookup.service_endpoint
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -210,5 +210,5 @@
+         if crosses:
+             from initial_task_services import page_descriptor
+-            nested_only = (returns_object and (partition in (8, 34) and name == "smif_service" or (task, partition, name) in ((0x25748000, 40, "IODNETCFG"), (0x23490000, 15, "NetworkService"), (0x23844000, 19, "secmgr_config")))
++            nested_only = (returns_object and (partition in (8, 34) and name == "smif_service" or (task, partition, name) in ((0x25e86000, 44, "IODNETCFG"), (0x25748000, 40, "IODNETCFG"), (0x23490000, 15, "NetworkService"), (0x23844000, 19, "secmgr_config")))
+                            and second - 4096 <= payload <= second - length and second <= nested <= second + 4080)
+             peer_split = (returns_object and (task, partition, name) == (0x25753000, 40, "NetworkService")
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -202,4 +202,5 @@
+     total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
+     allowed = {
++        44: (("IODNETCFG", 395), ("NetworkService", 396)),
+         40: (("NetworkService", 318),),
+         8: (("BLACKBOX", 407), ("hostService", 411)),
+--- a/offline/qualification/pjfs_destination.py
++++ b/offline/qualification/pjfs_destination.py
+@@ -24,5 +24,5 @@
+     def capture(cls, cpu, receiver, sender, mapped, address, access, width, low, high):
+         assert access == UC_MEM_WRITE_UNMAPPED and width == 4
+-        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200B2FEC if sender.task in (0x2384A000, 0x24F5B000, 0x25CD7000) and sender.header[0] == 13 else 0x200B301C)
++        assert cpu.reg_read(UC_ARM_REG_PC) == (0x200B2FEC if sender.task in (0x2384A000, 0x24F5B000, 0x25CD7000, 0x25EE1000) and sender.header[0] == 13 else 0x200B301C)
+         assert word(cpu, 0x203B5B4C) == sender.task
+         assert word(cpu, sender.request + 40) == receiver.request
+@@ -37,7 +37,7 @@
+         assert (kind, capacity, used) == (81, 2048, 0)
+         first = (address & 0x1FFFFFF) - start
+-        if sender.task in (0x2384A000, 0x24F5B000, 0x25CD7000) and sender.header[0] == 13:
++        if sender.task in (0x2384A000, 0x24F5B000, 0x25CD7000, 0x25EE1000) and sender.header[0] == 13:
+             assert first == 1312 and len(sender.request_data) in (1640, 2048)
+-            if sender.task == 0x24F5B000:
++            if sender.task in (0x24F5B000, 0x25EE1000):
+                 assert receiver.worker == 0x22D3F000 and len(sender.request_data) == 2048
+         assert 0 < first <= len(sender.request_data) - width and len(sender.request_data) <= capacity
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -166,3 +166,3 @@
+-def service_wait(cpu, task, request, selected, tasks, previous):
++def service_wait(cpu, task, request, selected, tasks, previous, *, repeated=False):
+     """Follow immediate pairing and subsequent queued requests on the same server."""
+     from provider_clients import queued
+@@ -170,5 +170,7 @@
+     server, receive = 0x23854140, 0x23854100
+     assert word(cpu, task + 0x158) == 21 and word(cpu, task + 0x124) == request
+-    assert selected == {first: second, second: third, third: 0x23844000}[task]
++    if repeated:
++        assert task == first and previous["sender"] == task and previous["receiver"] == selected
++    assert selected == {first: 0x23844000 if repeated else second, second: third, third: 0x23844000}[task]
+     if task == first:
+         assert previous["event"] == "partition 19 service copy"
+--- a/offline/qualification/busy_worker.py
++++ b/offline/qualification/busy_worker.py
+@@ -76,5 +76,28 @@
+ def continue_peer(cpu, guest, task, prefix, index, budget, traps, counter, events):
+     assert (task == PEER or (task == 0x25EE1000 and counter >= 69584562)) and budget == 40000000 and not traps
+-    if counter >= 69581562:
++    if counter >= 69609562:
++        slot, remainder = divmod(counter - 69609562, 1000)
++        # Native PCs and supervisor indices at the modeled interrupt, in delivery order.
++        samples = (
++            (0x19DC2A4, 4), (0x19DC914, 5), (0x19DCD24, 5), (0x19D9328, 5), (0x19D9324, 5),
++            (0x19D9314, 11), (0x19DA600, 17), (0x19DAE54, 5), (0x19DB3D4, 11), (0x19DB704, 4),
++            (0x19DADA8, 17), (0x19DAF9C, 5), (0x19DA8D4, 5), (0x19DA320, 11), (0x19DB268, 11),
++            (0x19DAF70, 5), (0x19DAD90, 5), (0x19DB5E4, 5), (0x19DAC6C, 5), (0x19DB07C, 5),
++            (0x19D14D8, 5), (0x19DB508, 17), (0x19DB1D4, 5), (0x19DACBC, 5), (0x19DAB74, 5),
++            (0x19DA52C, 11), (0x19DB5D0, 11), (0x19DB8A0, 5), (0x19DA984, 23), (0x19DA410, 11),
++            (0x19DAF24, 11), (0x19DB604, 5), (0x19DAA68, 23), (0x19DA5B8, 11), (0x19DB138, 5),
++            (0x19DB2D0, 11), (0x19DB938, 11), (0x19DA6B4, 5), (0x19DB9E8, 5), (0x19DB93C, 5),
++            (0x19DB168, 17), (0x19DB39C, 5), (0x19DB9FC, 5), (0x19DA02C, 41), (0x19DA860, 5),
++            (0x19DB4EC, 5), (0x19DBA6C, 11), (0x19DACD0, 5), (0x19DAB0C, 5), (0x19DAF5C, 11),
++            (0x19DA440, 5), (0x19DA5E8, 5), (0x19DB3B0, 4), (0x19DAD90, 5), (0x19DB18C, 5),
++            (0x19DB3A4, 5), (0x19D92D0, 11), (0x19CFE3C, 11), (0x19DE024, 11), (0x19D8C60, 17),
++            (0x19D92E4, 11), (0x19DC1A0, 11), (0x19D9374, 11), (0x19D9D44, 11), (0x19D93EC, 11),
++            (0x19D941C, 11), (0x19D9324, 11), (0x19DCD18, 17), (0x19DC644, 11), (0x19DA054, 11),
++            (0x19DCB9C, 11), (0x19D9338, 11), (0x19DC1D0, 11),
++        )
++        assert not remainder and slot < len(samples)
++        assert task == (0x25EE1000 if slot < 56 else PEER)
++        assert (guest.reg_read(UC_ARM_REG_PC), index) == samples[slot]
++    elif counter >= 69581562:
+         pcs = (0x19D941C, 0x19DCCC0, 0x19D9D68, 0x19D9328, 0x19D8E84, 0x19D9D5C,
+                0x19D9428, 0x19D93BC, 0x19D935C, 0x19D9DB0, 0x19D92DC, 0x19D9DB4,
+@@ -107,4 +130,8 @@
+     counter = sample(cpu, guest, task, prefix, counter, events)
+     guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=budget)
++    if counter == 69665562:
++        assert not traps and task == 0x25EE1000
++        assert guest.reg_read(UC_ARM_REG_PC) == 0x19d9d98
++        guest.emu_start(guest.reg_read(UC_ARM_REG_PC), 0, count=budget)
+     assert traps == [2] and guest.reg_read(UC_ARM_REG_PC) == 0x1780A0C
+     handle, operation = guest.reg_read(UC_ARM_REG_R0), guest.reg_read(UC_ARM_REG_R1)
+@@ -115,2 +142,4 @@
+                        handle=handle, operation=operation, resume=guest.reg_read(UC_ARM_REG_PC)))
++    if counter == 69665562:
++        events[-1].update(extra_budget=budget, continuation=0x19D9D98)
+     return counter

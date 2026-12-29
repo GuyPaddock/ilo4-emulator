@@ -1,0 +1,76 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -2815,4 +2815,21 @@
+              physical=physical, sha256=hashlib.sha256(entry_page).hexdigest())
+     ]
++    if hasattr(interface, "worker_trial") and task == 0x24642000:
++        import importlib
++        importlib.reload(host_service)
++    if hasattr(interface, "worker_trial") and task == 0x2408d000:
++        from retry_lookup import local_slot as live_slot
++        namespace = word(host_service.PROVIDER + 0x78)
++        slot = live_slot(cpu, namespace, 136)
++        assert partition == 25 and word(task + 0x78) == namespace
++        assert word(slot) == 136 << 6 | 6 and word(slot + 16) == task
++        bottom, top = word(task + 0x1ec), word(task + 0x1f0)
++        sp = cpu.reg_read(UC_ARM_REG_SP)
++        assert (bottom, top) == (925696, 941764) and bottom <= sp <= top
++        tx, rx = 0x242ef300, 0x240bb380
++        assert word(rx + 40) == tx and word(tx + 40) == rx
++        assert (word(tx + 32) << 9) & 0xffffffff == 0x24642000
++        assert (word(rx + 32) << 9) & 0xffffffff == host_service.PROVIDER
++        print("WORKER_LINKS_OK", hex(task), hex(slot), bottom, sp, top, hex(tx), hex(rx))
+     if hasattr(interface, "engine_clock") and task == 0x2247c000 and entry == 0x1780a28:
+         import busy_worker
+@@ -3459,5 +3476,5 @@
+         host_copy = (machine is cpu and hasattr(interface, "endpoint_start")
+                      and (task, partition, handle, operation) in (
+-                         (0x22d3d000, 12, 96, 152), (0x24115000, 26, 142, 152), (0x2384a000, 19, 115, 152), (0x23844000, 19, 119, 152), (0x234b9000, 15, 143, 152),
++                         (0x22d3d000, 12, 96, 152), (0x24115000, 26, 142, 152), (0x24642000, 29, 115, 152), (0x2384a000, 19, 115, 152), (0x23844000, 19, 119, 152), (0x234b9000, 15, 143, 152),
+                          (host_service.HOST, 17, 118, 152), (0x235ff000, 17, 206, 152), (host_service.PROVIDER, 25, 67, 66), (host_service.PROVIDER, 25, 68, 66)))
+         if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and (dvi_transfer or host_copy or oem_copy or
+@@ -3537,5 +3554,5 @@
+                     if operation == 66:
+                         receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
+-                        expected = (25, {0x2247c000: 1, 0x22d3d000: 12, 0x24115000: 26, 0x2384a000: 19, 0x23844000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
++                        expected = (25, {0x24642000: 29, 0x2247c000: 1, 0x22d3d000: 12, 0x24115000: 26, 0x2384a000: 19, 0x23844000: 19, 0x234b9000: 15}.get(receiver, 17), 268)
+                     else:
+                         expected = (partition, 25, 268)
+@@ -6491,5 +6508,5 @@
+                 if is_ilo_directory_request and header[0] == 8:
+                     command, path_length = 8, header[15]
+-                    late_config = hasattr(interface, "after_media") and task in (0x240bc000, 0x24088000, 0x2407c000)
++                    late_config = hasattr(interface, "after_media") and task in (0x240bc000, 0x24088000, 0x2407c000, 0x2408d000)
+                     assert path_length in {len(path) for path in PROVIDER_FILES} or (late_config and path_length == 20)
+                 if is_ilo_directory_request and header[0] == 6:
+@@ -9000,5 +9017,5 @@
+                 if (task, handle, operation) in (
+                         (0x24118000, 147, 152), (0x224a0000, 198, 66),
+-                        (0x22d3d000, 96, 152), (0x24115000, 142, 152), (0x2384a000, 115, 152), (0x23844000, 119, 152), (0x234b9000, 143, 152),
++                        (0x22d3d000, 96, 152), (0x24115000, 142, 152), (0x24642000, 115, 152), (0x2384a000, 115, 152), (0x23844000, 119, 152), (0x234b9000, 143, 152),
+                         (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2260b000, 144, 152), (0x2407c000, 337, 152), (0x23990000, 94, 152))) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     if cycling and partition == 5 and word(request + 40) == 127:
+--- a/offline/qualification/host_service.py
++++ b/offline/qualification/host_service.py
+@@ -58,5 +58,5 @@
+             assert transfer.declared == len(transfer.payload) == (272 if transfer.reply else 144)
+         else:
+-            assert client in (HOST, 0x235ff000, 0x24115000, 0x2384a000, 0x23844000, 0x234b9000, 0x22d3d000, 0x2247c000)
++            assert client in (HOST, 0x24642000, 0x235ff000, 0x24115000, 0x2384a000, 0x23844000, 0x234b9000, 0x22d3d000, 0x2247c000)
+             assert (transfer.sender if transfer.reply else transfer.receiver) == PROVIDER
+             assert len(transfer.payload) == transfer.declared == 268
+@@ -130,5 +130,5 @@
+     client = word(cpu, active.record + 40)
+     sender = word(cpu, client + 32) << 9 & 0xFFFFFFFF
+-    assert sender in (HOST, 0x235FF000, 0x24115000, 0x2384A000, 0x23844000, 0x22D3D000, 0x2247C000) and word(cpu, sender + 0x124) == client
++    assert sender in (HOST, 0x24642000, 0x235FF000, 0x24115000, 0x2384A000, 0x23844000, 0x22D3D000, 0x2247C000) and word(cpu, sender + 0x124) == client
+     other.queued(cpu)
+     assert active == Receive.resolve(cpu, PROVIDER, active.handle, 295)
+@@ -141,4 +141,7 @@
+         assert selected == word(cpu, 0x203B5B4C) and selected in {67: (0x234B9000, WORKERS[0]), 68: (0x23990000,)}[active.handle]
+         assert not word(cpu, selected + 0x158)
++    elif sender == 0x24642000:
++        assert active.handle == 68 and selected == word(cpu, 0x203B5B4C) == WORKERS[0]
++        assert word(cpu, selected + 0x158) == 0
+     elif sender == 0x2247C000:
+         assert active.handle == 67 and selected == word(cpu, 0x203B5B4C) == 0x24088000

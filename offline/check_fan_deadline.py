@@ -188,18 +188,21 @@ def runnable_time(rows: Rows, timer: dict, now: int, interval: int, counter: int
     return now
 
 
-def beacon_retry(rows: Rows, timer: dict, now: int) -> dict:
-    """Follow the exact expiry through both HEALTH callers and their new waits."""
-    parent, peer, poller = 0x22A28000, 0x25EE1000, 0x2264B000
+def peer_clock(rows: Rows, timer: dict, now: int, *, counter: int, tasks: tuple[int, ...],
+               alternate_calls: tuple[int, ...] = ()) -> int:
+    """Pair each grid sample with the next peer call and completed clock poll."""
+    parent, poller = 0x22A28000, 0x2264B000
+    prefixes = {0x25753000: 0x0C000000, 0x25EE1000: 0x18000000}
+    count = len(tasks)
     samples = polls = 0
-    counter = 69581562
+
     for i, row in enumerate(rows):
         assert row["event"] not in ("idle clock delivery", "modeled yield clock delivery")
-        if polls < 28:
+        if polls < count:
             assert row.get("task") not in (parent, FAN)
         if row["event"] == "modeled runnable clock sample":
-            assert samples == polls < 28 and row["mode"] == "grid"
-            assert row["task"] == (0x25753000 if samples < 3 else peer)
+            assert samples == polls < count and row["mode"] == "grid"
+            assert row["task"] == tasks[samples] and row["prefix"] == prefixes[tasks[samples]]
             assert (row["timer"], row["target"]) == (timer["record"], timer["deadline"])
             assert row["base"] == counter and row["before"] == now
             assert row["queued"] == 0x200EF360 and row["deadline"] == now + 4294
@@ -207,7 +210,7 @@ def beacon_retry(rows: Rows, timer: dict, now: int) -> dict:
             assert abs(1000 * (row["now"] - now) - 2**32) < 1000
             assert row["now"] <= timer["deadline"]
             call, switch = rows[i+1:i+3]
-            expected = (4, 90) if samples in (5, 8) else (6, 69)
+            expected = (4, 90) if samples in alternate_calls else (6, 69)
             assert call["event"] == "peer reached supervisor call" and call["budget"] == 40000000
             assert (call["handle"], call["operation"]) == (switch["handle"], switch["operation"]) == expected
             assert row["task"] == call["task"] == switch["task"]
@@ -218,7 +221,28 @@ def beacon_retry(rows: Rows, timer: dict, now: int) -> dict:
             assert samples == polls + 1 and (row["handle"], row["remaining_q32"]) == (55, 4294)
             assert rows[i-1]["task"] == poller and rows[i-1]["operation"] == 153
             polls += 1
-    assert polls == samples == 28 and now == timer["deadline"]
+    assert polls == samples == count
+    return now
+
+
+def network_client_time(rows: Rows, timer: dict) -> int:
+    """Keep following timer 407 across both clients without predicting future dispatches."""
+    assert timer["task"] == FAN and timer["handle"] == TIMER and timer["record"] == 0x229F2840
+    assert timer["deadline"] == timer["now"] + (1 << 29)
+    tasks = (0x25EE1000,) * 56 + (0x25753000,) * 17
+    now = peer_clock(rows, timer, timer["now"], counter=69609562, tasks=tasks)
+    assert now == 556867687024 < timer["deadline"]
+    assert all(FAN not in (r.get("task"), r.get("selected"), r.get("next_task")) for r in rows)
+    assert rows[-2]["next_task"] == 0x24642000 and rows[-1]["task"] == 0x2264B000
+    return now
+
+
+def beacon_retry(rows: Rows, timer: dict, now: int) -> dict:
+    """Follow the exact expiry through both HEALTH callers and their new waits."""
+    parent, peer, poller = 0x22A28000, 0x25EE1000, 0x2264B000
+    tasks = (0x25753000,) * 3 + (peer,) * 25
+    now = peer_clock(rows, timer, now, counter=69581562, tasks=tasks, alternate_calls=(5, 8))
+    assert now == timer["deadline"]
     switches = [r for r in rows if r.get("next_task") in (parent, FAN)]
     assert [(r["task"], r["next_task"]) for r in switches] == [
         (poller, parent), (parent, FAN), (peer, parent), (parent, FAN)]
@@ -304,10 +328,11 @@ if __name__ == "__main__":
     now = beacon_time(beacon, current, now)
     retry = load_rows(EXPECTED.with_name("beacon-retry.ndjson.gz"))
     current = beacon_retry(retry, current, now)
-    now = current["now"]
+    client = load_rows(EXPECTED.with_name("network-client.ndjson.gz"))
+    now = network_client_time(client, current)
     print(f"On the modeled busy grid, fan timer {TIMER} expired and rearmed to {current['deadline']}. "
-          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 22} traces.")
-    chronology = later + rows + extension + grid + repoll + timed + buffer_rows + beacon + retry
+          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 23} traces.")
+    chronology = later + rows + extension + grid + repoll + timed + buffer_rows + beacon + retry + client
     power_gap = power_remaining(chronology, now)
     for field in ("task", "selected", "next_task"):
         try:

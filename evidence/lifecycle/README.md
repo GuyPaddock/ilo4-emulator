@@ -72,6 +72,8 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Engine buffer handoff](dvc-buffer.md) | Verify [fills, transfers and timer ownership](../../offline/check_dvc_buffer.py) with `python3 -B offline/check_dvc_buffer.py`. |
 | [ERS wake and beacon startup](beacon-start.md) | Verify [ERS reads, peer calls and notifier selection](../../offline/check_beacon_start.py) with `python3 -B offline/check_beacon_start.py`. |
 | [Beacon workers and fan retry](beacon-retry.md) | Verify [transfers and timer rearming](../../offline/check_beacon_retry.py) with `python3 -B offline/check_beacon_retry.py`. |
+| [Partition 44 network client](network-client.md) | Check [lookup growth, split replies and timer progress](../../offline/check_network_client.py) with `python3 -B offline/check_network_client.py`. |
+| [Reusable worker trials](worker-trials.md) | Check [process isolation](../../offline/test_worker_trials.py) with `"$REPLAY_PYTHON" -B offline/test_worker_trials.py`. |
 
 ## Check the saved runs
 
