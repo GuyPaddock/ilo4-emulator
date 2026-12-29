@@ -21,7 +21,7 @@ The engine obtains iLOService handle 211 and reuses its client record. One serve
 
 ## Timing and scope
 
-There are 25 mapped entries. One starts the recording, 18 follow switches and six continue the same filesystem worker after a reply. No modeled clock callback occurs. At counter 69,521,562 the fan and power timers still have 88.000 and 311.988 simulated ms remaining. This does not imply zero hardware latency. Neither the fan nor the power manager ran in this interval. The first PWM command remains unobserved in continuous startup.
+There are 25 mapped entries. One starts the recording, 18 follow switches and six continue the same filesystem worker after a reply. No modeled clock callback occurs. At counter 69,521,562 the fan and power timers still have 88.000 and 311.988 simulated ms remaining. This does not imply zero hardware latency. Neither the fan nor the power manager ran in this interval. The [next experiment](engine-clock.md) compares three schedules from this return. The first PWM command remains unobserved in continuous startup.
 
 Use the [cold runner](health-retry-clock.md) with `--through-engine-service`. Run `python3 -B offline/check_engine_service.py` for the [saved trace and negative controls](../../offline/check_engine_service.py) and `python3 -B offline/check_fan_deadline.py` for the timer chronology.
 

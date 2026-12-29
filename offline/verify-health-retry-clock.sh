@@ -26,6 +26,17 @@ if [[ ${2:-} == --through-listener-budget ]]; then
     listener_budget=true
     set -- "$1" --through-listener-clock
 fi
+engine_clock=false
+case ${2:-} in
+    --through-engine-frozen|--through-engine-half|--through-engine-grid)
+        engine_clock=${2##*-}
+        case $engine_clock in
+            frozen) export REPLAY_ENGINE_US=0 ;;
+            half) export REPLAY_ENGINE_US=500 ;;
+            grid) export REPLAY_ENGINE_US=1000 ;;
+        esac
+        set -- "$1" --through-engine-service ;;
+esac
 engine_service=false
 if [[ ${2:-} == --through-engine-service ]]; then
     engine_service=true
@@ -838,6 +849,9 @@ fi
 if [[ $engine_service == true ]]; then
     probes+=(engine-service)
 fi
+if [[ $engine_clock != false ]]; then
+    probes+=(engine-clock)
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -1033,6 +1047,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $engine_service == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_engine_service.py "$log"
+    fi
+    if [[ $engine_clock != false ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_engine_clock.py "$engine_clock" "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

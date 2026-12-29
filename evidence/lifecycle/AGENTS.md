@@ -48,6 +48,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Keep the [three runnable schedules](busy-worker.md) separate. Continue the deadline chronology only through the grid. Track the final outstanding USB log delivery across both fan selections and the new timer wait.
 - Start [USB resampling](usb-repoll.md) with the prior pending delivery. Compare the engine lookup against both the earlier absence and observed registration. Keep modeled register values separate from live measurements.
 - Link [engine calls](engine-service.md) to the previous handle and supervisor return. Keep service and filesystem payloads out of the trace. Count only observed clock deliveries toward the fan deadline.
+- Keep [engine clock schedules](engine-clock.md) separate. Compare the first service send against the frozen run. Count only the grid toward the fan deadline and distinguish timer 47 by owner.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

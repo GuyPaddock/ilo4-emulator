@@ -68,6 +68,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Runnable worker clock](busy-worker.md) | Compare [frozen time](busy-frozen.ndjson.gz), [one tick](busy-tick.ndjson.gz) and the [grid through the fan retry](busy-grid.ndjson.gz). |
 | [USB resampling](usb-repoll.md) | Check the [scheduled filesystem exchanges, register reads and engine lookup](usb-repoll.ndjson.gz). |
 | [Engine exchanges](engine-service.md) | Check [service copies, filesystem calls and task continuity](../../offline/check_engine_service.py) with `python3 -B offline/check_engine_service.py`. |
+| [Engine clock schedules](engine-clock.md) | Check [restarts, semaphore ownership and timed exchanges](../../offline/check_engine_clock.py) with `python3 -B offline/check_engine_clock.py`. |
 
 ## Check the saved runs
 

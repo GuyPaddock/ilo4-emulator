@@ -1,0 +1,230 @@
+--- a/offline/qualification/usb_repoll.py
++++ b/offline/qualification/usb_repoll.py
+@@ -23,5 +23,6 @@
+         physical, sample = 0xC0010014, control.value
+     else:
+-        assert (task, local, pc, size) == (USB, 0x1F02070, 0x3803C, 4)
++        assert (local, size) == (0x1F02070, 4)
++        assert (task, pc) in ((USB, 0x3803C), (0x2247C000, 0x2AE04))
+         physical, sample = 0x80200070, RTC_SAMPLE
+     page = address & ~4095
+--- a/offline/qualification/runtime_lookup.py
++++ b/offline/qualification/runtime_lookup.py
+@@ -179,5 +179,5 @@
+         delayed_client = late_services and name == "secmgr_service" and (task, partition) in (
+             (0x2247C000, 1), (0x25EE1000, 44), (0x25CD7000, 42), (0x25763000, 40), (0x25748000, 40))
+-        if late_services and (task, partition, name) == (0x2247c000, 1, "webconfig"):
++        if late_services and (task, partition) == (0x2247c000, 1) and name in ("webconfig", "usb_service"):
+             delayed_client = True
+         provider_service = published or delayed_client or (task, partition, name) == (0x23844000, 19, "secmgr_config") or name in ("iLOEvents", "TM_SVC", "romfuncs_service") or (
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -30,6 +30,7 @@
+
+         server = self.sender if self.reply else self.receiver
+-        engine = server in (0x25759000, 0x240A6000)
+-        receiving = operation == 59 or engine and operation == 152
++        engine = server in (0x25759000, 0x240A6000, 0x23485000)
++        engine_send = self.sender == 0x2247C000 and server == 0x23844000
++        receiving = operation == 59 or (engine or engine_send) and operation == 152
+         assert cpu.reg_read(UC_ARM_REG_PC) == (0x200A38A0 if engine or receiving else 0x200A38A8)
+         assert engine or server in (HOST, 0x23844000)
+@@ -40,7 +41,8 @@
+         if engine:
+             assert client == 0x2247C000 and operation in (152, 66)
+-            send_size, reply_size, handle = (3080, 3340, 210) if server == 0x25759000 else (268, 268, 211)
++            send_size, reply_size, handle = {0x25759000: (3080, 3340, 210), 0x240A6000: (268, 268, 211),
++                                             0x23485000: (460, 3084, 214)}[server]
+         elif self.metadata_only:
+-            handle = {0x2518D000: 68, 0x24F5B000: 96, 0x25EE1000: 62, 0x25CD7000: 62, 0x25763000: 112, 0x25748000: 222, 0x234B9000: 385}[client]
++            handle = {0x2247C000: 213, 0x2518D000: 68, 0x24F5B000: 96, 0x25EE1000: 62, 0x25CD7000: 62, 0x25763000: 112, 0x25748000: 222, 0x234B9000: 385}[client]
+         else:
+             handle = CLIENTS[client]
+@@ -54,5 +56,5 @@
+         assert word(cpu, self.endpoint) & 63 == word(cpu, self.peer) & 63 == 2
+         assert word(cpu, self.peer + 16) == self.endpoint
+-        server_handle = {HOST: 153, 0x23844000: 123, 0x25759000: 186, 0x240A6000: 295}[server]
++        server_handle = {HOST: 153, 0x23844000: 123, 0x25759000: 186, 0x240A6000: 295, 0x23485000: 384}[server]
+         assert local_slot(cpu, word(cpu, server + 0x78), server_handle) == self.peer
+         assert word(cpu, self.tx + 40) == self.rx and word(cpu, self.rx + 40) == self.tx
+--- a/offline/qualification/busy_worker.py
++++ b/offline/qualification/busy_worker.py
+@@ -25,8 +25,12 @@
+
+
++ENGINE_US = int(os.environ.get("REPLAY_ENGINE_US", "1000"))
++assert ENGINE_US in (0, 500, 1000)
++
++
+ def sample(cpu, guest, task, prefix, base, events):
+     """Queue work using the board callback. Leave dispatch to the next real kernel call."""
+     assert word(cpu, 0x203B5B4C) == task and word(cpu, 0x203B5B54) == 0
+-    assert task in (PEER, USB) and word(cpu, task + 0x158) == 0
++    assert task in (PEER, USB, 0x2247C000) and word(cpu, task + 0x158) == 0
+     assert base == int.from_bytes(cpu.mem_read(0xC0000098, 8), "little")
+     timer = local_slot(cpu, word(cpu, FAN + 0x78), 407)
+@@ -45,6 +49,7 @@
+     elif MODE == "grid":
+         # The same upper bound and upward rounding as the existing busy peripheral model.
+-        delay = min(GRID_US, ((target - before) * 1000000 + (1 << 32) - 1) >> 32)
+-        assert 0 < delay <= GRID_US
++        interval = ENGINE_US if task == 0x2247C000 else GRID_US
++        delay = min(interval, ((target - before) * 1000000 + (1 << 32) - 1) >> 32)
++        assert 0 < delay <= interval
+         counter += delay
+         context = cpu.context_save()
+--- a/offline/qualification/gpio_backlog.py
++++ b/offline/qualification/gpio_backlog.py
+@@ -42,5 +42,5 @@
+
+ def local_event(cpu, clients, task, handle, current, prefix, address, access, size, dram, base, pages):
+-    """Follow a shared-namespace send when dispatch selects the receiver before copying."""
++    """Follow a same- or cross-partition send when dispatch selects the receiver before copying."""
+     import ctypes
+     from provider_usb import PlainEvent
+@@ -49,9 +49,14 @@
+     from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R9, UC_ARM_REG_R10
+
+-    assert (task, current, handle) == (0x240A0000, 0x240B1000, 113)
+-    assert word(cpu, task + 0x78) == word(cpu, current + 0x78)
++    engine = (task, current, handle) == (0x2247C000, 0x240B1000, 58)
++    if engine:
++        assert prefix == 0x12000000 and word(cpu, task + 0x78) != word(cpu, current + 0x78)
++    else:
++        assert (task, current, handle) == (0x240A0000, 0x240B1000, 113)
++        assert word(cpu, task + 0x78) == word(cpu, current + 0x78)
++    target = 0x06000000 if engine else prefix
+     route = clients.resolve(cpu, task, handle)
+     assert route["name"] == "iLOEvents" and route["worker"] == current
+-    assert address & ~0x1ffffff == prefix and access == UC_MEM_READ_UNMAPPED and size == 4
++    assert address & ~0x1ffffff in (prefix, target) and access == UC_MEM_READ_UNMAPPED and size == 4
+     tx = cpu.reg_read(UC_ARM_REG_R7)
+     rx = cpu.reg_read(UC_ARM_REG_R6)
+@@ -59,5 +64,5 @@
+     assert word(cpu, tx + 40) == rx and word(cpu, rx + 40) == tx and rx == route["receive"]
+     src, dst = cpu.reg_read(UC_ARM_REG_R9), cpu.reg_read(UC_ARM_REG_R10)
+-    assert src == prefix + word(cpu, tx + 36) and dst == prefix + word(cpu, rx + 36)
++    assert src == prefix + word(cpu, tx + 36) and dst == target + word(cpu, rx + 36)
+     high = base + ctypes.sizeof(dram)
+     pc = cpu.reg_read(UC_ARM_REG_PC)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1072,4 +1072,19 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "engine_clock"):
++                    import busy_worker
++                    omit = {"first", "second", "third", "fourth", "payload", "message"}
++                    rows = interface.engine_clock
++                    rows.extend({k: v for k, v in row.items() if k not in omit}
++                                for row in busy_worker.metadata(turn))
++                    assert len(rows) <= 550
++                    if busy_worker.ENGINE_US:
++                        reached = (turn[-1]["event"] == "native peer timer wait" and active == 0x2264b000
++                                   and sum(r["event"] == "engine service copy" for r in rows) == 4)
++                    else:
++                        reached = turn[-1]["event"] == "native task switch" and active == 0x2247c000
++                    if reached:
++                        print("ENGINE_CLOCK", json.dumps(rows), flush=True)
++                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "engine"):
+                     import busy_worker
+@@ -1080,5 +1095,5 @@
+                     if turn[-1]["event"] == "engine directory return":
+                         print("ENGINE_SERVICE", json.dumps(interface.engine), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        interface.engine_clock = []
+                 elif hasattr(interface, "repoll"):
+                     import busy_worker
+@@ -2746,4 +2761,11 @@
+              physical=physical, sha256=hashlib.sha256(entry_page).hexdigest())
+     ]
++    if hasattr(interface, "engine_clock") and task == 0x2247c000 and entry == 0x1780a28:
++        import busy_worker
++        if busy_worker.ENGINE_US:
++            prior = interface.engine_clock or interface.engine
++            previous = next(r for r in reversed(prior) if r["event"] == "native task switch")
++            assert previous["next_task"] == task and previous["pc"] == entry
++            dispatch_counter = busy_worker.sample(cpu, guest, task, prefix, dispatch_counter, events)
+     if (task == 0x234b9000 and hasattr(interface, "busy_trace") and entry == 0x1780a28
+             and any(r["event"] == "USB BLACKBOX delivery" for r in interface.busy_trace)):
+@@ -3282,4 +3304,5 @@
+         if (hasattr(interface, "repoll") and machine is guest and
+                 ((task == 0x234b9000 and page - prefix in (0x1f02000, 0x1f13000))
++                 or (task == 0x2247c000 and page - prefix == 0x1f02000)
+                  or (task == 0x227d6000 and page - prefix == 0x1f10000))):
+             import usb_repoll
+@@ -3352,5 +3375,5 @@
+             return True
+         engine_copy = (machine is cpu and hasattr(interface, "engine") and
+-                       (task, partition, handle, operation) in ((0x2247c000, 1, 211, 152), (0x2247c000, 1, 210, 152), (0x25759000, 40, 185, 66)))
++                       (task, partition, handle, operation) in ((0x23485000, 15, 379, 66), (0x2247c000, 1, 214, 152), (0x2247c000, 1, 213, 152), (0x2247c000, 1, 211, 152), (0x2247c000, 1, 210, 152), (0x25759000, 40, 185, 66)))
+         if engine_copy or (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in (
+                 (0x25ee1000, 44, 62, 152), (0x25cd7000, 42, 62, 152), (0x25763000, 40, 112, 152),
+@@ -4403,5 +4426,6 @@
+             events.append(dict(event="event receive in client context", task=task, client=current, receive=post.record))
+             return True
+-        if (indexed and machine is cpu and (task, current, handle, operation) == (0x240a0000, 0x240b1000, 113, 152)):
++        if (indexed and machine is cpu and (task, current, handle, operation) in (
++                (0x240a0000, 0x240b1000, 113, 152), (0x2247c000, 0x240b1000, 58, 152))):
+             from gpio_backlog import local_event
+             assert event_copy is None
+@@ -7027,4 +7051,11 @@
+                 assert length in (71, 34, 24, 1)
+                 struct.pack_into("<I", timeout_packet, offset + 156, length)
++            engine_sem = task == 0x2247c000 and handle == 212 and hasattr(interface, "engine_clock")
++            if engine_sem:
++                slot = object_record(handle)
++                assert slot == 0x2249c780 and word(slot) == handle << 6 | 9
++                assert operation in (88, 153) and word(slot + 12) == 0
++                prior = (word(slot + 28), word(slot + 32))
++                assert prior == ((1, task) if operation == 88 else (0, 0))
+             cpu.context_restore(guest.context_save())
+             cpu.reg_write(UC_ARM_REG_CPSR, (status & ~0x3f) | 0x93)
+@@ -7633,4 +7664,11 @@
+                     resume -= 4
+                 assert word(task + 28) == resume
++                if engine_sem:
++                    assert word(task) == word(task + 0x158) == word(slot + 12) == 0
++                    depth, owner = word(slot + 28), word(slot + 32)
++                    assert (depth, owner) == ((0, 0) if operation == 88 else (1, task))
++                    events.append(dict(event="engine semaphore completed before resumption",
++                                       task=task, handle=handle, operation=operation, record=slot,
++                                       prior_owner=prior[1], prior_depth=prior[0], depth=depth, owner=owner))
+                 if (handle, operation) == (5, 152) and not resumed:
+                     assert partition not in pending and word(task + 0x124) == request
+@@ -7892,6 +7930,10 @@
+                         assert ready_tasks[selected] == 1 and entry == 0x1780a28
+                         expected_priority = 120
+-                    if task in (0x25759000, 0x22d3f000, 0x240a6000) and (handle, operation, selected) == (1, 56, 0x2247c000):
++                    if task in (0x25759000, 0x22d3f000, 0x240a6000, 0x23844000) and (handle, operation, selected) == (1, 56, 0x2247c000):
+                         assert ready_tasks[selected] == 1 and entry == 0x1780a28
++                        expected_priority = 120
++                    if hasattr(interface, "engine_clock") and selected == 0x2247c000:
++                        assert ready_tasks[selected] == 1 and entry in (0x1780a6c, 0x1780a0c, 0x1780a28)
++                        assert word(selected + 0x158) == 0 and word(selected + 0x90) == 120
+                         expected_priority = 120
+                     if priority != expected_priority:
+@@ -8343,4 +8385,8 @@
+                 local_wait = ((usb_phase or syslog_phase and partition == 15 or reload_timing and partition == 22) and operation == 153
+                             and word(object_record(handle)) == handle << 6 | 9)
++                if (task, handle, operation, selected) == (0x2247c000, 212, 153, 0x2264b000):
++                    assert local_wait and word(task + 0x158) == 0 and word(task + 28) == 0x1780a28
++                    assert word(task) == 0 and not word(object_record(handle) + 12)
++                    return events
+                 if provider_clients and ((partition, handle, operation) == (37, 89, 153) or local_wait):
+                     assert word(object_record(handle)) == handle << 6 | 9 and word(task + 0x158) == 21
+@@ -9172,5 +9218,5 @@
+                         events.append(service_wait(cpu, task, request, selected, ready_tasks, events[-2]))
+                         return events
+-                    if (task, handle, operation) in ((0x234b9000, 385, 152), (0x25748000, 222, 152), (0x2518d000, 68, 152), (0x24f5b000, 96, 152)):
++                    if (task, handle, operation) in ((0x2247c000, 213, 152), (0x234b9000, 385, 152), (0x25748000, 222, 152), (0x2518d000, 68, 152), (0x24f5b000, 96, 152)):
+                         assert selected == 0x23844000 and word(task + 0x158) == 21
+                         assert events[-2]["event"] == "partition 19 service copy"
+@@ -9182,5 +9228,5 @@
+                         assert events[-1]["next_task"] == selected and events[-2]["event"]=="listener worker activated"
+                         return events
+-                    if (task, handle, operation, selected) in ((0x2247c000, 210, 152, 0x25759000), (0x2247c000, 211, 152, 0x240a6000)):
++                    if (task, handle, operation, selected) in ((0x2247c000, 214, 152, 0x23485000), (0x2247c000, 210, 152, 0x25759000), (0x2247c000, 211, 152, 0x240a6000)):
+                         assert events[-2]["event"] == "engine service copy" and request == events[-2]["tx"]
+                         assert word(task + 0x158) == 21
