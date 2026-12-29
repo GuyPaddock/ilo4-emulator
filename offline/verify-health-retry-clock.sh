@@ -39,6 +39,15 @@ if [[ ${2:-} == --trial-power-wake ]]; then
     worker_trials=true
     set -- "$1" --through-power-wake
 fi
+power_monitor=false
+if [[ ${2:-} == --trial-power-monitor ]]; then
+    worker_trials=true
+    set -- "$1" --through-power-monitor
+fi
+if [[ ${2:-} == --through-power-monitor ]]; then
+    power_monitor=true
+    set -- "$1" --through-power-wake
+fi
 export REPLAY_POWER_GPIO_BYTE=0
 if [[ ${2:-} == --through-power-wake-high ]]; then
     export REPLAY_POWER_GPIO_BYTE=255
@@ -921,8 +930,14 @@ if [[ $power_wake == true ]]; then
     probes+=(power-wake)
     cp offline/power_wake.py "$scratch/offline/qualification/"
 fi
+if [[ $power_monitor == true ]]; then
+    probes+=(power-monitor)
+    cp offline/power_monitor.py "$scratch/offline/qualification/"
+fi
 if [[ $worker_trials == true ]]; then
-    if [[ $power_wake == true ]]; then
+    if [[ $power_monitor == true ]]; then
+        probes+=(monitor-trials)
+    elif [[ $power_wake == true ]]; then
         probes+=(power-trials)
     elif [[ $snmp_log == true ]]; then
         probes+=(snmp-trials)
@@ -1157,6 +1172,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $power_wake == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_power_wake.py "$log" "$REPLAY_POWER_GPIO_BYTE"
+    fi
+    if [[ $power_monitor == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_monitor_trace.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

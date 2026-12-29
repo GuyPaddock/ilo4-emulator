@@ -75,3 +75,5 @@ patch --fuzz=0 -d "${trial_dir:?set the printed trial directory}" -p1 < evidence
 Enter `run` again. Expect eight completed turns and `POWER_TRIAL pending store 0x80200074 0x400303` before a nonzero child exit. Reverse the observer with the same command plus `-R`, repeat the control and enter `quit`. The two controls matched byte for byte here. Reapplying the observer also reproduced the same exploratory log. All changes affect disposable Python files only.
 
 The pair of stores warrants a shared register model. Their effect on later reads, interrupts or task readiness is unknown. The child results cannot establish service availability or a time to PWM.
+
+The [scheduled monitor continuation](power-monitor.md) now models both stores and follows the device wait. The original fork still stops before the second store.

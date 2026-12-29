@@ -72,6 +72,12 @@ class WorkerTrialTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "power wake"):
                 explore(None, Path(directory), prior, snmp_rows=recording("snmp-log"),
                         power_rows=recording("power-wake-high"), idle_seconds=0)
+            with self.assertRaisesRegex(ValueError, "power wake prefix"):
+                explore(None, Path(directory), prior, monitor_rows=[], idle_seconds=0)
+            with self.assertRaisesRegex(AssertionError, "power monitor"):
+                explore(None, Path(directory), prior, snmp_rows=recording("snmp-log"),
+                        power_rows=recording("power-wake"), monitor_rows=recording("power-monitor")[:-1],
+                        idle_seconds=0)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
 

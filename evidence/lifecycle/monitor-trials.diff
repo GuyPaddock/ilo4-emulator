@@ -1,0 +1,35 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -508,4 +508,9 @@
+
+
++def trace_trial_turn(interface, active, partition, turn):
++    """Reloadable observer for the child process only."""
++    print("TRIAL_TURN", interface.worker_trial, partition, hex(active), turn[-1]["event"], flush=True)
++
++
+ def check_cold_network_clients(cpu: Uc, image: bytes, partitions: int, dram_base: int,
+                                dram: ctypes.Array[ctypes.c_char], tasks: dict[int, int],
+@@ -1086,4 +1091,9 @@
+                     print("LISTENER_WORKERS", json.dumps(metadata), flush=True)
+                     interface.peer_network = []
++                elif hasattr(interface, "worker_trial"):
++                    interface.worker_trial += 1
++                    trace_trial_turn(interface, active, partition, turn)
++                    if interface.worker_trial >= 1024:
++                        raise SystemExit("Trial reached its dispatch budget")
+                 elif hasattr(interface, "power_monitor"):
+                     from power_wake import metadata
+@@ -1095,5 +1105,11 @@
+                         assert not interface.child_gpio.pending and len(rows) == 200
+                         print("POWER_MONITOR", json.dumps(rows), flush=True)
+-                        interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                        import sys as trial_sys
++                        from pathlib import Path as TrialPath
++                        import worker_trials
++                        interface.worker_trial = 0
++                        worker_trials.explore(trial_sys.modules[__name__], TrialPath(__file__).resolve().parents[2],
++                                              interface.network_client, snmp_rows=interface.snmp_log, power_rows=interface.power_wake,
++                                              monitor_rows=rows)
+                 elif hasattr(interface, "power_wake"):
+                     from power_wake import metadata
