@@ -39,6 +39,11 @@ if [[ ${2:-} == --trial-power-wake ]]; then
     worker_trials=true
     set -- "$1" --through-power-wake
 fi
+power_registration=false
+if [[ ${2:-} == --through-power-registration ]]; then
+    power_registration=true
+    set -- "$1" --through-power-api
+fi
 power_api=false
 if [[ ${2:-} == --through-power-api ]]; then
     power_api=true
@@ -942,6 +947,9 @@ fi
 if [[ $power_api == true ]]; then
     probes+=(power-api)
 fi
+if [[ $power_registration == true ]]; then
+    probes+=(power-registration)
+fi
 if [[ $worker_trials == true ]]; then
     if [[ $power_monitor == true ]]; then
         probes+=(monitor-trials)
@@ -1186,6 +1194,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $power_api == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_power_api_trial.py --cold "$log"
+    fi
+    if [[ $power_registration == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_power_registration.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

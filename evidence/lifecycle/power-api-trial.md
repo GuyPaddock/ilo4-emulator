@@ -1,6 +1,6 @@
 # Power API task launch in cold and forked runs
 
-**Cold replay.** The [cold observer](power-api.diff) follows the [monitor checkpoint](power-monitor.md) without the interactive hooks. A clean run matched all 528 archived events from the original fork. This reproduces task launch under the same modeled inputs. A [later fork](power-registration.md) observes service publication separately.
+**Cold replay.** The [cold observer](power-api.diff) follows the [monitor checkpoint](power-monitor.md) without the interactive hooks. A clean run matched all 528 archived events from the original fork. This reproduces task launch under the same modeled inputs. A [later cold checkpoint](power-registration.md) observes service publication separately.
 
 ## Evidence
 

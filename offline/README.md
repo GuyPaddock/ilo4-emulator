@@ -90,7 +90,9 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Branch at power child selection after checking all three recordings | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --trial-power-wake` |
 | Branch at the second power service worker after checking four recordings | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --trial-power-monitor` |
 | Follow API launch from cold startup | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-power-api` |
-| Check the [registration trial](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
+| Continue through service publication | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-power-registration` |
+| Check [HEALTH power and sleep trials](../evidence/lifecycle/fan-power-trial.md) | `python3 -B offline/check_fan_power_trial.py` and `python3 -B offline/check_fan_sleep_trial.py` |
+| Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |
 | Check [isolated PJFS command 10 dispatch](../evidence/lifecycle/ers-storage.md#isolated-command-10-dispatch) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_pjfs_command10.py .replay-cache/ilo4_277.bin` |
 | Isolate [USB diagnostic branches](../evidence/lifecycle/task-monitor.md#isolated-usb-diagnostic) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_usb_diagnostic.py .replay-cache/ilo4_277.bin` |

@@ -336,6 +336,22 @@ def power_wake(rows: Rows, timer: dict, now: int, power_deadline: int) -> tuple[
     return retry, now
 
 
+def through_registration(timer: dict, previous: dict, rows: Rows) -> int:
+    """Follow timer 407 across monitor, API launch and publication on the same grid."""
+    assert (timer["task"], timer["handle"]) == (FAN, TIMER)
+    now, counter = previous["now"], previous["counter"]
+    for row in rows:
+        assert FAN not in (row.get("selected"), row.get("next_task"), row.get("task"))
+        assert row["event"] != "modeled runnable clock sample"
+        if row["event"] == "idle clock delivery":
+            step = row["counter"] - counter
+            assert 0 < step <= 1000 and now < row["deadline"] <= row["now"] < timer["deadline"]
+            assert abs((row["now"] - now) * 1000000 - step * 2**32) < 1000000
+            now, counter = row["now"], row["counter"]
+    assert counter == 69838585 and now == 557537800706
+    return timer["deadline"] - now
+
+
 if __name__ == "__main__":
     assert __debug__
     arm, later = pending_wait()
@@ -400,3 +416,22 @@ if __name__ == "__main__":
     print(f"After the power manager wakes and starts two children, fan timer {TIMER} has "
           f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remaining. "
           "This deadline does not predict the first PWM command.")
+
+    previous = matching(wake_rows, "idle clock delivery")[-1]
+    assert previous["now"] == now
+    continuation = []
+    for name in ("power-monitor", "power-api-trial", "power-registration-trial"):
+        continuation.extend(load_rows(EXPECTED.with_name(name + ".ndjson.gz")))
+    gap = through_registration(current, previous, continuation)
+    assert gap == 90121299
+    for extra in (dict(event="native task switch", next_task=FAN),
+                  dict(event="timer blocked into idle", task=FAN, handle=TIMER),
+                  dict(event="modeled runnable clock sample"),
+                  dict(event="idle clock delivery", counter=69838586, deadline=now + 1, now=current["deadline"])):
+        try:
+            through_registration(current, previous, [*continuation, extra])
+        except AssertionError:
+            continue
+        raise AssertionError(extra)
+    print(f"After the linked power API observation and its clock delivery, "
+          f"{gap * 1000 / 2**32:.3f} simulated ms remain until the fan timer deadline.")

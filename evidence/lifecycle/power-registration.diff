@@ -1,0 +1,195 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -1089,9 +1089,15 @@
+                     from power_wake import metadata
+                     rows = interface.power_api
+-                    rows.extend(metadata(turn))
+-                    assert len(rows) <= 528
+-                    if active == 0x23969000 and turn[-1]["event"] == "power manager BLACKBOX delivery":
+-                        assert len(rows) == 528 and turn[-1]["handle"] == 235
++                    batch = list(metadata(turn))
++                    print("POWER_API_TURN", json.dumps(batch), flush=True)
++                    rows.extend(batch)
++                    assert len(rows) <= 872
++                    if len(rows) == 528:
++                        assert active == 0x23969000 and turn[-1]["event"] == "power manager BLACKBOX delivery"
++                        assert turn[-1]["handle"] == 235
+                         print("POWER_API", json.dumps(rows), flush=True)
++                    if active == 0x23975000 and turn[-1]["event"] == "idle clock delivery":
++                        assert len(rows) == 872 and turn[-1]["operation"] == 56
++                        assert turn[-2]["event"] == "power API directory endpoint"
+                         interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+                 elif hasattr(interface, "power_monitor"):
+@@ -2869,4 +2875,19 @@
+         matches = sum(directory.startswith(b"pwrmgr_api\0", i) for i in range(0, len(directory), 100))
+         events.append(dict(event="power API directory sample", task=task, matches=matches))
++    if task == 0x23975000:
++        def api_site(machine, pc, size, data):
++            assert word(0x203b5b4c) == task and size == 4
++            sp = machine.reg_read(UC_ARM_REG_SP)
++            def slot(offset):
++                return struct.unpack("<I", machine.mem_read(prefix + sp + offset, 4))[0]
++            if pc == 0x5e1e0:
++                print("API_HANDLES", slot(16), slot(20), flush=True)
++            if pc == 0x5f030:
++                print("API_REPLY",slot(48),flush=True)
++            if pc == 0x5e220:
++                print("API_TEST",slot(16),slot(24),flush=True)
++            print("API_SITE",hex(pc),flush=True)
++        for site in (0x1cd50,0x5e024,0x5e1e0,0x5e204,0x5f030,0x5e220,0x5e230,0x5e244,0x5e264,0x1cd80,0x1881164,0x18811c4):
++            guest.hook_add(UC_HOOK_CODE, api_site, begin=site,end=site)
+     if task == 0x23990000 and hasattr(interface, "power_wake"):
+         from power_wake import observe
+@@ -3522,5 +3543,5 @@
+         if engine_copy or (machine is cpu and hasattr(interface, "ip_turns") and (task != 0x22610000 or hasattr(interface, "keyboard_turns")) and (task, partition, handle, operation) in (
+                 (0x24f5b000, 35, 202, 152), (0x24f5b000, 35, 97, 152), (0x25ee1000, 44, 150, 152), (0x249f6000, 33, 108, 152), (0x25ee1000, 44, 62, 152), (0x25cd7000, 42, 62, 152), (0x25763000, 40, 112, 152),
+-                (0x234b9000, 15, 385, 152), (0x25748000, 40, 222, 152), (0x23844000, 19, 122, 59), (0x249f6000, 33, 293, 152), (0x24642000, 29, 117, 152), (0x249e3000, 33, 288, 152), (0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
++                (0x234b9000, 15, 385, 152), (0x25748000, 40, 222, 152), (0x23844000, 19, 122, 59), (0x249f6000, 33, 293, 152), (0x24642000, 29, 117, 152), (0x249e3000, 33, 288, 152), (0x24f5b000, 35, 96, 152), (0x2518d000, 39, 68, 152), (0x23844000, 19, 122, 66), (0x229f4000, 8, 412, 152), (0x22610000, 5, 141, 152), (0x22613000, 5, 145, 152), (0x2260b000, 5, 143, 152), (0x23972000, 20, 245, 152), (0x23990000, 20, 93, 152), (0x23607000, 17, 152, 66), (0x23607000, 17, 152, 59))
+                 and (service_copy is not None or cpu.reg_read(UC_ARM_REG_PC) == (0x200a38a0 if operation == 59 else 0x200a38a8))):
+             from power_host import HostMessage
+@@ -3543,4 +3564,22 @@
+                 receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
+                 oem_copy = (25, {0x25763000: 40, 0x2426a000: 27, 0x2509d000: 38, 0x24f5b000: 35, 0x249f6000: 33, 0x23670000: 18}[receiver], 272)
++        if hasattr(interface, "power_api") and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8:
++            route = {
++                (0x23966000, 236, 152): (20, 33, 108),
++                (0x23972000, 238, 152): (20, 22, 20),
++                (0x249e9000, 98, 66): (33, 20, 340),
++            }.get((task, handle, operation))
++            if route is not None:
++                if operation == 66:
++                    receiver = word(cpu.reg_read(UC_ARM_REG_R6) + 32) << 9 & 0xffffffff
++                    assert receiver == 0x23966000
++                high = dram_base + ctypes.sizeof(dram)
++                dst = service_backing(cpu, address, 32, dram_base, high)
++                assert service_copy is None
++                service_copy = ServiceCopy.capture(cpu, access, address, size, dram_base, high,
++                                                   ready_tasks, route, operation == 66)
++                cpu.mem_map_ptr(page, 4096, 3, ctypes.addressof(dram) + (dst & ~4095) - dram_base)
++                kernel_pages.append(page)
++                return True
+         host_copy = (machine is cpu and hasattr(interface, "endpoint_start")
+                      and (task, partition, handle, operation) in (
+@@ -3613,5 +3652,5 @@
+                                 assert bytes(cpu.mem_read(word(task + 0xc4), word(task + 0xc8))) == b"romchf_service_TASK"
+                             else:
+-                                assert ready_tasks[client] in (5, 9, 23, 24, 29) or (ready_tasks[client], client) in ((38, 0x25095000), (25, 0x24092000), (25, 0x240a9000))
++                                assert ready_tasks[client] in (5, 9, 23, 24, 29) or (ready_tasks[client], client) in ((20, 0x23972000), (38, 0x25095000), (25, 0x24092000), (25, 0x240a9000))
+                         expected = (22, ready_tasks[client], 280)
+                 if peci and (partition, operation) == (8, 152) and handle in rom_clients:
+@@ -6242,9 +6281,11 @@
+                                    reference=object_record(handle),
+                                    endpoint=lookups.endpoint))
+-            if task in console_workers.CHANNELS and (handle, operation) == (5, 152) and first_verified:
++            if ((handle, operation) == (5, 152) and (
++                    (task in console_workers.CHANNELS and first_verified) or
++                    (task == 0x23975000 and dynamic_queue and registration_page is None))):
+                 from provider_syslog import QueueRegistration
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 registration = QueueRegistration.capture(cpu, guest, task, prefix, local, region, pages, events)
+-                assert registration.name == console_workers.CHANNELS[task][4], registration.name
++                assert registration.name == ("pwrmgr_api_queue" if task == 0x23975000 else console_workers.CHANNELS[task][4]), registration.name
+                 dynamic_queue = True
+                 queue_name = registration.name
+@@ -6498,4 +6539,10 @@
+                 region = usb_service.before_map(cpu, prefix, source, events, dram_base, dram_base + ctypes.sizeof(dram))
+                 dynamic_queue = True
++            if task == 0x23975000 and operation == 21:
++                from provider_syslog import referenced_queue_region
++                assert handle == 257 and guest.reg_read(UC_ARM_REG_R3) == 251
++                region = referenced_queue_region(cpu, task, prefix, 251, handle, events, dram_base,
++                                                 dram_base + ctypes.sizeof(dram))
++                dynamic_queue = True
+             if discovery and (handle, operation) == (83, 21):
+                 from provider_syslog import queue_region, returned
+@@ -7894,4 +7941,12 @@
+                         else:
+                             counter = queue_next_clock_deadline(cpu, deliver_clock_interrupt)
++                        if task == 0x23975000:
++                            from local_exchange import directory_peer
++                            server = object_record(255)
++                            assert word(server) == (255 << 6 | 2)
++                            slot, endpoint = directory_peer(cpu, "pwrmgr_api", server)
++                            assert endpoint != server
++                            events.append(dict(event="power API directory endpoint", task=task, slot=slot,
++                                               handle=255, server=server, endpoint=endpoint))
+                         events.append(dict(event="idle clock delivery", task=task, idle=idle, counter=counter,
+                                            deadline=idle_deadline, now=q32(cpu, 0x200ef3dc), operation=operation, handle=handle))
+@@ -9198,5 +9253,7 @@
+                         (0x24118000, 147, 152), (0x224a0000, 198, 66),
+                         (0x22d3d000, 96, 152), (0x24115000, 142, 152), (0x23978000, 160, 152), (0x23990000, 95, 152), (0x24642000, 115, 152), (0x2384a000, 115, 152), (0x23844000, 119, 152), (0x234b9000, 143, 152),
+-                        (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2260b000, 144, 152), (0x2407c000, 337, 152), (0x23990000, 94, 152), (0x23978000, 165, 152))) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
++                        (host_service.HOST, 118, 152), (0x235ff000, 206, 152), (host_service.PROVIDER, 67, 66), (host_service.PROVIDER, 68, 66), (0x25095000, 68, 152), (0x240a9000, 279, 152), (0x24092000, 227, 152)) or (
++                        hasattr(interface, "power_api") and (task, handle, operation) in (
++                            (0x249e9000, 98, 66), (0x23972000, 238, 152))) or (domains and (partition, handle, operation) == (25, 198, 152) or (task, handle, operation) in ((0x2260b000, 144, 152), (0x2407c000, 337, 152), (0x23990000, 94, 152), (0x23978000, 165, 152))) or (partition, handle, operation) in ((24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (23, 102, 152), (22, 82, 66)):
+                     if (task, handle, operation, selected) == (0x23978000, 165, 152, 0x23240000):
+                         from provider_clients import queued
+@@ -9538,5 +9595,5 @@
+                         events.append(queued(cpu, task, object_record(handle), request))
+                         return events
+-                    if timed and (task, handle, operation) in ((0x249de000, 289, 152), (0x249e3000, 292, 152)):
++                    if timed and (task, handle, operation) in ((0x23966000, 236, 152), (0x249de000, 289, 152), (0x249e3000, 292, 152)):
+                         peer = word(request + 40)
+                         server = 0x249e9000
+@@ -9575,7 +9632,7 @@
+                         assert word(task + 0x158) == 21 and word(task + 0x124) == request
+                         return events
+-                    if (task, handle, operation) in ((0x25763000, 155, 152), (0x2426a000, 75, 152), (0x23990000, 93, 152), (0x249f6000, 107, 152)):
++                    if (task, handle, operation) in ((0x25763000, 155, 152), (0x2426a000, 75, 152), (0x23972000, 245, 152), (0x23990000, 93, 152), (0x249f6000, 107, 152)):
+                         assert word(task + 0x158) == 21 and word(task + 0x124) == request
+-                        host_selected = 0x23607000 if hasattr(interface, "power_wake") else 0x22610000
++                        host_selected = 0x24c05000 if task == 0x23972000 else 0x23607000 if hasattr(interface, "power_wake") else 0x22610000
+                         assert selected == (host_selected if partition == 20 else 0x24074000)
+                         assert any(r.get("tx") == request and r.get("sender") == task for r in events)
+--- a/offline/qualification/provider_clients.py
++++ b/offline/qualification/provider_clients.py
+@@ -224,5 +224,5 @@
+             assert task in (0x25cd7000, 0x23990000) and post.task == 0x240b3000 and kind == 6
+             if task == 0x23990000:
+-                assert (handle, word(cpu, record + 16)) in ((118, 0x23983000), (138, 0x2397E000), (154, 0x23978000))
++                assert (handle,word(cpu,record+16)) in ((118,0x23983000),(138,0x2397e000),(154,0x23978000), (175, 0x23975000))
+                 assert word(cpu, word(cpu, record + 16) + 0x78) == word(cpu, task + 0x78)
+             growth = next_record(cpu, post.namespace, 25, "TM_SVC reference")
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -210,5 +210,5 @@
+              ("iLOEvents", 322), ("BLACKBOX", 323), ("LogService", 328), ("GpioService", 336), ("TM_SVC reference", 410), ("TM_SVC reference", 415), ("TM_SVC reference", 416), ("TM_SVC reference", 417), ("event endpoint", 411), ("event endpoint", 412)),
+     }
+-    assert (name, total) in allowed[partition]
++    assert (name, total) in allowed[partition] or (partition, name, total) in ((25, "TM_SVC reference", 418), (25, "event endpoint", 419))
+     assert count == 53 and word(cpu, namespace + 0x4C) == total - count
+     index, offset = divmod(total - count, 64)
+--- a/offline/qualification/power_wake.py
++++ b/offline/qualification/power_wake.py
+@@ -41,11 +41,10 @@
+     assert word(cpu, 0x203B5B4C) == POWER and word(cpu, record) == 47 << 6 | 7
+     packet = guest.reg_read(UC_ARM_REG_R3)
+-    assert packet == 0xBEE80
+     source = backing(cpu, prefix + packet, 8, low, high)
+     assert cpu.mem_read(source, 8) == guest.mem_read(prefix + packet, 8)
+     seconds, fraction = struct.unpack("<2I", cpu.mem_read(source, 8))
+-    assert (seconds, fraction) == (0, 4294967)
++    assert (packet,seconds,fraction) in ((0xbee80,0,4294967),(0xbef00,1,0))
+     return dict(event="power delay argument", task=POWER, handle=47, record=record,
+-                packet=packet, now=now, duration=fraction)
++                packet=packet, now=now, duration=(seconds<<32)+fraction)
+
+
+--- a/offline/qualification/power_host.py
++++ b/offline/qualification/power_host.py
+@@ -16,5 +16,5 @@
+ SEND = 4360
+ RETURN = 4364
+-CLIENTS = {0x24F5B000: 202, 0x229F4000: 412, 0x22613000: 145, 0x2260B000: 143, POWER: 93, 0x22610000: 141, 0x247D3000: 64, 0x23568000: 89, 0x2471A000: 78, 0x23B43000: 114}
++CLIENTS = {0x24F5B000: 202, 0x229F4000: 412, 0x22613000: 145, 0x2260B000: 143, POWER: 93, 0x23972000: 245, 0x22610000: 141, 0x247D3000: 64, 0x23568000: 89, 0x2471A000: 78, 0x23B43000: 114}
+
+
+--- a/offline/qualification/provider_receive.py
++++ b/offline/qualification/provider_receive.py
+@@ -142,5 +142,5 @@
+         if not free:
+             from chif_handler import next_record
+-            assert task in (0x25748000, 0x24f29000) and post.task == 0x240b1000
++            assert task in (0x25748000, 0x24f29000, 0x23975000) and post.task == 0x240b1000
+             growth = next_record(cpu, post.namespace, 25, "event endpoint")
+         return cls(task, post, tx, source, target, src - prefix, dst & 0x1FFFFFF, origin, before, offered, retained, free, continuation, growth)

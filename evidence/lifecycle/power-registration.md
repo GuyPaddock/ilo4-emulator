@@ -1,6 +1,6 @@
-# Power API publication in a checkpoint child
+# Power API publication from cold startup and checkpoint
 
-**Exploratory result.** On turn 92 the simulated directory contains a unique exact `pwrmgr_api` entry in slot 241. Its endpoint links both ways to the power API task's local handle 255. This is the first observation of the link. No HEALTH lookup, service reply to HEALTH or PWM dispatch has been established here.
+**Reproduced from cold startup with modeled inputs.** On turn 92 the simulated directory contains a unique exact `pwrmgr_api` entry in slot 241. Its endpoint links both ways to the power API task's local handle 255. This is the first observation of the link. No HEALTH lookup, service reply to HEALTH or PWM dispatch has been established here.
 
 ## Evidence and limits
 
@@ -12,7 +12,7 @@ The [launch checkpoint](power-api-trial.md) matched a separate cold run. The [re
 - The queue mapping uses region 251 and reference 257. Turn 91 returns a zero registration response for `pwrmgr_api_queue` with mutex 252 and semaphore 253. All 92 turn-entry samples lack the exact service name. Before the final clock delivery on turn 92, the observer resolves local object 255 to type 2 at `0x2398b240`. The directory record has tag 131 and points to type 2 at `0x26380a40`. The reciprocal peer pointers distinguish publication from queue creation.
 - The parent rearms timer 47 for one second. Five clock deliveries move modeled time from 557529197886 to 557537800706 Q32 ticks. Fan timer 407 remains due at 557627922005, a difference of 20.983 simulated ms. This says nothing about physical latency or elapsed work to reach PWM.
 
-The [synthetic board inputs](power-monitor.md), shared-memory assumptions and modeled clock still apply. The next dependency is the measurement worker's next service exchange before the fan retry. A later exploratory run stopped at a cross-partition read after turn 101. Do not infer success from that read.
+The [synthetic board inputs](power-monitor.md), shared-memory assumptions and modeled clock still apply. The [next checkpoint trial](fan-power-trial.md) follows the measurement worker, both HEALTH requests and the fan release.
 
 ## Reproduce
 
@@ -39,4 +39,4 @@ Enter `run`. Expect exit 0 after 92 turns. Before entering `quit`, compare the a
 python3 -B offline/check_power_registration.py "$trial_dir/trial-1.log"
 ```
 
-The log comparison additionally checks the branch sites and returned handles. The archived rows alone do not contain those prints. Discard the extracted source after testing. A fresh cold registration replay remains outstanding.
+The log comparison additionally checks the branch sites and returned handles. The archived rows alone do not contain those prints. Discard the extracted source after testing. The [independent observer](power-registration.diff) applies directly after the cold launch observer. Use `bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-power-registration` to reproduce all 92 turns without reloading or interactive hooks. The first cold attempt misclassified an earlier beacon reply on the same handle. The revised observer requires the power API phase and checks the receiving task on replies. The run matched the same 528 launch and 344 continuation events, including all observed API branch sites.

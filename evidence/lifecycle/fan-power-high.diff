@@ -1,0 +1,10 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -3480,4 +3480,7 @@
+                 sample = interface.monitor_board.status
+                 assert sample == RTC_SAMPLE
++                if task == 0x23975000:
++                    assert interface.worker_trial == 145 and sample == 0
++                    sample = 1 << 24
+                 events.append(dict(event="power selector after monitor wait", task=task, sample=sample))
+             bind_selector(guest, page, prefix, task, events, sample, partition=partition)
