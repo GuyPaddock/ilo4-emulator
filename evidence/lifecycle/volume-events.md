@@ -31,7 +31,7 @@ The [input model](fan-volume.md#storage-and-mapping-evidence) supplies the recor
 
 ## Next dependency
 
-Follow the provider's timer 167, observed with 429,496 Q32 units remaining (about 100 µs), and the queued 128 request. Check the actual receive, HEALTH return and subsequent writes to the count and offsets. Follow this populated branch to fan creation and dispatch. The [empty-storage fan task](engine-resume-trial.md) and [staged worker](../../health-lifecycle.md) give comparison points only.
+The [next replay](volume-wake.md) follows timer 167 through event 128 receipt, the HEALTH return and 30 platform log exchanges. It checks the released table again through the third NetworkService wait. Follow this populated branch to fan creation and dispatch. The [empty-storage fan task](engine-resume-trial.md) and [staged worker](../../health-lifecycle.md) give comparison points only.
 
 ## Reproduce
 

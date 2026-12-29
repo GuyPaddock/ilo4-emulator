@@ -11,6 +11,7 @@ platform_record=false
 reload=false
 fan_volume=false
 volume_events=false
+volume_wake=false
 events=false
 publication=false
 delivery=false
@@ -488,6 +489,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-wake ]]; then
+    volume_wake=true
+    set -- "$1" --through-volume-events
+fi
 if [[ ${2:-} == --through-volume-events ]]; then
     volume_events=true
     set -- "$1" --through-health-event-return
@@ -665,6 +670,10 @@ if [[ $event_return == true ]]; then
     if [[ $volume_events == true ]]; then
         probes+=(volume-events)
         cp offline/fan_volume.py "$scratch/offline/qualification/"
+        if [[ $volume_wake == true ]]; then
+            probes+=(volume-wake)
+            cp offline/volume_wake.py "$scratch/offline/qualification/"
+        fi
         export PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline"
     fi
 fi
@@ -1403,7 +1412,11 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_health_network_wait.py "$log"
     elif [[ $volume_events == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_volume.py "$log"
-        "${REPLAY_PYTHON:-python3}" -B offline/check_volume_events.py "$log"
+        if [[ $volume_wake == true ]]; then
+            "${REPLAY_PYTHON:-python3}" -B offline/check_volume_wake.py "$log"
+        else
+            "${REPLAY_PYTHON:-python3}" -B offline/check_volume_events.py "$log"
+        fi
     elif [[ $event_return == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_event_return.py "$log"
     elif [[ $delivery == true ]]; then
