@@ -95,6 +95,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Branch after the fan arms its two-second wait | [Service publications](../evidence/lifecycle/health-queue-trial.md) with `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --trial-fan-sleep` |
 | Compare IML delivery and fan deadlines | Run `python3 -B offline/check_iml_trial.py` or follow the [fresh trial instructions](../evidence/lifecycle/iml-trial.md). |
 | Separate fan routine entry from PWM stores | Run [six isolated mode and count controls](../evidence/lifecycle/iml-trial.md#reproduce) with Unicorn and the pinned stock reference. |
+| Build the channel index from platform records | Run [the isolated loader and index tests](../evidence/lifecycle/fan-index.md#reproduce) against captured register descriptors and synthetic records. |
 | Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |
 | Check [isolated PJFS command 10 dispatch](../evidence/lifecycle/ers-storage.md#isolated-command-10-dispatch) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_pjfs_command10.py .replay-cache/ilo4_277.bin` |

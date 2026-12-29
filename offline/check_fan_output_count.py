@@ -37,6 +37,12 @@ def check_output(image: bytes, mode: int, count: int) -> None:
         guest.mem_write(RECORDS + offset + 0x5C, bytes([INITIAL, group]))
     guest.mem_write(BANK + 16, bytes([INITIAL]) * len(GROUPS))
 
+    check_decision(guest, mode, count, [RECORDS + i * 256 for i in range(len(GROUPS))])
+
+
+def check_decision(guest: Uc, mode: int, count: int, records: list[int]) -> None:
+    """Check the stock decision against channel addresses independent of the guest index."""
+    assert len(records) == len(GROUPS) and 0 <= count <= len(records)
     # Load the worker's own state pointers. Enter after acquisition and reload checks.
     execute(guest, 0x390E0, 0x390E8)
     assert guest.reg_read(UC_ARM_REG_R6) == MODE
@@ -77,8 +83,8 @@ def check_output(image: bytes, mode: int, count: int) -> None:
     assert accesses == pairs, (mode, count, accesses)
     final = expected + bytes([INITIAL]) * (len(GROUPS) - count)
     assert guest.mem_read(BANK + 16, len(GROUPS)) == final
-    for index, duty in enumerate(final):
-        assert guest.mem_read(RECORDS + index * 256 + 0x5C, 2) == bytes([duty, GROUPS[index]])
+    for address, duty, group in zip(records, final, GROUPS, strict=True):
+        assert guest.mem_read(address + 0x5C, 2) == bytes([duty, group])
 
 
 if __name__ == "__main__":

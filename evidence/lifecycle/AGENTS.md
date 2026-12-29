@@ -61,6 +61,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Apply the [sleep checkpoint](fan-sleep-checkpoint.diff) after cold publication. Apply the [queue observer](health-queue-trial.diff) only in the disposable tree at that prompt. Preserve the [independent checks](health-queue-trial.md) for referenced and direct views, new leaf allocation and directory links.
 - Apply the [IML observer](iml-trial.diff) after the service observer. Change only the [GPIO sample](iml-high.diff) between cases and reverse it afterwards. Check the prior 21 turns separately from the [new recordings](iml-trial.md).
 - Separate [isolated fan output controls](iml-trial.md#what-another-fan-pass-could-establish) from scheduled evidence. Require actual channel stores before reporting PWM writes and separate those from thermal decisions.
+- For [index production](fan-index.md), distinguish captured channel primitives from the synthetic record stream. Record the stop before later queries and keep partial copies separate from publication.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance
