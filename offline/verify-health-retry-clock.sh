@@ -12,6 +12,7 @@ reload=false
 fan_volume=false
 volume_events=false
 volume_wake=false
+volume_retries=false
 events=false
 publication=false
 delivery=false
@@ -489,6 +490,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-retries ]]; then
+    volume_retries=true
+    set -- "$1" --through-volume-wake
+fi
 if [[ ${2:-} == --through-volume-wake ]]; then
     volume_wake=true
     set -- "$1" --through-volume-events
@@ -673,6 +678,10 @@ if [[ $event_return == true ]]; then
         if [[ $volume_wake == true ]]; then
             probes+=(volume-wake)
             cp offline/volume_wake.py "$scratch/offline/qualification/"
+        fi
+        if [[ $volume_retries == true ]]; then
+            probes+=(volume-retries)
+            cp offline/{region_store,eeprom_reply}.py "$scratch/offline/qualification/"
         fi
         export PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline"
     fi
@@ -1058,7 +1067,7 @@ if [[ $delivery == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_event_buffers
 fi
-if [[ $peer_queue == true ]]; then
+if [[ $peer_queue == true || $volume_retries == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_region_store "$firmware"
 fi
@@ -1412,7 +1421,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_health_network_wait.py "$log"
     elif [[ $volume_events == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_volume.py "$log"
-        if [[ $volume_wake == true ]]; then
+        if [[ $volume_retries == true ]]; then
+            "${REPLAY_PYTHON:-python3}" -B offline/check_volume_retries.py "$log"
+        elif [[ $volume_wake == true ]]; then
             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_wake.py "$log"
         else
             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_events.py "$log"

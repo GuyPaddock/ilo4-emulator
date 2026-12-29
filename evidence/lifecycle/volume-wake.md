@@ -30,7 +30,7 @@ At the queued handoff, each network wake and the final wait, all three reload lo
 
 ## Limits and next dependency
 
-The [sparse platform data](fan-volume.md) still uses synthetic envelopes around six captured register primitives. The separate seventh entry is synthetic. The CQSBKT transport still returns modeled status 12. This run does not establish another physical fan, a valid control policy or a PWM write. The next comparison is the [peer queue and network retries](health-peer-queue.md) from the empty schedule. Follow the populated table through service publication and the actual fan worker's count, mode and output decisions.
+The [sparse platform data](fan-volume.md) still uses synthetic envelopes around six captured register primitives. The separate seventh entry is synthetic. The CQSBKT transport still returns modeled status 12. This run does not establish another physical fan, a valid control policy or a PWM write. The [next populated run](volume-retries.md) compares peer activity with the [empty schedule](health-peer-queue.md). Follow the populated table through service publication and the actual fan worker's count, mode and output decisions.
 
 ## Reproduce
 

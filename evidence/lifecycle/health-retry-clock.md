@@ -181,6 +181,8 @@ Use `--through-volume-events` for the [populated continuation](volume-events.md)
 
 Use `--through-volume-wake` for [event 128 receipt](volume-wake.md), 30 platform log replies, SAWBASE and three NetworkService waits on the populated branch.
 
+Use `--through-volume-retries` for [the next 20 network retries](volume-retries.md) with the same occupied table, peer queue registration, EEPROM retry and three STACKVAS callbacks.
+
 Use `--through-health-reload` to exercise the [UEFI scans and event wait](health-reload.md). This separate continuation uses the existing ASM branch as its reference and runs three sequential cases from the BMC checkpoint. It leaves the 256-flag sweep in the platform command. No real storage device or host settings are used. The full run checks the preceding cold event digest, every recorded continuation event and isolated ARM controls. Run `python3 -B offline/check_reload_trace.py` without firmware or Unicorn to verify the [stored cases](health-reload.ndjson.gz) against the platform reference and each other.
 
 For a quick check without firmware or Unicorn, run `python3 -B offline/test_provider_progress.py` from the extracted root. It checks the archived call sites and the first 198 attempts in order, plus synthetic event sequences with incomplete and inconsistent records. The full command also tests lookup replies on nonadjacent synthetic pages. The continuous replay checks the native replies to three cross-page lookups. A separate ARM probe checks the peripheral loop branch on either side of 130,000,000 iterations. The continuous run stays well below that threshold.
