@@ -77,6 +77,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Power manager wake](power-wake.md) | Compare both [synthetic GPIO cases](../../offline/check_power_wake.py) with `python3 -B offline/check_power_wake.py`. |
 | [Power-state monitor](power-monitor.md) | Verify the device wait and both service workers with `python3 -B offline/check_monitor_trace.py`. |
 | [Fan power and sleep trials](fan-power-trial.md) | Check both selector cases with `python3 -B offline/check_fan_power_trial.py` and six activations with `python3 -B offline/check_fan_sleep_trial.py`. |
+| [HEALTH service queues](health-queue-trial.md) | Run `python3 -B offline/check_health_queue_trial.py` for three clears, four endpoints and four activations. |
 | [Cold registration](power-registration.md) | Check the queue and linked service with `python3 -B offline/check_power_registration.py`. |
 | [Power API launch](power-api-trial.md) | Check the cold task launch and directory snapshots with `python3 -B offline/check_power_api_trial.py`. |
 | [Reusable worker trials](worker-trials.md) | Check [process isolation](../../offline/test_worker_trials.py) with `"$REPLAY_PYTHON" -B offline/test_worker_trials.py`. |

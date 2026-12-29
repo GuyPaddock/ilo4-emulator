@@ -40,7 +40,7 @@ The [zero-case continuation](fan-sleep-trial.diff) follows [25 more turns](fan-s
 | health_service | 495 | 0x29214 | 3 | Priority 133 preempts the parent during activation. Calls 0x17a5c90 with priority 127 and entry 0x28a60 |
 | health_vc_mon | 517 | 0x28a60 | 1 | Created by health_service and activated. Entry is unobserved |
 
-A longer exploratory child stopped on the service's store at `0x1782b98` to local `0xf010`, with page descriptor `0x229d8ff2`. The next step is to establish the source region, mapping and queue ownership before admitting that access. The register value and page attributes alone do not establish the contract. Subsequent sender activity, the next fan pass and populated thermal inputs remain unresolved.
+A longer exploratory child stopped on the service's store at `0x1782b98` to local `0xf010`, with page descriptor `0x229d8ff2`. The [service continuation](health-queue-trial.md) now verifies the mapping and ownership, after independently reproducing the zero case through nested activation from cold startup. The next fan pass and populated thermal inputs remain unresolved.
 
 ## Reproduction
 

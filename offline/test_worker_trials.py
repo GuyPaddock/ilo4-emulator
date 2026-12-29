@@ -10,7 +10,7 @@ import unittest
 from unicorn import UC_ARCH_ARM, UC_MODE_ARM, Uc
 from unicorn.arm_const import UC_ARM_REG_R0
 
-from worker_trials import explore, trial
+from worker_trials import check_fan_prefix, explore, trial
 
 
 class WorkerTrialTests(unittest.TestCase):
@@ -58,6 +58,30 @@ class WorkerTrialTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             with self.assertRaisesRegex(AssertionError, "SNMP log"):
                 explore(None, Path(directory), prior, snmp_rows=[], idle_seconds=0)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_fan_checkpoint_rejects_phase_changes_and_extra_rows(self):
+        def load(name):
+            with gzip.open(f"evidence/lifecycle/{name}.ndjson.gz") as archive:
+                return [json.loads(line) for line in archive]
+
+        launch, registration, power, sleep = (
+            load(name) for name in ("power-api-trial", "power-registration-trial",
+                                    "fan-power-trial", "fan-sleep-trial"))
+        rows = launch + registration + power + sleep
+        check_fan_prefix(rows)
+        for name, changed in (
+            ("power-api-trial", rows[1:]),
+            ("power-registration-trial", launch + power + registration + sleep),
+            ("fan-power-trial", launch + registration + load("fan-power-high") + sleep),
+            ("fan-sleep-trial", rows[:-1]),
+            ("Unexpected continuation", rows + rows[-1:]),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(AssertionError, name):
+                check_fan_prefix(changed)
+        with TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "monitor prefix"):
+                explore(None, Path(directory), load("network-client"), fan_rows=rows, idle_seconds=0)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_power_checkpoint_requires_both_prefixes_and_low_board_case(self):

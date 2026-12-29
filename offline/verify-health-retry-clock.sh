@@ -39,6 +39,12 @@ if [[ ${2:-} == --trial-power-wake ]]; then
     worker_trials=true
     set -- "$1" --through-power-wake
 fi
+fan_sleep_trials=false
+if [[ ${2:-} == --trial-fan-sleep ]]; then
+    fan_sleep_trials=true
+    worker_trials=true
+    set -- "$1" --through-power-registration
+fi
 power_registration=false
 if [[ ${2:-} == --through-power-registration ]]; then
     power_registration=true
@@ -951,7 +957,9 @@ if [[ $power_registration == true ]]; then
     probes+=(power-registration)
 fi
 if [[ $worker_trials == true ]]; then
-    if [[ $power_monitor == true ]]; then
+    if [[ $fan_sleep_trials == true ]]; then
+        probes+=(fan-sleep-checkpoint)
+    elif [[ $power_monitor == true ]]; then
         probes+=(monitor-trials)
     elif [[ $power_wake == true ]]; then
         probes+=(power-trials)

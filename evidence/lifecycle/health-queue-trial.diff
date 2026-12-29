@@ -1,0 +1,209 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -513,4 +513,8 @@
+     from power_wake import metadata
+     print("AFTER_SLEEP", json.dumps(list(metadata(turn))), flush=True)
++    if interface.worker_trial == 21:
++        assert active == 0x229ca000 and turn[-1]["operation"] == 56
++        assert turn[-2]["name"] == "platDefChifService"
++        raise SystemExit(0)
+
+
+@@ -3381,4 +3385,10 @@
+     shared_fyi = FyiRegion.board_bounds(cpu) if has_shared_boot_fyi else None
+
++    health_queue = None
++    if partition == 8 and hasattr(interface, "worker_trial"):
++        from health_service_queue import HEALTH, PECI, PLATFORM, HealthQueue
++        service = {0: HEALTH, 9: PECI, 15: PLATFORM}.get(interface.worker_trial)
++        if service is not None and task == service.task:
++            health_queue = HealthQueue(cpu, guest, prefix, events, service)
+     discovery = None
+     if (partition, task) == (38, 0x25093000) and hasattr(interface, "media_resume"):
+@@ -5934,5 +5944,5 @@
+         if task in interface.children:
+             code_start, code_length = struct.unpack_from("<I8xI", image, headers + stride * segment + 4)
+-            interface.observe(cpu, guest, task, prefix, events, image[code_start:code_start+code_length])
++            health_interface.Interface.observe(interface, cpu, guest, task, prefix, events, image[code_start:code_start+code_length])
+     if partition == 8:
+         def publication(machine, pc, width, data):
+@@ -6338,9 +6348,10 @@
+             if ((handle, operation) == (5, 152) and (
+                     (task in console_workers.CHANNELS and first_verified) or
++                    (health_queue is not None and health_queue.finished and first_verified) or
+                     (task == 0x23975000 and dynamic_queue and registration_page is None))):
+                 from provider_syslog import QueueRegistration
+                 local = guest.reg_read(UC_ARM_REG_R3)
+                 registration = QueueRegistration.capture(cpu, guest, task, prefix, local, region, pages, events)
+-                assert registration.name == ("pwrmgr_api_queue" if task == 0x23975000 else console_workers.CHANNELS[task][4]), registration.name
++                assert registration.name == (health_queue.service.name + "_queue" if health_queue is not None else "pwrmgr_api_queue" if task == 0x23975000 else console_workers.CHANNELS[task][4]), registration.name
+                 dynamic_queue = True
+                 queue_name = registration.name
+@@ -6594,4 +6605,8 @@
+                 region = usb_service.before_map(cpu, prefix, source, events, dram_base, dram_base + ctypes.sizeof(dram))
+                 dynamic_queue = True
++            if health_queue is not None and operation == 21:
++                source = guest.reg_read(UC_ARM_REG_R3)
++                region = health_queue.before_map(source, handle, dram_base, dram_base + ctypes.sizeof(dram))
++                dynamic_queue = True
+             if task == 0x23975000 and operation == 21:
+                 from provider_syslog import referenced_queue_region
+@@ -6638,5 +6653,5 @@
+                     and (health_platform or partition == 9 and (cold_i2c is None or handle in (10, 11, 12, 26))
+                          or (partition in (3, 22, 23) and handle == 26))))
+-            if (interface is not None and task in (interface.parent, 0x229db000) and operation == 21
++            if (interface is not None and task in (interface.parent, 0x229db000, 0x229d6000) and operation == 21
+                     and interface.stack_mapping(cpu, guest.reg_read(UC_ARM_REG_R3), handle)):
+                 is_device_binding = False
+@@ -7548,5 +7563,5 @@
+                     else:
+                         interface.gpio_request(cpu, guest, prefix, handle, ready_tasks)
+-                if task in (interface.parent, 0x229db000) and (handle, operation) == (46, 152):
++                if task in (interface.parent, 0x229db000, 0x229d6000) and (handle, operation) == (46, 152):
+                     if not interface.children:
+                         smif.pending_child(cpu, guest, task, prefix, events)
+@@ -8187,5 +8202,5 @@
+                         assert any(e.get("event") == "PJFS child activated" and e["child"] == selected for e in events)
+                     else:
+-                        if (task, handle, operation, selected) == (0x22a28000, 495, 54, 0x229db000):
++                        if (task, handle, operation, selected) in SERVICE_STARTS:
+                             assert interface.exchange.child.task == selected and word(selected + 0x90) == 133
+                             interface.activate(cpu, prefix, handle, ready_tasks, events)
+@@ -8399,8 +8414,8 @@
+                         assert bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8))) == b"pwrmgr_host_power_log_shutdown"
+                         expected_priority = 120
+-                    if (task, handle, operation, selected) == (0x22a28000, 495, 54, 0x229db000):
+-                        assert word(selected + 28) == 0x29214
++                    if (task, handle, operation, selected) in SERVICE_STARTS:
++                        assert word(selected + 28) == SERVICE_STARTS[task, handle, operation, selected]
+                         expected_priority = 133
+-                    if (task, handle, operation, selected) == (0x22a22000, 1, 56, 0x229db000):
++                    if (task, handle, operation, selected) in ((0x22a22000, 1, 56, 0x229db000), (0x22a22000, 1, 56, 0x229d6000)):
+                         assert entry == 0x1780a28 and interface.children[selected].activated
+                         expected_priority = 133
+@@ -8514,4 +8529,13 @@
+                 assert selected != task or retry_svc
+                 dispatch_kind = "native task switch" if selected != task else "native same-task restart"
++                if task in SERVICE_HANDLES and operation == 56:
++                    from local_exchange import directory_peer
++                    name, local = SERVICE_HANDLES[task]
++                    server = object_record(local)
++                    assert word(server) == local << 6 | 2
++                    slot, endpoint = directory_peer(cpu, name, server)
++                    assert server != endpoint
++                    events.append(dict(event="service directory endpoint", name=name, task=task, slot=slot,
++                                       handle=local, server=server, endpoint=endpoint))
+                 events.append(dict(event=dispatch_kind, state=word(task + 0x158), priority=word(task + 0x90), partition=partition, task=task, handle=handle,
+                                    operation=operation, resume=resume, next_task=selected,
+@@ -9640,5 +9664,5 @@
+                             interface.gpio_queued(cpu, ready_tasks, request, events)
+                         return events
+-                    if interface is not None and task in (interface.parent, 0x229db000) and (handle, operation) == (46, 152):
++                    if interface is not None and task in (interface.parent, 0x229db000, 0x229d6000) and (handle, operation) == (46, 152):
+                         assert interface.exchange.handler == selected and interface.exchange.tx == request
+                         interface.exchange.check_delivery(cpu, events)
+@@ -9803,5 +9827,5 @@
+                         events.append(dict(event="HEALTH power request queued", task=task, handle=handle, server=server, request=request))
+                         return events
+-                    if (task, handle, operation, selected) == (0x22a28000, 495, 54, 0x229db000):
++                    if (task, handle, operation, selected) in SERVICE_STARTS:
+                         assert ready_tasks[selected] == 8 and word(task + 0x158) == 0
+                         return events
+@@ -10128,5 +10152,5 @@
+                 events.append(dict(event="VSP timeout diagnostic" if partition == 16 else "HEALTH timeout diagnostic", task=task, length=length, message=message))
+             output = cpu.reg_read(UC_ARM_REG_R3)
+-            if interface is not None and task in (interface.parent, 0x229db000) and operation == 54:
++            if interface is not None and task in (interface.parent, 0x229db000, 0x229d6000) and operation == 54:
+                 assert result == 0
+                 interface.activate(cpu, prefix, handle, ready_tasks, events)
+@@ -10281,5 +10305,5 @@
+                                           13: "FSS FYI mapping", 16: "VSP FYI mapping", 10: "backup FYI mapping", 22: "romchf FYI mapping", 45: "partition 45 FYI mapping"}[partition], handle=fyi.handle, physical=fyi.physical,
+                                    local=fyi.local, length=fyi.length))
+-            if region is not None and operation == 21 and (object_record(handle) == region.destination or ((partition in (9, 15, 25, 42) and handle == 257) or (partition, handle) in ((49, 258), (15, 258), (1, 259))) and word(object_record(handle) + 32) == region.destination):
++            if region is not None and operation == 21 and (object_record(handle) == region.destination or (health_queue is not None or (partition in (9, 15, 25, 42) and handle == 257) or (partition, handle) in ((49, 258), (15, 258), (1, 259))) and word(object_record(handle) + 32) == region.destination):
+                 assert result == 0
+                 if task == 0x249f6000:
+@@ -10324,5 +10348,5 @@
+                 events.append(dict(event="initial task supervisor reply", partition=partition, handle=handle,
+                                    operation=operation, resume=resume, status=result, r3=output))
+-            if scan and task in (interface.parent, 0x229db000) and operation == 54 and handle in {c.handle for c in interface.children.values()}:
++            if scan and task in (interface.parent, 0x229db000, 0x229d6000) and operation == 54 and handle in {c.handle for c in interface.children.values()}:
+                 child, = [c for c in interface.children.values() if c.handle == handle]
+                 if thermal:
+@@ -10451,2 +10475,15 @@
+         return events
+     raise AssertionError(f"Partition {partition} exceeded the initial-task service budget")
++
++import importlib, health_interface
++importlib.reload(health_interface)
++SERVICE_STARTS = {
++    (0x22a28000, 495, 54, 0x229db000): 0x29214,
++    (0x22a28000, 539, 54, 0x229d6000): 0x63088,
++    (0x22a28000, 579, 54, 0x229cf000): 0x2945c,
++    (0x22a28000, 606, 54, 0x229ca000): 0x2948c,
++}
++SERVICE_HANDLES = {
++    0x229db000: ("HEALTH", 538), 0x229d6000: ("PECI", 578),
++    0x229cf000: ("platDefService", 605), 0x229ca000: ("platDefChifService", 627),
++}
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -35,4 +35,8 @@
+     "health_service": 0x29214,
+     "health_vc_mon": 0x28A60,
++    "peci_service": 0x63088,
++    "platDefService": 0x2945C,
++    "platDefChifSvc": 0x2948C,
++    "peci_vc_mon": 0x62714,
+     "ocsd": 0x54FD4,
+     "mc_poll": 0x703D0,
+@@ -99,6 +103,6 @@
+         assert entry == ENTRIES[name]
+         low, top = struct.unpack("<II", cpu.mem_read(task + 0x1EC, 8))
+-        stack_pages = {"knc": 1, "health_vc_mon": 1, "cpu": 1, "cpu_crash": 1, "PECI bb feeder": 1,
+-                       "health": 4, "health_service": 3}.get(name, 2)
++        stack_pages = {"peci_vc_mon": 1, "peci_service": 1, "knc": 1, "health_vc_mon": 1, "cpu": 1, "cpu_crash": 1, "PECI bb feeder": 1,
++                       "health": 4, "health_service": 3, "platDefChifSvc": 3}.get(name, 2)
+         assert low % 4096 == 0 and (stack_pages - 1) * 4096 < top - low <= stack_pages * 4096
+         pages = Pages(bounds)
+@@ -138,7 +142,15 @@
+         self.free = {h for h, slot in namespace_slots(cpu, ns) if word(cpu, slot) == h << 6}
+         self.tail = None
+-        if self.child.name in ("drvtemp", "encrypt_bmic", "mc_poll", "ocsd", "cpu_crash", "fan", "knc", "health", "health_power", "health_power_on", "health_service", "health_vc_mon"):
++        if self.child.name in ("drvtemp", "encrypt_bmic", "mc_poll", "ocsd", "cpu_crash", "fan", "knc", "health", "health_power", "health_power_on", "health_service", "health_vc_mon", "peci_service", "peci_vc_mon", "platDefService", "platDefChifSvc"):
+             assert not self.free
+-            self.tail = unused_tail(cpu, ns, len(self.offers))
++            if self.child.name == "peci_vc_mon":
++                total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(ns + 56, 16))
++                assert (total, count, word(cpu, ns + 76)) == (565, 53, 512)
++                self.layout = total, inline, count, directory
++                self.leaves = struct.unpack("<10I", cpu.mem_read(directory, 40))
++                assert all(self.leaves[:8]) and self.leaves[8:] == (0, 0)
++                self.bounds = bounds
++            else:
++                self.tail = unused_tail(cpu, ns, len(self.offers))
+         endpoint = local_slot(cpu, ns, 46)
+         peer = local_slot(cpu, ns, 47)
+@@ -174,4 +186,13 @@
+         rows = list(struct.iter_unpack("<4I", observed))
+         handles = [r[1] for r in rows[1:5]]
++        if self.child.name == "peci_vc_mon":
++            directory = self.layout[3]
++            leaves = struct.unpack("<10I", cpu.mem_read(directory, 40))
++            leaf = leaves[8]
++            assert leaves[:8] == self.leaves[:8] and not leaves[9]
++            assert self.bounds[0] <= leaf <= self.bounds[1] - 4096 and leaf % 4096 == 0
++            assert leaf not in self.leaves and cpu.mem_read(leaf + 256, 3840) == bytes(3840)
++            self.tail = (*self.layout, leaf)
++            events.append(dict(event="HEALTH new reference leaf", directory=directory, leaf=leaf, index=8))
+         if self.tail is not None:
+             events.append(check_tail(cpu, self.namespace, self.tail, handles))
+@@ -354,4 +375,8 @@
+                 "health_service": (0x17A5C90, 0x2942C, 28),
+                 "health_vc_mon": (0x7E490, 0x28A80, 64),
++                "peci_service": (0x17A5C90, 0x630D0, 28),
++                "peci_vc_mon": (0x7E490, 0x62734, 64),
++                "platDefService": (0x1881164, 0x2947C, 16),
++                "platDefChifSvc": (0x1881164, 0x294AC, 16),
+                 "mc_poll": (0x7E490, 0x703EC, 2204),
+                 "ocsd": (0x51F1C, 0x54FFC, 84),

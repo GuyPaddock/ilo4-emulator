@@ -33,9 +33,24 @@ def trial(path: Path, resume) -> int | None:
     return child
 
 
+def check_fan_prefix(rows: list[dict]) -> None:
+    """Verify the continuous run up to the service child before permitting branches."""
+    offset = 0
+    for name, count in (("power-api-trial", 528), ("power-registration-trial", 344),
+                        ("fan-power-trial", 1465), ("fan-sleep-trial", 1030)):
+        with gzip.open(f"evidence/lifecycle/{name}.ndjson.gz") as archive:
+            expected = [json.loads(line) for line in archive]
+        if len(expected) != count or rows[offset:offset + count] != expected:
+            raise AssertionError(f"Cold prefix diverged from {name} at offset {offset}")
+        offset += count
+    if len(rows) != offset:
+        raise AssertionError("Unexpected continuation after nested HEALTH activation")
+
+
 def explore(module, directory: Path, rows: list[dict], *,
             snmp_rows: list[dict] | None = None, power_rows: list[dict] | None = None,
-            monitor_rows: list[dict] | None = None, idle_seconds=900) -> None:
+            monitor_rows: list[dict] | None = None, fan_rows: list[dict] | None = None,
+            idle_seconds=900) -> None:
     """Wait at one verified dispatch. Only the child returns to the emulator."""
     with gzip.open("evidence/lifecycle/network-client.ndjson.gz") as archive:
         if rows != [json.loads(line) for line in archive]:
@@ -56,6 +71,10 @@ def explore(module, directory: Path, rows: list[dict], *,
         with gzip.open("evidence/lifecycle/power-monitor.ndjson.gz") as archive:
             if monitor_rows != [json.loads(line) for line in archive]:
                 raise AssertionError("Cold prefix diverged from the power monitor recording")
+    if fan_rows is not None:
+        if monitor_rows is None:
+            raise ValueError("Fan sleep trials require the power monitor prefix")
+        check_fan_prefix(fan_rows)
     print(f"Exploratory worker trials in {directory}. Edit the disposable {module.__file__}.",
           file=sys.stderr, flush=True)
     for number in range(1, 101):
