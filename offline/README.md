@@ -96,6 +96,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Compare IML delivery and fan deadlines | Run `python3 -B offline/check_iml_trial.py` or follow the [fresh trial instructions](../evidence/lifecycle/iml-trial.md). |
 | Check engine resume and the shared fan page | Run `python3 -B offline/check_engine_trial.py` or follow the [scheduled and isolated checks](../evidence/lifecycle/engine-resume-trial.md#reproduce). |
 | Separate fan routine entry from PWM stores | Run [six isolated mode and count controls](../evidence/lifecycle/iml-trial.md#reproduce) with Unicorn and the pinned stock reference. |
+| Follow the scheduled UEFI lookup and both index builds | Use [the populated cold branch](../evidence/lifecycle/fan-volume.md#reproduce) or run `python3 -B offline/check_fan_volume.py` on its recording. |
 | Build the channel index from platform records | Run [the isolated loader and index tests](../evidence/lifecycle/fan-index.md#reproduce) against captured register descriptors and synthetic records. |
 | Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |

@@ -1,5 +1,7 @@
 # HEALTH platform reload and event registration
 
+The [populated branch](fan-volume.md) shares the checkpoint and changes the storage replies. It reaches an earlier event wait with all three locks held.
+
 ## What this branch tests
 
 The [earlier sweep](health-platform-record.md) separated semaphore creation from fan presence. This follow-up asks what HEALTH does with those same locks if UEFI finds no platform volume. The workload uses the same stock application and kernel, zero selector, existing simulated ASM SRAM, preinitialized `APM` record with flags zero and isolated PMCI handler. Its read source has no connection to a device or firmware file.

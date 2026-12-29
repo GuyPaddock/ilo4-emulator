@@ -9,6 +9,7 @@ fi
 unset PYTHONOPTIMIZE
 platform_record=false
 reload=false
+fan_volume=false
 events=false
 publication=false
 delivery=false
@@ -502,6 +503,10 @@ if [[ ${2:-} == --through-health-events ]]; then
     events=true
     set -- "$1" --through-health-reload
 fi
+if [[ ${2:-} == --through-fan-volume ]]; then
+    fan_volume=true
+    set -- "$1" --through-health-reload
+fi
 if [[ ${2:-} == --through-health-reload ]]; then
     reload=true
     set -- "$1" --through-health-platform
@@ -633,6 +638,11 @@ fi
 if [[ $reload == true ]]; then
     probes+=(health-reload)
     cp offline/platform_data.py "$scratch/offline/qualification/"
+    if [[ $fan_volume == true ]]; then
+        probes+=(fan-volume)
+        cp offline/fan_volume.py "$scratch/offline/qualification/"
+        export PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline"
+    fi
 fi
 if [[ $events == true ]]; then
     probes+=(health-events)
@@ -1398,6 +1408,10 @@ if [[ $events == true ]]; then
 fi
 if [[ $reload == true ]]; then
     "${REPLAY_PYTHON:-python3}" -B offline/check_reload_trace.py "$log"
+    if [[ $fan_volume == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_fan_volume.py "$log"
+        "${REPLAY_PYTHON:-python3}" -B offline/check_volume_reader.py "$firmware"
+    fi
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_platform_data.py "$firmware"
     exit 0

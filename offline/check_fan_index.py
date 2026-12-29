@@ -1,6 +1,5 @@
 """Build a channel index with stock HEALTH code and consume it in the same ARM memory."""
 
-from hashlib import sha256
 from pathlib import Path
 import struct
 import sys
@@ -12,29 +11,11 @@ from check_fan_output_count import BANK, GROUPS, INITIAL, MODE, TABLE, check_dec
 from check_health_route import application
 from check_provider_i2c import execute, mapping
 from fan_platform import PlatformReader
+from fan_records import records_for_index
 from platform_rpc import PlatformRpc
 from stock_tail import FAN_BANK_SLOT
 
-CAPTURE = Path(__file__).resolve().parents[1] / "evidence/approved-ilo-reset/fan-info-p.txt"
-CAPTURE_HASH = "0d9c00b13a5a256b327d1c322aac1421f1ed1734d65ce70627e08a12b0c7a8a9"
 RETURN = 0x41000
-
-
-def descriptors() -> list[bytes]:
-    """Retain the exact physical register primitives, without copying measured duty to demand."""
-    raw = CAPTURE.read_bytes()
-    assert sha256(raw).hexdigest() == CAPTURE_HASH
-    assert [line.split()[0] for line in raw.decode().splitlines() if "0x1000" in line] == ["6", "6"]
-    result = []
-    for line in raw.decode().splitlines():
-        if "(Fan Register [" in line:
-            index = len(result) % 6
-            assert int(line.split()[0]) == index and f"(Fan Register [{16 + index}])" in line
-            primitive = bytes.fromhex(line.split(" -  ")[1].split("(")[0])
-            assert len(primitive) == 16 and primitive[6] == 16 + index
-            result.append(primitive)
-    assert len(result) == 12 and result[:6] == result[6:]
-    return result[:6]
 
 
 def load_records(image: bytes, guest: Uc, payload: bytes, reader_case: str) -> bool:
@@ -65,18 +46,8 @@ def check(image: bytes, mode: int, slots: int, *, initialized: bool = True,
         guest.mem_write(slot, struct.pack("<I", address))
     guest.mem_write(0x1503B8, bytes([initialized]))
     guest.mem_write(BANK + 16, bytes([INITIAL]) * 6)
-    # Synthetic type-1 header and type-3 records. Lengths are in units of 16 bytes.
-    payload = bytearray(96 + slots * 128 + 16)
-    payload[:2] = bytes([1, 6])
+    payload = records_for_index(slots, global_flags, bytes([INITIAL]), GROUPS)
     records = [TABLE + 0x2060 + i * 128 for i in range(slots)]
-    physical = descriptors()
-    for index in range(slots):
-        offset = 96 + index * 128
-        struct.pack_into("<BBHH", payload, offset, 3, 8, index + 1, global_flags if index == 6 else 0)
-        if index < 6:
-            payload[offset + 48:offset + 64] = physical[index]
-            payload[offset + 92:offset + 94] = bytes([INITIAL, GROUPS[index]])
-    payload[-16] = 255
 
     counts, offsets = [], []
 

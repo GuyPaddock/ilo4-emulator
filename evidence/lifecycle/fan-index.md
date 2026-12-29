@@ -1,6 +1,6 @@
 # How HEALTH builds the PWM channel index
 
-**Isolated stock ARM execution.** HEALTH built a six-channel index from seven modeled type-3 records. The [earlier count test](iml-trial.md#what-another-fan-pass-could-establish) supplied the count and offsets. The [new probe](../../offline/check_fan_index.py) starts with those bytes clear and checks the native stores that publish them. The [cold reload](health-reload.md) still uses empty storage.
+**Isolated stock ARM execution.** HEALTH built a six-channel index from seven modeled type-3 records. The [earlier count test](iml-trial.md#what-another-fan-pass-could-establish) supplied the count and offsets. The [new probe](../../offline/check_fan_index.py) starts with those bytes clear and checks the native stores that publish them. The [original reload](health-reload.md) uses empty storage. A [separate cold run](fan-volume.md) executes the actual lookup and both index builds.
 
 ## Native execution
 

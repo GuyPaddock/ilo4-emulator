@@ -1,0 +1,60 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -11,6 +11,7 @@
+                                UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R5, UC_ARM_REG_R11, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8,
+                                UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_SP, UC_ARM_REG_SPSR, UC_CPU_ARM_926)
+
++from fan_volume import FanVolume, branch_volume
+ from provider_tasks import MONITOR, STOP, observe_provider, verify_queue
+ from provider_progress import CHECKPOINT, DIRECTORY_ENTRY, HANDOFF, NEXT_CALL, NEXT_ENTRY, PATH_BYTES
+
+@@ -578,9 +579,8 @@
+         active = int.from_bytes(cpu.mem_read(0x203b5b4c, 4), "little")
+         partition = tasks[active]
+         if active == health and bmc_bound and platform_rpc is None:
+-            from platform_data import start_reload
+             assert asm_sram is not None
+-            platform_rpc = start_reload(image, health, asm_sram, events)
++            platform_rpc = branch_volume(image, health, asm_sram, events)
+         if events and events[-1]["event"] == "I2C request at provider tick wait":
+             from provider_i2c import clock_sample
+             ticker = events[-2]["task"]
+@@ -3569,9 +3569,12 @@
+             protection = 3
+             events.append(dict(event="first region store", address=address, value=value, size=size))
+         elif platform_rpc and partition == 8 and machine is guest and descriptor & 4095 == 0xff2:
+-            assert access == UC_MEM_READ_UNMAPPED
+-            assert int.from_bytes(guest.mem_read(prefix + 0xd63f4, 4), "little") == 0x18f000
+-            protection = platform_rpc.map_platform(cpu, guest, prefix, address, physical, size, events)
++            if isinstance(platform_rpc, FanVolume):
++                protection = platform_rpc.admit(cpu, guest, prefix, address, physical, size, access, events)
++            else:
++                assert access == UC_MEM_READ_UNMAPPED
++                assert int.from_bytes(guest.mem_read(prefix + 0xd63f4, 4), "little") == 0x18f000
++                protection = platform_rpc.map_platform(cpu, guest, prefix, address, physical, size, events)
+         else:
+             protection = {0xaae: 5, 0xffe: 3}[descriptor & 4095]
+         machine.mem_map_ptr(page, 4096, protection, ctypes.addressof(dram) + physical - dram_base)
+@@ -4888,7 +4891,8 @@
+                 events.append(service_copy.complete(cpu))
+                 service_copy = None
+             if deferred_pages:
+-                assert deferred_logs and reply_pages is not None and partition == 22
++                assert deferred_logs and reply_pages is not None and ready_tasks[task] == partition
++                assert partition == 22 or (partition, task, word(0x203b5b4c)) == (26, 0x24123000, 0x24c05000)
+                 transfer_log = deferred_logs[word(0x203b5b4c)]
+                 events.append(transfer_log.complete(cpu, deferred_pages))
+                 assert transfer_log.request not in reply_pages
+@@ -5926,7 +5930,11 @@
+                     assert deferred_logs is not None and not deferred_logs
+                     pair = DeferredLog.capture(cpu, guest, task, request, prefix, pages,
+                                                dram_base, dram_base + ctypes.sizeof(dram))
+-                    assert ready_tasks[pair.worker] == 34 and ready_tasks[selected] == 22
++                    assert ready_tasks[pair.worker] == 34
++                    if ready_tasks[selected] != 22:
++                        assert (task, handle, pair.worker, selected, ready_tasks[selected]) == (
++                            0x22613000, 133, 0x24c05000, 0x24c12000, 34)
++                        assert word(selected + 0x158) == 0
+                     deferred_logs[pair.worker] = pair
+                     print("DEFER_PAIR", hex(task), hex(request), hex(pair.peer), hex(pair.worker), hex(selected), flush=True)
+                     events.append(dict(event="deferred BLACKBOX pair", task=task, worker=pair.worker, request=request,

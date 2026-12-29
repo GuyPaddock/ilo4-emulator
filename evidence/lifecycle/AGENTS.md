@@ -62,6 +62,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Apply the [IML observer](iml-trial.diff) after the service observer. Change only the [GPIO sample](iml-high.diff) between cases and reverse it afterwards. Check the prior 21 turns separately from the [new recordings](iml-trial.md).
 - Apply the [engine continuation](engine-resume-trial.diff) only after reversing the high GPIO case. Preserve the first 335 turns. Check the shared platform page and armed timer at each sample. Keep the isolated clear test separate.
 - Separate [isolated fan output controls](iml-trial.md#what-another-fan-pass-could-establish) from scheduled evidence. Require actual channel stores before reporting PWM writes and separate those from thermal decisions.
+- Apply the [populated volume branch](fan-volume.diff) directly after the reload observer. Check the [locked event 127 wait](fan-volume.md) separately from the empty branch’s event 126 and later fan worker. Preserve all three existing reload cases.
 - For [index production](fan-index.md), distinguish captured channel primitives from the synthetic record stream. Record the stop before later queries and keep partial copies separate from publication.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
