@@ -135,18 +135,24 @@ def after_retry(rows: Rows, wait: dict) -> int:
     return now
 
 
-def engine_time(rows: Rows, timer: dict, now: int, interval: int) -> int:
+def engine_time(rows: Rows, timer: dict, now: int, interval: int, *, buffer: bool = False) -> int:
     """Count engine callbacks and require poller service before the next sample."""
     assert interval in (500, 1000)
-    counter = 69521562
+    counter = 69548562 if buffer else 69521562
     samples = polls = 0
     for index, row in enumerate(rows):
         assert FAN not in (row.get("task"), row.get("selected"), row.get("next_task"))
         assert row["event"] not in ("idle clock delivery", "modeled yield clock delivery")
         if row["event"] == "modeled runnable clock sample":
-            assert samples == polls and row["task"] == 0x2247C000
-            assert rows[index-1]["task"] == row["task"]
-            assert rows[index-1]["entry"] == row["pc"] == 0x1780A28
+            assert samples == polls
+            if buffer and samples >= 5:
+                assert row["task"] == 0x25753000
+                call = rows[index+1]
+                assert call["event"] == "peer reached supervisor call" and call["task"] == row["task"]
+                assert (call["operation"], call["budget"], call["index"]) == (69, 40000000, 11)
+            else:
+                assert rows[index-1]["task"] == row["task"] == 0x2247C000
+                assert rows[index-1]["entry"] == row["pc"] == 0x1780A28
             assert row["mode"] == "grid" and row["queued"] == 0x200EF360
             assert (row["timer"], row["target"]) == (timer["record"], timer["deadline"])
             assert row["base"] == counter and row["before"] == now
@@ -161,7 +167,7 @@ def engine_time(rows: Rows, timer: dict, now: int, interval: int) -> int:
             assert rows[index-1]["task"] == row["task"] and rows[index-1]["operation"] == 153
             polls += 1
             assert polls == samples
-    assert samples == polls == 27
+    assert samples == polls == (20 if buffer else 27)
     return now
 
 
@@ -223,9 +229,11 @@ if __name__ == "__main__":
     timed = load_rows(EXPECTED.with_name("engine-grid.ndjson.gz"))
     assert timed[0]["entry"] == engine[-1]["resume"] and timed[0]["task"] == engine[-1]["task"]
     now = engine_time(timed, current, now, 1000)
+    buffer_rows = load_rows(EXPECTED.with_name("dvc-buffer.ndjson.gz"))
+    now = engine_time(buffer_rows, current, now, 1000, buffer=True)
     print(f"On the modeled busy grid, fan timer {TIMER} expired and rearmed to {current['deadline']}. "
-          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 19} traces.")
-    chronology = later + rows + extension + grid + repoll + timed
+          f"{(current['deadline'] - now) * 1000 / 2**32:.3f} simulated ms remain across {len(PATH) + 20} traces.")
+    chronology = later + rows + extension + grid + repoll + timed + buffer_rows
     power_gap = power_remaining(chronology, now)
     for field in ("task", "selected", "next_task"):
         try:

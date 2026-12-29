@@ -26,6 +26,11 @@ if [[ ${2:-} == --through-listener-budget ]]; then
     listener_budget=true
     set -- "$1" --through-listener-clock
 fi
+dvc_buffer=false
+if [[ ${2:-} == --through-dvc-buffer ]]; then
+    dvc_buffer=true
+    set -- "$1" --through-engine-grid
+fi
 engine_clock=false
 case ${2:-} in
     --through-engine-frozen|--through-engine-half|--through-engine-grid)
@@ -852,6 +857,10 @@ fi
 if [[ $engine_clock != false ]]; then
     probes+=(engine-clock)
 fi
+if [[ $dvc_buffer == true ]]; then
+    probes+=(dvc-buffer)
+    cp offline/dvc_buffer.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -1050,6 +1059,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $engine_clock != false ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_engine_clock.py "$engine_clock" "$log"
+    fi
+    if [[ $dvc_buffer == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_dvc_buffer.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

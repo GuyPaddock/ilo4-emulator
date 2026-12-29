@@ -49,6 +49,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Start [USB resampling](usb-repoll.md) with the prior pending delivery. Compare the engine lookup against both the earlier absence and observed registration. Keep modeled register values separate from live measurements.
 - Link [engine calls](engine-service.md) to the previous handle and supervisor return. Keep service and filesystem payloads out of the trace. Count only observed clock deliveries toward the fan deadline.
 - Keep [engine clock schedules](engine-clock.md) separate. Compare the first service send against the frozen run. Count only the grid toward the fan deadline and distinguish timer 47 by owner.
+- Link [engine buffer fills](dvc-buffer.md) to the earlier region lookup and paired local transfers. Preserve the distinction between fan timer expiry, worker selection and PWM dispatch.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance

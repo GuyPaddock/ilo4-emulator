@@ -69,6 +69,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [USB resampling](usb-repoll.md) | Check the [scheduled filesystem exchanges, register reads and engine lookup](usb-repoll.ndjson.gz). |
 | [Engine exchanges](engine-service.md) | Check [service copies, filesystem calls and task continuity](../../offline/check_engine_service.py) with `python3 -B offline/check_engine_service.py`. |
 | [Engine clock schedules](engine-clock.md) | Check [restarts, semaphore ownership and timed exchanges](../../offline/check_engine_clock.py) with `python3 -B offline/check_engine_clock.py`. |
+| [Engine buffer handoff](dvc-buffer.md) | Verify [fills, transfers and timer ownership](../../offline/check_dvc_buffer.py) with `python3 -B offline/check_dvc_buffer.py`. |
 
 ## Check the saved runs
 
