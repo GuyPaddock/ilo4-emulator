@@ -21,7 +21,7 @@ Only the existing modeled clock deliveries advance time. The extra instruction s
 
 The [Python harness extension](beacon-start.diff) exposes the verified pages using simulated RAM. The access events record first write attempts. They do not validate every later store, cache attribute or hardware effect. The parent can now make up to 1,024 supervisor calls in its turn. It reaches index 418 before switching. No additional clock interrupt or task selection is forced at the former 256-call cutoff.
 
-An exploratory continuation reached a local `secmgr_service` lookup by the notifier. The observer predicted cursor `0xec3c` and observed `0xed24` with four differing bytes. The observer currently recognizes that service for a limited set of clients. Verify the live directory entry in emulated memory, the notifier's namespace and the returned descriptor before accepting a new result. The mismatch alone establishes neither success nor failure of the service. It is outside this checkpoint.
+The old observer predicted cursor `0xec3c` for the notifier lookup and observed `0xed24`. The [next checkpoint](beacon-retry.md) resolves this discrepancy by checking the registration and returned descriptor in emulated memory.
 
 ## Reproduction
 

@@ -26,6 +26,11 @@ if [[ ${2:-} == --through-listener-budget ]]; then
     listener_budget=true
     set -- "$1" --through-listener-clock
 fi
+beacon_retry=false
+if [[ ${2:-} == --through-beacon-retry ]]; then
+    beacon_retry=true
+    set -- "$1" --through-beacon-start
+fi
 beacon_start=false
 if [[ ${2:-} == --through-beacon-start ]]; then
     beacon_start=true
@@ -869,6 +874,10 @@ fi
 if [[ $beacon_start == true ]]; then
     probes+=(beacon-start)
 fi
+if [[ $beacon_retry == true ]]; then
+    probes+=(beacon-retry)
+    cp offline/beacon_buffer.py "$scratch/offline/qualification/"
+fi
 for probe in "${probes[@]}"; do
     patch --quiet --fuzz=0 -d "$scratch" -p1 < "evidence/lifecycle/$probe.diff"
 done
@@ -1073,6 +1082,9 @@ if [[ $publication == true ]]; then
     fi
     if [[ $beacon_start == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_beacon_start.py "$log"
+    fi
+    if [[ $beacon_retry == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_beacon_retry.py "$log"
     fi
     if [[ $busy_worker == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_busy_worker.py "$REPLAY_BUSY_WORKER" "$log"

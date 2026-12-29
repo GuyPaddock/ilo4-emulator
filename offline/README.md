@@ -80,6 +80,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Compare [engine clock schedules](../evidence/lifecycle/engine-clock.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-engine-grid` or use `--through-engine-frozen` and `--through-engine-half` |
 | Follow the [engine buffer handoff](../evidence/lifecycle/dvc-buffer.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-dvc-buffer` |
 | Follow [ERS and beacon startup](../evidence/lifecycle/beacon-start.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-beacon-start` |
+| Follow [beacon workers through the next fan retry](../evidence/lifecycle/beacon-retry.md) | `bash offline/verify-health-retry-clock.sh .replay-cache/ilo4_277.bin --through-beacon-retry` |
 | Check [isolated PJFS command 10 dispatch](../evidence/lifecycle/ers-storage.md#isolated-command-10-dispatch) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_pjfs_command10.py .replay-cache/ilo4_277.bin` |
 | Isolate [USB diagnostic branches](../evidence/lifecycle/task-monitor.md#isolated-usb-diagnostic) | `PYTHONPATH=offline/qualification:offline/recovery .replay-cache/venv/bin/python -B offline/check_usb_diagnostic.py .replay-cache/ilo4_277.bin` |
 

@@ -51,6 +51,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Keep [engine clock schedules](engine-clock.md) separate. Compare the first service send against the frozen run. Count only the grid toward the fan deadline and distinguish timer 47 by owner.
 - Link [engine buffer fills](dvc-buffer.md) to the earlier region lookup and paired local transfers. Preserve the distinction between fan timer expiry, worker selection and PWM dispatch.
 - At [beacon startup](beacon-start.md) distinguish the two timer 47 owners. Link repeated ERS reads to the original write in memory. Archive metadata only. Include the peer switch at operation 90 in the modeled clock chronology.
+- Link [beacon worker lookups](beacon-retry.md) to the registered endpoint. Count 28 clock samples and distinguish parent timer 66 from fan timer 407 and power timer 47.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 
 ## Work Guidance
