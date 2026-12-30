@@ -15,7 +15,7 @@ The kernel timer observed in the earlier I²C pair expires during these turns. T
 
 ## Limits and next dependency
 
-The [Python continuation](volume-i2c.diff) reuses the [existing I²C observers](../../offline/eeprom_queue.py), simulated reads, discarded peripheral writes and modeled idle samples capped at 1 ms. Neither the device response nor the ordering is a measurement from a physical board. The next step is to follow the retry and the actual publishers of hostService and `pwrmgr_api`. The [empty-platform publication](power-registration.md) supplies a comparison only. The populated replay must establish its own registrations before testing PWM.
+The [Python continuation](volume-i2c.diff) reuses the [existing I²C observers](../../offline/eeprom_queue.py), simulated reads, discarded peripheral writes and modeled idle samples capped at 1 ms. Neither the device response nor the ordering is a measurement from a physical board. The [discovery comparison](volume-discovery.md) follows the next retries and checks the service directory while the messaging task is still polling. The [empty-platform publication](power-registration.md) supplies a comparison only. The populated replay must establish its own registrations before testing PWM.
 
 ## Reproduction
 

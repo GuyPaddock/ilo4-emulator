@@ -17,7 +17,8 @@ FRAME = "continued EEPROM frames"
 LOCAL = "local event reply"
 
 
-def check_attempt(rows: Rows, queue: dict, start: dict, count: int, end_state: int) -> tuple[dict, dict]:
+def check_attempt(rows: Rows, queue: dict, start: dict, count: int, end_state: int, *,
+                  timer_handle: int = 189) -> tuple[dict, dict]:
     client, worker, rtc = queue["client"], queue["worker"], queue["rtc"]
     request, rx, tx = queue["request"], queue["rx"], queue["tx"]
     first = single(rows, COPY, task=worker, worker=rtc, tx=rx, rx=tx, length=1032,
@@ -30,7 +31,7 @@ def check_attempt(rows: Rows, queue: dict, start: dict, count: int, end_state: i
     result = single(rows, RETURN, task=client, pc=0x24D1C, r0=0, status_word=29, reply=second["reply_address"])
     failed = single(rows, POLL, task=client, pc=0x175F0, count=count, r0=29)
     timer, = [r for r in rows if r["event"] in (WAIT, BLOCK) and r["task"] == client]
-    assert timer["handle"] == 189 and timer["remaining_q32"] == 21474836
+    assert timer["handle"] == timer_handle and timer["remaining_q32"] == 21474836
     before, after = matching(rows, BOUNDARY)
     assert before["state"] == 21 and after["state"] == end_state
     for edge in (before, after):
@@ -48,8 +49,8 @@ def check_attempt(rows: Rows, queue: dict, start: dict, count: int, end_state: i
     return before, after
 
 
-def check_cycle(rows: Rows, queue: dict, start: dict, count: int) -> None:
-    before, after = check_attempt(rows, queue, start, count, 21)
+def check_cycle(rows: Rows, queue: dict, start: dict, count: int, *, timer_handle: int = 189) -> None:
+    before, after = check_attempt(rows, queue, start, count, 21, timer_handle=timer_handle)
     client, request = queue["client"], queue["request"]
     sending = single(rows, POLL, task=client, pc=0x175EC, count=count - 1, r0=2, caller=207)
     requeued = single(rows, RETRYING, task=client, request=request)

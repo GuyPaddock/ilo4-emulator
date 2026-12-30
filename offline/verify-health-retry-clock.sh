@@ -24,6 +24,7 @@ volume_timeout=false
 volume_fan=false
 volume_retry=false
 volume_i2c=false
+volume_discovery=false
 events=false
 publication=false
 delivery=false
@@ -501,6 +502,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-discovery ]]; then
+    volume_discovery=true
+    set -- "$1" --through-volume-i2c
+fi
 if [[ ${2:-} == --through-volume-i2c ]]; then
     volume_i2c=true
     set -- "$1" --through-volume-retry
@@ -770,6 +775,10 @@ if [[ $event_return == true ]]; then
                                         if [[ $volume_i2c == true ]]; then
                                             probes+=(volume-i2c)
                                             cp offline/eeprom_queue.py "$scratch/offline/qualification/"
+                                            if [[ $volume_discovery == true ]]; then
+                                                probes+=(volume-discovery)
+                                                cp offline/{gpio_backlog,volume_discovery}.py "$scratch/offline/qualification/"
+                                            fi
                                         fi
                                     fi
                                 fi
@@ -1116,6 +1125,11 @@ if [[ $worker_trials == true ]]; then
         "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$scratch/cold.log"
     exit 0
 fi
+if [[ $volume_discovery == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_volume_observer
+    "${REPLAY_PYTHON:-python3}" -B offline/check_service_chain.py
+fi
 if [[ $volume_retry == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_volume_retry_queue
@@ -1238,7 +1252,7 @@ if [[ $fan_retry == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_power_service.py "$firmware"
 fi
-if [[ $eeprom_queue == true ]]; then
+if [[ $eeprom_queue == true || $volume_discovery == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_poll.py "$firmware"
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
@@ -1268,14 +1282,25 @@ if [[ $discovery == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery" \
         "${REPLAY_PYTHON:-python3}" -B offline/check_discovery_fill.py "$firmware"
 fi
-log=$scratch/run.log
-timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
-    "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
-    grep -E '^(VFS_CALL|VFS_RETURN|VFS_BUDGET|HEALTH_RETRY_REPLY|PROVIDER_NEXT_PATH|THIRD_PATH|DIRECTORY_HANDOFF) ' "$log" | tail -8 >&2 || true
-    tail -100 "$log" | grep -E "^(MAPPING_CONTEXT|RDP_MAP_WITNESS|UNMAPPED_TASK) " | tail -3 | cut -c1-160 >&2 || true
-    tail -12 "$log" | cut -c1-500 >&2
-    exit 1
+run_cold_schedule() {
+    local log=$1
+    timeout "$limit" "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
+        "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$log" 2>&1 || {
+        grep -E '^(VFS_CALL|VFS_RETURN|VFS_BUDGET|HEALTH_RETRY_REPLY|PROVIDER_NEXT_PATH|THIRD_PATH|DIRECTORY_HANDOFF) ' "$log" | tail -8 >&2 || true
+        tail -100 "$log" | grep -E "^(MAPPING_CONTEXT|RDP_MAP_WITNESS|UNMAPPED_TASK) " | tail -3 | cut -c1-160 >&2 || true
+        tail -12 "$log" | cut -c1-500 >&2
+        exit 1
+    }
 }
+
+log=$scratch/run.log
+if [[ $volume_discovery == true ]]; then
+    REPLAY_VOLUME_GPIO=zero run_cold_schedule "$log"
+    REPLAY_VOLUME_GPIO=indexed run_cold_schedule "$scratch/indexed.log"
+    "${REPLAY_PYTHON:-python3}" -B offline/check_volume_discovery.py "$log" "$scratch/indexed.log"
+else
+    run_cold_schedule "$log"
+fi
 if [[ $publication == true ]]; then
     if [[ $eeprom_queue == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_eeprom_queue_trace.py "$log"

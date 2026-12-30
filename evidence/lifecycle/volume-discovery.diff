@@ -1,0 +1,396 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -14,4 +14,5 @@
+ from fan_volume import FanVolume
+ import eeprom_queue
++import volume_discovery
+ import fan_retry
+ from fan_startup import observe_fan_wait
+@@ -865,9 +866,26 @@
+                 health_platform_reply = None
+             elif interface.eeprom_start is not None:
+-                eeprom_queue.advance(cpu, interface, active, turn, events)
+-                if active == interface.poll_client and turn[-1]["event"] == "native peer timer wait":
++                requeued = eeprom_queue.advance(cpu, interface, active, turn, events)
++                if interface.poll_return is None and active == interface.poll_client and turn[-1]["event"] == "native peer timer wait":
+                     assert turn[-1]["handle"] == 214
+                     observe_fan_wait(cpu, platform_rpc, interface.retry_fan, events)
+                     print("VOLUME_I2C", json.dumps(events[interface.eeprom_start:]), flush=True)
++                    interface.poll_return = len(events)
++                    events.append(volume_discovery.sample(cpu, "eight"))
++                if requeued and interface.cycles_start is None:
++                    assert interface.poll_return is not None
++                    events.append(volume_discovery.sample(cpu, "seven"))
++                    print("VOLUME_REQUEUE", json.dumps(events[interface.poll_return:]), flush=True)
++                    interface.cycles_start = len(events)
++                elif requeued and interface.continued is None:
++                    assert any(r["event"] == "EEPROM poll instruction" and r["count"] == 6 for r in turn)
++                    events.append(volume_discovery.sample(cpu, "six"))
++                    print("VOLUME_CYCLES", json.dumps(events[interface.cycles_start:]), flush=True)
++                    interface.continued = len(events)
++                    interface.discovery_until = events[-1]["now"] + (5 << 32)
++                elif interface.continued is not None and q32(cpu, 0x200ef3dc) >= interface.discovery_until:
++                    events.append(volume_discovery.sample(cpu, "finish"))
++                    observe_fan_wait(cpu, platform_rpc, interface.retry_fan, events)
++                    print("VOLUME_DISCOVERY", json.dumps(events[interface.continued:]), flush=True)
+                     interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+             elif interface.retry_start is not None:
+@@ -917,5 +935,5 @@
+                 interface.domain_start = len(events)
+                 interface.in_device_wait = False
+-            assert len(events) - interface.peer_start < (46000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
++            assert len(events) - interface.peer_start < (150000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
+         if smif_boundary and turn[-1]["event"] == "CHIF unmapped record":
+             from chif_whea import report_zero
+@@ -2478,4 +2496,7 @@
+     thermal = domains and interface.thermal_start is not None
+     polling = thermal and interface.eeprom_start is not None
++    cycling = polling and interface.cycles_start is not None
++    indexed = cycling and interface.gpio_indexed
++    followup = cycling and interface.continued is not None
+     rom_clients = {166: "PECI SMBIOS update monitor"}
+     if thermal:
+@@ -2492,6 +2513,7 @@
+     regions = word(partitions + partition * 64 + 8)
+     region_count = word(partitions + partition * 64 + 4)
+-    segment, = [word(regions + index * 32 + 16) for index in range(region_count)
+-                if word(regions + index * 32) == 1 and word(regions + index * 32 + 8) == mapped_entry]
++    records = cpu.mem_read(regions, region_count * 32)
++    segment, = [index for kind, start, index in struct.iter_unpack("<I4xI4xI12x", records)
++                if kind == 1 and start == mapped_entry]
+     headers = struct.unpack_from("<I", image, 28)[0]
+     stride = struct.unpack_from("<H", image, 42)[0]
+@@ -2895,5 +2917,6 @@
+         if (thermal and partition == 8 and task in interface.children and machine is guest and current == task
+                 and (interface.children[task].name in ("drvtemp", "DIMM SPD bbx") or
+-                     polling and interface.children[task].name in ("cpu", "cpu_crash"))
++                     polling and interface.children[task].name in ("cpu", "cpu_crash") or
++                     followup and interface.children[task].name in ("millbrook", "DIMM temperature mon"))
+                 and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x834b4):
+             assert address == prefix + 0x1f02070 and size == 4 and page_descriptor(cpu, page) == 0x80200ff2
+@@ -2902,5 +2925,7 @@
+                 pc = uc.reg_read(UC_ARM_REG_PC)
+                 assert (pc, offset, width) == (0x834b4, 0x70, 4)
+-                label = {"drvtemp": "HEALTH drive worker selector read", "DIMM SPD bbx": "HEALTH SPD selector read"}
++                label = {"drvtemp": "HEALTH drive worker selector read", "DIMM SPD bbx": "HEALTH SPD selector read",
++                         "millbrook": "HEALTH millbrook selector read",
++                         "DIMM temperature mon": "HEALTH DIMM selector read"}
+                 events.append(dict(event=label.get(interface.children[task].name, "HEALTH CPU selector read"), task=task, pc=pc,
+                                    physical=0x80200070, value=RTC_SAMPLE))
+@@ -2977,5 +3002,11 @@
+             usb.bind(cpu, guest, page)
+             return True
+-        if (polling and machine is cpu and (partition, handle, operation) == (26, 137, 152)
++        if (followup and machine is cpu and current == 0x225a5000 and (partition, handle, operation) == (6, 55, 153)
++                and machine.reg_read(UC_ARM_REG_PC) == 0x200b2fec):
++            assert interface.rtc_wait is not None and interface.rtc_wait.parent == current
++            peci_timeout.expose_stack(cpu, interface.rtc_wait, dram, dram_base, address, access, size, value, rtc=True)
++            return True
++        if (machine is cpu and (polling and (partition, handle, operation) == (26, 137, 152)
++                                or followup and (partition, handle, operation) in ((31, 109, 152), (3, 79, 152)))
+                 and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a0):
+             from eeprom_queue import network_source
+@@ -2986,5 +3017,5 @@
+                      and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8))
+         if after_rdp_reply and machine is cpu and not (deferred_logs and current in deferred_logs and task != current) and (gpio_late or (partition, handle, operation) in (
+-                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or domains and (partition, handle, operation) == (25, 198, 152) or timed and (partition, handle, operation) == (9, 206, 152) or (
++                (24, 200, 152), (17, 84, 66), (20, 64, 152), (29, 106, 152), (17, 115, 152), (25, 172, 152), (5, 135, 152), (9, 178, 152), (22, 82, 66), (22, 82, 59), (23, 102, 152)) or domains and (partition, handle, operation) == (25, 198, 152) or timed and (partition, handle, operation) == (9, 207 if polling else 206, 152) or (
+                 following_gpio and (partition, handle, operation) in ((34, 196, 152), (34, 200 if timed else 199, 152), (4, 82, 66),
+                                                                          (14, 53, 66), (14, 53, 59))) or (
+@@ -3016,10 +3047,13 @@
+                     assert word(object_record(handle)+32) == interface.binding["target"]
+                     expected = (34, 14, 12)
+-                elif timed and (partition, handle, operation) == (9, 206, 152):
++                elif timed and (partition, handle, operation) == (9, 207 if polling else 206, 152):
+                     expected = (9, 14, 12)
+                 elif domains and (partition, handle, operation) == (25, 198, 152):
+                     expected = (25, 14, 12)
++                elif cycling and partition == 14:
++                    from gpio_backlog import gpio_transfer
++                    expected = gpio_transfer(cpu, ready_tasks, operation)
+                 elif timed and partition == 14:
+-                    expected = (14, 34 if interface.bb_pending else 25 if domains else 9, 515)
++                    expected = (14, 9 if interface.i2c_gpio is not None else 34 if interface.bb_pending else 25 if domains else 9, 515)
+                 elif gpio_replies and (partition == 14 or (partition, handle, operation) == (8, 143, 152)):
+                     expected = (scan or gpio_replies).expected(operation)
+@@ -3266,5 +3300,5 @@
+         if timed and machine is guest and ((partition == 5 and page - prefix in (0x1f00000, 0x1f14000))
+                                                or (partition == 14 and not (getattr(interface,"bb_pending",None) and interface.bb_calls == 2 and address == prefix+0x1f000b8) and page - prefix == 0x1f00000)):
+-            peci_timeout.map_gpio(cpu, guest, task, partition, page, page - prefix, events)
++            peci_timeout.map_gpio(cpu, guest, task, partition, page, page - prefix, events, indexed)
+             return True
+         if peci and task == interface.parent and machine is guest and address == prefix + 0x1f00404:
+@@ -3885,4 +3919,10 @@
+             events.append(dict(event="event receive in client context", task=task, client=current, receive=post.record))
+             return True
++        if (polling and machine is cpu and (task, current, handle, operation) == (0x240a0000, 0x240b1000, 113, 152)):
++            from gpio_backlog import local_event
++            assert event_copy is None
++            event_copy = local_event(cpu, provider_clients, task, handle, current, prefix, address,
++                                     access, size, dram, dram_base, kernel_pages)
++            return True
+         if (timed and machine is cpu and page & ~0x1ffffff != prefix
+                 and (partition, handle, operation) in ((9, 191, 59), (25, interface.notification.handle, 152))):
+@@ -4782,7 +4822,10 @@
+             from health_route import stack_words
+             frames = stack_words(cpu, task, prefix, machine.reg_read(UC_ARM_REG_R11))
+-            print("EEPROM_FRAMES", json.dumps(dict(
+-                task=task, pc=pc, count=machine.reg_read(UC_ARM_REG_R5),
+-                frames=frames, sp=machine.reg_read(UC_ARM_REG_SP))), flush=True)
++            snapshot = dict(task=task, pc=pc, count=machine.reg_read(UC_ARM_REG_R5),
++                            frames=frames, sp=machine.reg_read(UC_ARM_REG_SP))
++            if cycling:
++                events.append(dict(event="continued EEPROM frames", **snapshot))
++            else:
++                print("EEPROM_FRAMES", json.dumps(snapshot), flush=True)
+             events.append(dict(event="EEPROM poll instruction", task=task, pc=pc,
+                                r0=machine.reg_read(UC_ARM_REG_R0), count=machine.reg_read(UC_ARM_REG_R5),
+@@ -4824,5 +4867,5 @@
+             worker_name = interface.children[task].name
+             if worker_name in FIRST_SLEEP:
+-                observe_sleep(cpu, guest, prefix, task, worker_name, events)
++                observe_sleep(cpu, guest, prefix, task, worker_name, events, followup)
+         if peci and task in interface.children and interface.children[task].name == "PECI SMBIOS update monitor":
+             from peci_start import observe_lookup
+@@ -6193,4 +6236,7 @@
+             if local_reply is not None:
+                 events.append(local_reply.complete(cpu))
++                if polling and local_reply.sender == 0x240a0000:
++                    assert provider_clients.pending.pop(local_reply.sender) == local_reply.request
++                    assert provider_clients.routes.pop(local_reply.sender) == local_reply.post.record
+             if usb_large_map:
+                 from provider_usb import large_view
+@@ -6227,5 +6273,9 @@
+             if service_copy is not None:
+                 if isinstance(service_copy, ServiceCopy) and service_copy.tx == 0x22618300 and service_copy.rx == 0x2321afc0:
+-                    assert (task, handle, operation, word(0x203b5b4c)) == (0x22613000, 133, 152, 0x23240000)
++                    if cycling:
++                        assert (task, handle, operation, word(0x203b5b4c)) == (0x22601000, 135, 152, 0x23240000)
++                        assert service_copy.payload == bytes.fromhex("e10a00000000000080000000")
++                    else:
++                        assert (task, handle, operation, word(0x203b5b4c)) == (0x22613000, 133, 152, 0x23240000)
+                     assert service_copy.sender == 0x22601000 and service_copy.receiver == 0x23240000
+                 if rom_exchange and isinstance(service_copy, ServiceCopy) and len(service_copy.payload) == 1116:
+@@ -6240,5 +6290,9 @@
+                         assert service_copy.payload == bytes(515)
+                 events.append(service_copy.complete(cpu))
+-                if timed and (partition,handle,operation)==(34,196,152):
++                if polling and (partition, handle, operation) == (34, 196, 152):
++                    assert service_copy.sender == task and service_copy.receiver == interface.pair["worker"]
++                    assert service_copy.rx == interface.pair["rx"] and interface.bb_pending is None
++                    interface.bb_pending = service_copy
++                elif timed and (partition, handle, operation) == (34, 196, 152):
+                     assert service_copy.rx == interface.pair["rx"] and service_copy.receiver == interface.pair["worker"]
+                     assert service_copy.sender == task and interface.bb_pending is None
+@@ -6253,4 +6307,7 @@
+                     events.append(rom_stores.finish(cpu))
+                     rom_stores = None
++                if polling and partition == 14 and interface.i2c_gpio is not None:
++                    assert service_copy.tx == interface.i2c_gpio.rx and service_copy.rx == interface.i2c_gpio.tx
++                    interface.i2c_gpio = None
+                 if timed and partition==14 and getattr(interface,"bb_pending",None):
+                     assert service_copy.receiver == interface.bb_pending.sender
+@@ -6258,4 +6315,8 @@
+                     assert service_copy.payload == bytes(515)
+                     interface.bb_pending=None
++                if polling and partition == 9 and handle == 207:
++                    assert interface.binding["target"] == word(object_record(handle) + 32)
++                    interface.i2c_gpio = service_copy
++                    events.append(dict(event="I2C GPIO command", task=task, payload=service_copy.payload.hex()))
+                 if timed and partition == 9 and handle == 206:
+                     events.append(dict(event="RTC GPIO request", task=task, payload=service_copy.payload.hex()))
+@@ -6400,4 +6461,10 @@
+                     events.append(dict(event="provider IdleTask queued before kernel idle", task=task,
+                                        request=request, endpoint=target, handle=handle, priority=1))
++                elif followup and (partition, handle, operation) == (34, 196, 152):
++                    endpoint = word(object_record(handle) + 32)
++                    assert endpoint == interface.binding["target"] and task == 0x24bfe000
++                    events.append(volume_discovery.backlog(cpu, ready_tasks, endpoint, interface.server,
++                                                           request, interface.pair["rx"]))
++                    interface.gpio_indexed = volume_discovery.indexed_input()
+                 elif following_gpio and (partition, handle, operation) == (4, 94, 152):
+                     from gpio_queue import rtc_pending
+@@ -6409,4 +6476,17 @@
+                     assert word(task + 0x158) == 21 and word(task + 0x124) == request
+                     events.append(provider_clients.sent(cpu, task, handle, request, ready_tasks))
++                elif followup and (partition, handle, operation) == (3, 68, 98):
++                    slot = object_record(handle)
++                    assert word(slot) == handle << 6 | 6 and word(slot + 16) == task == 0x2256b000
++                    assert word(task + 0x158) == 5
++                    events.append(dict(event="partition 3 task suspended", task=task, handle=handle, state=5,
++                                       operation=operation, slot=slot))
++                elif followup and (partition, handle, operation) == (8, 308, 55):
++                    slot = object_record(handle)
++                    assert interface.children[task].name == "encrypt_bmic"
++                    assert word(slot) == handle << 6 | 6 and word(slot + 16) == task
++                    assert word(task + 0x158) == 4
++                    events.append(dict(event="HEALTH child in state four", task=task, handle=handle,
++                                       slot=slot, state=4, operation=operation))
+                 elif domains and (partition, handle, operation) == (11, 4, 98):
+                     slot = object_record(handle)
+@@ -6502,4 +6582,6 @@
+                 dispatch_hook = None
+                 selected = word(0x203b5b4c)
++                if followup and interface.rtc_wait is not None and interface.rtc_wait.frame_page is not None:
++                    peci_timeout.retire_stack(cpu, interface.rtc_wait, selected, events, rtc=True)
+                 retry_svc = after_rdp_reply and word(task + 28) == resume - 4
+                 if retry_svc:
+@@ -7469,4 +7551,25 @@
+                     events.append(dict(event="provider endpoint wait", task=task, handle=handle, endpoint=endpoint))
+                     return events
++                if followup and (partition, handle, operation) == (4, 64, 150):
++                    slot = object_record(handle)
++                    node = word(task + 0x124)
++                    owner_task = word(slot + 32)
++                    assert (task, owner_task) == (0x225a5000, 0x225a2000)
++                    assert word(task + 0x158) == 21 and word(slot) == handle << 6 | 9
++                    assert word(slot + 12) == node != 0 and word(slot + 28) == 1
++                    timer, pending_rtc = object_record(96), object_record(95)
++                    assert word(timer) == 96 << 6 | 7 and word(timer + 12) == pending_rtc
++                    assert word(pending_rtc) == 95 << 6 | 5
++                    interface.rtc_wait = peci_timeout.RtcWait(task, (word(task + 28), word(task + 24)),
++                                                              dict(pending=pending_rtc, timer=timer, target=slot))
++                    events.append(dict(event="RTC semaphore occupied", task=task, handle=handle, slot=slot,
++                                       node=node, owner=owner_task, selected=selected, operation=operation))
++                    return events
++                if cycling and (partition, handle, operation) == (4, 94, 152):
++                    from gpio_queue import rtc_pending
++                    record = rtc_pending(cpu, ready_tasks, task, request, handle)
++                    record["event"] = "RTC returns to I2C queue"
++                    events.append(record)
++                    return events
+                 if provider_clients is not None and operation == 152 and provider_clients.resolve(cpu, task, handle):
+                     events.append(provider_clients.sent(cpu, task, handle, request, ready_tasks))
+@@ -7811,6 +7914,8 @@
+                         assert events[-2]["worker"] == selected
+                         return events
+-                    if polling and (partition, handle, operation) == (34, 196, 152):
+-                        assert events[-2]["worker"] == selected and events[-2]["tx"] == request
++                    if polling and (partition, handle, operation) in ((34, 196, 152), (9, 207, 152)):
++                        worker = events[-2]["worker"]
++                        assert worker == interface.pair["worker"] and events[-2]["tx"] == request
++                        assert selected == worker or indexed and selected == 0x22601000
+                         return events
+                     if (following_gpio and (partition, handle, operation) == (34, 196, 152)
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -262,4 +262,11 @@
+         self.poll_client = self.poll_deadline = 0
+         self.retry_timer = self.retry_fan = self.retry_deadline = 0
++        self.poll_return: int | None = None
++        self.cycles_start: int | None = None
++        self.continued: int | None = None
++        self.discovery_until = 0
++        self.gpio_indexed = False
++        self.i2c_gpio = None
++        self.rtc_wait = None
+         self.bounds = bounds
+         self.exchange: Exchange | None = None
+--- a/offline/qualification/peci_timeout.py
++++ b/offline/qualification/peci_timeout.py
+@@ -2,4 +2,5 @@
+
+ import ctypes
++from dataclasses import dataclass
+ import struct
+ from hashlib import sha256
+@@ -51,8 +52,18 @@
+
+
+-def expose_stack(cpu, interface, dram, base, address, access, size, value):
++@dataclass
++class RtcWait:
++    """Hold the interrupted RTC task's semaphore and timer identities until dispatch."""
++
++    parent: int
++    saved_frame: tuple[int, int]
++    timeout: dict[str, int]
++    frame_page: tuple[int, int, int, bytes, bytes] | None = None
++
++
++def expose_stack(cpu, interface, dram, base, address, access, size, value, rtc=False):
+     task = interface.parent
+     assert interface.frame_page is None and access == UC_MEM_WRITE_UNMAPPED and size == 4
+-    assert word(cpu, 0x203B5B4C) == task and value == 190
++    assert word(cpu, 0x203B5B4C) == task and value == (95 if rtc else 190)
+     assert (word(cpu, task + 28), word(cpu, task + 24)) == interface.saved_frame
+     assert [cpu.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
+@@ -62,5 +73,10 @@
+     page = address & ~4095
+     physical = backing(cpu, address, 76, base, base + ctypes.sizeof(dram)) & ~4095
+-    assert page_descriptor(cpu, page) == 0x22928FFE and address == (0x6156BC8 if interface.timeout.get("alias") == 193 else 0xA156BC8)
++    if rtc:
++        assert page_descriptor(cpu, page) == 0x225A6FFE and address == 0x8002B34
++        assert word(cpu, interface.timeout["target"] + 32) == 0x225A2000
++        assert word(cpu, interface.timeout["timer"] + 12) == 0
++    else:
++        assert page_descriptor(cpu, page) == 0x22928FFE and address == (0x6156BC8 if interface.timeout.get("alias") == 193 else 0xA156BC8)
+     interface.frame_page = (page, physical, address % 4096, bytes(cpu.mem_read(physical, 4096)),
+                             bytes(cpu.mem_read(0x203B5ABC, 48)))
+@@ -68,5 +84,5 @@
+
+
+-def retire_stack(cpu, interface, selected, events):
++def retire_stack(cpu, interface, selected, events, rtc=False):
+     page, physical, offset, before, registers = interface.frame_page
+     cpu.mem_unmap(page, 4096)
+@@ -74,12 +90,12 @@
+     assert selected == interface.parent and word(cpu, selected + 28) == 0x17A3F04
+     sp = word(cpu, selected + 24)
+-    assert sp + 76 == interface.saved_frame[1]
++    assert sp + (80 if rtc else 76) == interface.saved_frame[1]
+     after = bytes(cpu.mem_read(physical, 4096))
+     frame = after[offset:offset + 76]
+     assert after == before[:offset] + frame + before[offset + 76:]
+-    assert struct.unpack_from("<4I", frame) == (190, word(cpu, interface.timeout["pending"] + 12), 2, 1)
++    assert struct.unpack_from("<4I", frame) == (95 if rtc else 190, word(cpu, interface.timeout["pending"] + 12), 2, 1)
+     assert frame[16:64] == registers
+     assert struct.unpack_from("<2I", frame, 56) == interface.saved_frame[::-1]
+-    events.append(dict(event="HEALTH timer callback frame", task=selected, sp=sp, frame=frame.hex(), address=page + offset, physical=physical,
++    events.append(dict(event="RTC timer callback frame" if rtc else "HEALTH timer callback frame", task=selected, sp=sp, frame=frame.hex(), address=page + offset, physical=physical,
+                        timer_root=word(cpu, interface.timeout["timer"] + 12),
+                        device_root=word(cpu, interface.timeout["target"] + 12)))
+@@ -117,5 +133,5 @@
+
+
+-def map_gpio(cpu, guest, task, partition, page, local, events):
++def map_gpio(cpu, guest, task, partition, page, local, events, indexed=False):
+     """Model only the accesses observed while the PECI parent is asleep."""
+     board = local == 0x1F14000
+@@ -126,5 +142,8 @@
+         assert partition == 14 and not board
+
++    index = None
++
+     def record(machine, offset, width, value, store):
++        nonlocal index
+         pc = machine.reg_read(UC_ARM_REG_PC)
+         assert word(cpu, 0x203B5B4C) == task
+@@ -143,4 +162,11 @@
+                 (0x100B0, 0x40, False, 0), (0x10184, 0x11F, False, 0), (0x1018C, 0x11F, True, 255),
+                 (0x10190, 0xFF, False, 0), (0x101A0, 0xFF, True, 64), (0x101A4, 0x11F, True, 0))
++        if indexed and partition == 14 and offset == 0xB8:
++            if store:
++                index = 0
++            else:
++                assert index is not None and index == machine.reg_read(UC_ARM_REG_R7) < 128
++                value = index << 8
++                index += 1
+         events.append(dict(event="discarded GPIO store" if store else "modeled GPIO sample",
+                            task=task, pc=pc, offset=offset, width=width, value=value))
+--- a/offline/qualification/provider_usb.py
++++ b/offline/qualification/provider_usb.py
+@@ -180,5 +180,5 @@
+
+     @classmethod
+-    def capture(cls, cpu, clients, post, src, dst, access, size, low, high, direct_handle=None):
++    def capture(cls, cpu, clients, post, src, dst, access, size, low, high, direct_handle=None, switched=False):
+         from unicorn import UC_MEM_READ_UNMAPPED
+         from unicorn.arm_const import UC_ARM_REG_R6, UC_ARM_REG_R7
+@@ -193,5 +193,5 @@
+             assert clients.pending[client] == tx and clients.routes[client] == rx
+         else:
+-            assert client == word(cpu, 0x203B5B4C) and client not in clients.pending
++            assert (post.task if switched else client) == word(cpu, 0x203B5B4C) and client not in clients.pending
+             bound = clients.resolve(cpu, client, direct_handle)
+             assert bound["receive"] == rx and bound["server"] == post.endpoint
