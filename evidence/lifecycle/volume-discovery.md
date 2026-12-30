@@ -59,7 +59,7 @@ Two one-second requests on the I²C worker's timer 47 lie between transfer and t
 
 The stock tasks, timer operations, IPC and caller stacks execute under the existing simulated board, peripheral and clock models. Status 29 follows synthetic device behavior. No physical EEPROM failure, real-time delay or fan response can be inferred. The harness preserves existing observer paths for later workers from the [empty schedule](worker-delays.md). Inclusion of a handler does not establish its execution.
 
-The next dependency to follow is the messaging task through the five remaining attempts, the caller return and its creation of the synchronization child. Preserve the status supplied by the modeled I²C path. A successful lookup on this schedule needs its own matching publication and endpoint evidence.
+The [indexed continuation](volume-return.md) follows the five remaining attempts through the caller return. A successful lookup on this schedule still needs its own matching publication and endpoint evidence.
 
 ## Reproduction
 

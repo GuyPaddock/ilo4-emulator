@@ -24,6 +24,7 @@ volume_timeout=false
 volume_fan=false
 volume_retry=false
 volume_i2c=false
+volume_return=false
 volume_discovery=false
 events=false
 publication=false
@@ -502,6 +503,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-return ]]; then
+    volume_return=true
+    set -- "$1" --through-volume-discovery
+fi
 if [[ ${2:-} == --through-volume-discovery ]]; then
     volume_discovery=true
     set -- "$1" --through-volume-i2c
@@ -778,6 +783,11 @@ if [[ $event_return == true ]]; then
                                             if [[ $volume_discovery == true ]]; then
                                                 probes+=(volume-discovery)
                                                 cp offline/{gpio_backlog,volume_discovery}.py "$scratch/offline/qualification/"
+                                                if [[ $volume_return == true ]]; then
+                                                    probes+=(volume-return)
+                                                    cp offline/dhcp6_buffer.py "$scratch/offline/qualification/"
+                                                    limit=2100
+                                                fi
                                             fi
                                         fi
                                     fi
@@ -1294,7 +1304,10 @@ run_cold_schedule() {
 }
 
 log=$scratch/run.log
-if [[ $volume_discovery == true ]]; then
+if [[ $volume_return == true ]]; then
+    REPLAY_VOLUME_GPIO=indexed run_cold_schedule "$log"
+    "${REPLAY_PYTHON:-python3}" -B offline/check_volume_return.py "$log"
+elif [[ $volume_discovery == true ]]; then
     REPLAY_VOLUME_GPIO=zero run_cold_schedule "$log"
     REPLAY_VOLUME_GPIO=indexed run_cold_schedule "$scratch/indexed.log"
     "${REPLAY_PYTHON:-python3}" -B offline/check_volume_discovery.py "$log" "$scratch/indexed.log"

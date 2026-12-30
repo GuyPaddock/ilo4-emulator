@@ -97,6 +97,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Populated fan rearm](volume-retry.md) | Run `python3 -B offline/check_volume_retry.py` to match the fan wake to its timer, lock and the pending I²C clients. |
 | [Populated EEPROM reply](volume-i2c.md) | Run `python3 -B offline/check_volume_i2c.py` for both power-service callers and the queued clock request. |
 | [Service discovery with populated records](volume-discovery.md) | Run `python3 -B offline/check_service_chain.py` and `python3 -B offline/check_volume_discovery.py` for the reference service chain, shared I²C queue and two GPIO schedules. |
+| [Populated EEPROM poll return](volume-return.md) | Run `python3 -B offline/check_volume_return.py` for the last five attempts, caller stack and four discovery clients. |
 | [Native fan index construction](fan-index.md) | Run [the isolated index test](fan-index.md#reproduce) for stock record reads, publication, lookup and channel output. |
 | [Cold registration](power-registration.md) | Check the queue and linked service with `python3 -B offline/check_power_registration.py`. |
 | [Power API launch](power-api-trial.md) | Check the cold task launch and directory snapshots with `python3 -B offline/check_power_api_trial.py`. |
