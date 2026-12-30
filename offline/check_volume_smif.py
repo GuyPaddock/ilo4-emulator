@@ -197,6 +197,40 @@ def check_peers(rows: Rows) -> None:
     ordered(rows, client, *clock)
 
 
+def check_notification_route(rows: Rows) -> dict:
+    """Follow the partition 45 return endpoint from registration to its first wait.
+
+    Args:
+        rows: One populated schedule through the CHIF device store.
+
+    Returns:
+        The reference transferred to the event worker. Delivery is still pending.
+    """
+    lookup = single(rows, LOOKUP, partition=45, name="iLOEvents", handle=87, response_word=0)
+    client = lookup["task"]
+    created = single(rows, SUPERVISOR, partition=45, operation=58, handle=1, status=0, r3=85)
+    bound = single(rows, "client bound to queued provider receive", task=client, name="iLOEvents",
+                   handle=lookup["handle"], endpoint=lookup["target"])
+    offer = single(rows, "provider client reference", task=client, kind=2, handle=160,
+                   worker=bound["worker"], rx=bound["receive"], service=bound["server"])
+    sent = single(rows, "provider client send", name="iLOEvents", task=client, request=offer["tx"],
+                  handle=lookup["handle"], worker=offer["worker"], peer=offer["rx"], depth=0)
+    reply = single(rows, "provider client reply", task=offer["worker"], client=client,
+                   request=offer["tx"], receive=offer["rx"])
+    assert (reply["value"], reply["second"]) == (22, 1)
+    blocked = single(rows, "native task switch", task=client, partition=45, handle=created["r3"],
+                     operation=153, state=21)
+    queued = single(rows, "task queued on endpoint", task=client, handle=blocked["handle"],
+                    request=offer["tx"], selected=blocked["next_task"])
+    assert queued["slot"] == queued["endpoint"] == offer["object_link"]
+    assert queued["peer"] == offer["record"]
+    objects = (lookup["reference"], bound["endpoint"], bound["server"], offer["reference"],
+               offer["object_link"], offer["record"], offer["tx"], offer["rx"])
+    assert all(objects) and len(set(objects)) == len(objects)
+    ordered(rows, created, lookup, bound, offer, sent, reply, blocked, queued)
+    return offer
+
+
 def check(stack: Rows, previous: Rows, cases: Rows) -> None:
     """Require native observations in both cases before comparing divergence.
 
@@ -223,6 +257,7 @@ def check(stack: Rows, previous: Rows, cases: Rows) -> None:
         check_logs(stack, rows, index)
         check_beacon(rows)
         check_peers(rows)
+        check_notification_route(rows)
     compare_inputs(cases)
 
 
@@ -255,6 +290,12 @@ def controls(stack: Rows, previous: Rows, cases: Rows) -> int:
         ("service queue registration submitted", {}, "source", 100),
         ("beaconService registration reply", {}, "cursor", 0),
         ("REST board clock read", {}, "value", 0),
+        ("provider client reference", {"handle": 160}, "worker", 0),
+        ("provider client reference", {"handle": 160}, "handle", 236),
+        ("provider client reference", {"handle": 160}, "reference", 0),
+        ("task queued on endpoint", {"handle": 85}, "request", 0),
+        ("task queued on endpoint", {"handle": 85}, "peer", 0),
+        ("task queued on endpoint", {"handle": 85}, "endpoint", 0),
         ("modeled peer board read", {}, "value", 1),
         ("CHIF register read", {}, "physical", 0),
         ("CHIF shared buffer cleared", {}, "stores", 0),

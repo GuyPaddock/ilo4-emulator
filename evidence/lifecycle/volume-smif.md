@@ -29,7 +29,7 @@ Partition 33 receives the requested 12 bytes from filesystem command 12 and comp
 
 This remains exploratory cold execution. Earlier board inputs, volatile storage and isolated naming still apply. The board reads at `0xc00000a0` return modeled zero in partitions 20 and 48. Partition 41 sees two identical clock pairs. Larger emulator instruction and service budgets allow longer turns without directly advancing modeled time. No external communication occurs.
 
-The [paired recording](volume-smif.ndjson.gz) contains 5,849 and 5,848 observations, including their common prefix. It retains lengths in place of xeplat message bytes. The checker alters the same field in both cases for each of 20 negative controls. The first command uses tracked evidence. The second requires the [pinned inputs and fork support](health-retry-clock.md).
+The [paired recording](volume-smif.ndjson.gz) contains 5,849 and 5,848 observations, including their common prefix. It retains lengths in place of xeplat message bytes. The checker alters the same field in both cases for each of 26 negative controls, including the iLOEvents endpoint transfer and the receiving task’s wait later used in the [notification check](volume-timeout.md). The first command uses tracked evidence. The second requires the [pinned inputs and fork support](health-retry-clock.md).
 
 ```sh
 python3 -B offline/check_volume_smif.py

@@ -20,6 +20,7 @@ volume_smif=false
 volume_chif=false
 volume_interface=false
 volume_peci=false
+volume_timeout=false
 events=false
 publication=false
 delivery=false
@@ -497,6 +498,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-timeout ]]; then
+    volume_timeout=true
+    set -- "$1" --through-volume-peci
+fi
 if [[ ${2:-} == --through-volume-peci ]]; then
     volume_peci=true
     set -- "$1" --through-volume-interface
@@ -738,6 +743,10 @@ if [[ $event_return == true ]]; then
                         if [[ $volume_peci == true ]]; then
                             probes+=(volume-peci)
                             cp offline/{gpio_index,gpio_reply,gpio_scan,peci_start,peci_clients,peci_wait}.py "$scratch/offline/qualification/"
+                            if [[ $volume_timeout == true ]]; then
+                                probes+=(volume-timeout)
+                                cp offline/{peci_timeout,peci_notification}.py "$scratch/offline/qualification/"
+                            fi
                         fi
                         cp offline/{health_interface,gpio_queue}.py "$scratch/offline/qualification/"
                     fi
@@ -1079,6 +1088,10 @@ if [[ $worker_trials == true ]]; then
     timeout --foreground 3600 "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
         "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$scratch/cold.log"
     exit 0
+fi
+if [[ $volume_timeout == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_peci_notification
 fi
 if [[ $health_interface == true || $volume_interface == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
@@ -1502,6 +1515,9 @@ if [[ $publication == true ]]; then
                     "${REPLAY_PYTHON:-python3}" -B offline/check_volume_interface.py "$log"
                     if [[ $volume_peci == true ]]; then
                         "${REPLAY_PYTHON:-python3}" -B offline/check_volume_peci.py "$log"
+                        if [[ $volume_timeout == true ]]; then
+                            "${REPLAY_PYTHON:-python3}" -B offline/check_volume_timeout.py "$log"
+                        fi
                     fi
                 fi
             fi

@@ -22,7 +22,16 @@ RTC = "RTC queued transfer"
 JSON = "JSON notification transfer"
 
 
-def check_peers(rows, pmci, feeder):
+def check_blackbox(rows: list[dict], pmci: dict, feeder: dict, pmci_prefix: int, feeder_prefix: int) -> None:
+    """Check both logger clients using the address prefixes for this schedule.
+
+    Args:
+        rows: Trace through the first timeout.
+        pmci: Send queued before the monitor was created.
+        feeder: Queue snapshot from PECI feeder startup.
+        pmci_prefix: PMCI address prefix expressed in 32 MiB units.
+        feeder_prefix: HEALTH address prefix expressed in 32 MiB units.
+    """
     assert feeder["root"] == pmci["request"] and feeder["server"] == pmci["remote"]
     copies = matching(rows, COPY)
     replies = matching(rows, REPLY)
@@ -31,7 +40,7 @@ def check_peers(rows, pmci, feeder):
     assert all(r["capacity"] == 2120 for r in replies)
     assert [(r["tx"], r["rx"]) for r in copies[:2]] == [
         (pmci["request"], copies[0]["rx"]), (feeder["request"], copies[0]["rx"])]
-    for sender, prefix, queued, total in ((feeder, 6, 49, 49), (pmci, 4, 7, 211)):
+    for sender, prefix, queued, total in ((feeder, feeder_prefix, 49, 49), (pmci, pmci_prefix, 7, 211)):
         delivered = matching(rows, COPY, tx=sender["request"])
         assert len(delivered) == queued
         assert all(r["source"] >> 25 == prefix and r["length"] == 4164 for r in delivered)
@@ -47,6 +56,17 @@ def check_peers(rows, pmci, feeder):
     assert pending is None
     direct = matching(rows, "PMCI BLACKBOX delivery")
     assert len(direct) == 204 and all(r["task"] == pmci["task"] and r["length"] == 4164 for r in direct)
+
+
+def check_peers(rows: list[dict], pmci: dict, feeder: dict) -> None:
+    """Verify the original empty-table schedule and the completed RTC transfer.
+
+    Args:
+        rows: Trace through cleanup.
+        pmci: Original pending PMCI request.
+        feeder: Original PECI feeder request.
+    """
+    check_blackbox(rows, pmci, feeder, 4, 6)
     assert [r["size"] for r in matching(rows, JSON)] == [22]
     rtc, = matching(rows, RTC)
     assert rtc["size"] == 1116
@@ -88,9 +108,22 @@ def check(rows, wait, pmci, feeder):
         assert r["counter"] == r["base"] + r["delay"] and r["counter"] in counters
         assert r["health_deadline"] == deadline and r["task"] == ticks[-1]["task"]
     check_peers(rows, pmci, feeder)
+    check_callback(rows, wait, ticks[-1], samples[-1]["task"])
+
+
+def check_callback(rows: list[dict], wait: dict, expiry: dict, selected: int) -> None:
+    """Check wake, queue cancellation, context restoration and native timeout handling.
+
+    Args:
+        rows: Schedule through cleanup, excluding any later table samples.
+        wait: Parent device and timer nodes at the start of the wait.
+        expiry: Final delivered clock before the timer callback.
+        selected: Expected task after HEALTH restores its priority.
+    """
+    task = wait["task"]
     frame, = matching(rows, FRAME)
     resume, = matching(rows, RESUME, task=task)
-    assert rows[-20:-17] == [ticks[-1], frame, resume]
+    assert rows[-20:-17] == [expiry, frame, resume]
     assert frame["task"] == task and frame["timer_root"] == 0 and frame["device_root"] == wait["node"]
     assert resume["entry"] == 0x17A3F04 and resume["partition"] == 8
     words = struct.unpack("<19I", bytes.fromhex(frame["frame"]))
@@ -106,9 +139,9 @@ def check(rows, wait, pmci, feeder):
     assert [(r["pc"], r["status"]) for r in matching(rows, RESULT, task=task)] == [
         (0x5AC7C, 209), (0x5AD50, 209), (0x5ADA4, 4)]
     switch, final = rows[-2:]
-    assert switch["event"] == SWITCH and switch["task"] == task and switch["next_task"] == samples[-1]["task"]
+    assert switch["event"] == SWITCH and switch["task"] == task and switch["next_task"] == selected
     assert (switch["state"], switch["priority"], switch["handle"], switch["operation"]) == (0, 127, 4, 33)
-    assert final == dict(event=FINAL, task=task, node=wait["node"], reference=191 << 6, now=deadline)
+    assert final == dict(event=FINAL, task=task, node=wait["node"], reference=191 << 6, now=expiry["now"])
 
 
 if __name__ == "__main__":

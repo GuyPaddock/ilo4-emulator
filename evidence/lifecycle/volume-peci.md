@@ -1,6 +1,6 @@
 # Populated HEALTH from GPIO submission to the PECI device wait
 
-HEALTH creates the SMBIOS update monitor and BLACKBOX feeder using its own task interfaces. Both enter their stock code. The parent programs a **simulated** PECI device and blocks on IODPECI. The last sample still matches the [released record table](volume-events.md). A completed temperature conversion, a device timeout, the fan worker and PWM dispatch remain beyond this checkpoint.
+HEALTH creates the SMBIOS update monitor and BLACKBOX feeder using its own task interfaces. Both enter their stock code. The parent programs a **simulated** PECI device and blocks on IODPECI. The last sample still matches the [released record table](volume-events.md). The [next checkpoint](volume-timeout.md) follows the timeout without supplying a completed conversion.
 
 ## How the queue clears
 
