@@ -108,6 +108,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow the populated HEALTH parent to the GPIO queue | Run `python3 -B offline/check_volume_interface.py` or [replay the interface tasks](../evidence/lifecycle/volume-interface.md#reproduction). |
 | Follow the populated GPIO reads to IODPECI | Run `python3 -B offline/check_volume_peci.py` or [replay the comparisons from startup](../evidence/lifecycle/volume-peci.md#reproduction). |
 | Follow the first populated PECI timeout | Run `python3 -B offline/check_volume_timeout.py` or [replay through kernel cleanup](../evidence/lifecycle/volume-timeout.md#reproduction). |
+| Follow the populated cold boot to the first fan wait | Run `python3 -B offline/check_volume_fan.py` or [run the native startup and task registration](../evidence/lifecycle/volume-fan.md#reproduction). |
 | Build the channel index from platform records | Run [the isolated loader and index tests](../evidence/lifecycle/fan-index.md#reproduce) against captured register descriptors and synthetic records. |
 | Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |

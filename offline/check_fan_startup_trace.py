@@ -38,14 +38,23 @@ def power_context() -> None:
     host = single(earlier, LOOKUP, task=task, name="hostService", response_word=138)
     ordered(earlier, launch, host)
     for path in (TIMEOUT, DOMAINS):
-        segment = [e for e in load_rows(path) if e.get("task") == task]
-        assert len(segment) == 24
-        for start in range(0, len(segment), 6):
-            first, send, reply, resumed, wait, delay = segment[start:start + 6]
-            assert first["event"] == resumed["event"] == RESUME
-            assert first["partition"] == resumed["partition"] == 20
-            assert (send["event"], send["handle"], send["operation"]) == (SWITCH, 5, 152)
-            assert (reply["event"], reply["name"], reply["response_word"]) == (LOOKUP, "hostService", 138)
+        check_power_retries(load_rows(path), task)
+
+
+def check_power_retries(rows: Rows, task: int, *, idle_at: int | None = None) -> None:
+    """Check four failed host lookups, including any wait that directly enters Idle."""
+    segment = [e for e in rows if e.get("task") == task]
+    assert len(segment) == 24
+    for attempt in range(4):
+        first, send, reply, resumed, wait, delay = segment[attempt * 6:(attempt + 1) * 6]
+        assert first["event"] == resumed["event"] == RESUME
+        assert first["partition"] == resumed["partition"] == 20
+        assert (send["event"], send["handle"], send["operation"]) == (SWITCH, 5, 152)
+        assert (reply["event"], reply["name"], reply["response_word"]) == (LOOKUP, "hostService", 138)
+        if attempt == idle_at:
+            assert (wait["event"], wait["handle"], wait["remaining_q32"]) == ("timer blocked into idle", 47, 1 << 29)
+            assert (delay["event"], delay["handle"], delay["operation"]) == ("idle clock delivery", 47, 153)
+        else:
             assert (wait["event"], wait["handle"], wait["operation"]) == (SWITCH, 47, 153)
             assert (delay["event"], delay["handle"], delay["remaining_q32"]) == (WAIT, 47, 1 << 29)
 
@@ -82,12 +91,12 @@ def children(rows: Rows, drive: dict) -> dict:
     return fan
 
 
-def peers(rows: Rows, drive: dict) -> None:
+def peers(rows: Rows, drive: dict, *, listener: int = 91, prefix: int = 0xC000000) -> None:
     """Match the board input, endpoint exchange and repeated parent log replies."""
     selector = single(rows, SELECTOR, task=drive["child"], physical=0x80200070, pc=0x834B4, value=0)
     ref = single(rows, "provider client reference", task=drive["child"], kind=2)
     initial, sent = matching(rows, "provider client send", task=drive["child"], request=ref["tx"],
-                  handle=91, peer=ref["rx"], worker=ref["worker"], name="iLOEvents")
+                  handle=listener, peer=ref["rx"], worker=ref["worker"], name="iLOEvents")
     delay = single(rows, WAIT, task=ref["worker"], handle=167, remaining_q32=429496)
     backlog = single(rows, "event backlog checked", worker=ref["worker"], receive=ref["rx"],
                      client=0, request=0, waiting=0)
@@ -97,7 +106,7 @@ def peers(rows: Rows, drive: dict) -> None:
     assert Counter(e["count"] for e in replies) == {4: 62, 8: 5}
     for page, reply in zip(matching(rows, LOG), replies, strict=True):
         assert page["task"] == drive["parent"] and page["server"] == reply["task"]
-        assert (page["prefix"], page["physical"]) == (0xC000000, 0x22928000)
+        assert (page["prefix"], page["physical"]) == (prefix, 0x22928000)
         assert page["cursor"] >> 12 == 0x156 and reply["capacity"] == 2120
         assert (page["tx"], page["rx"]) == (reply["tx"], reply["rx"])
         ordered(rows, page, reply)
@@ -148,6 +157,11 @@ def check(rows: Rows, drive: dict) -> None:
     assert len(rows) == 2080
     ready = children(rows, drive)
     peers(rows, drive)
+    check_acquisition(rows, drive, ready)
+
+
+def check_acquisition(rows: Rows, drive: dict, ready: dict) -> None:
+    """Link the child to the first semaphore acquisition and service timer."""
     task = ready["child"]
     call = single(rows, CALL, child=task, r0=4)
     before, after = matching(rows, SEM, task=task)

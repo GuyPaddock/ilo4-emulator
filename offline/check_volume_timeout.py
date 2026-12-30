@@ -14,20 +14,24 @@ PAIRED = "iLOEvents return paired"
 DIRECT = "BLACKBOX GPIO direct request"
 
 
-def check_clock(rows: Rows, wait: dict, counter: int) -> None:
+def check_clock(rows: Rows, wait: dict, counter: int, *, deliveries: int = 553,
+                alias: int = 191, final_rounding: int = 2) -> None:
     """Join each modeled advance to an actual clock delivery.
 
     Args:
         rows: Scheduler trace through the cleanup event.
         wait: Original clock and device deadline.
         counter: Sample from the submitting parent.
+        deliveries: Expected idle deliveries during this device wait.
+        alias: Reference released on completion.
+        final_rounding: Q32 ticks above integer truncation on the last step.
     """
     now = wait["now"]
     deadline = wait["deadline"]
     assert deadline - now == 1 << 31
     assert rows[0]["task"] == wait["selected"]
     ticks = matching(rows, timeout.TICK)
-    assert len(ticks) == 553 and len(matching(rows, timeout.SAMPLE)) == 500
+    assert len(ticks) == deliveries and len(matching(rows, timeout.SAMPLE)) == 500
     assert ticks[-1]["counter"] == counter + 500001 and ticks[-1]["now"] == deadline + 4295
     for i, row in enumerate(rows):
         if row["event"] == timeout.SAMPLE:
@@ -41,11 +45,10 @@ def check_clock(rows: Rows, wait: dict, counter: int) -> None:
             step = rows[i - 1]["delay"] if rows[i - 1]["event"] == timeout.SAMPLE else 1
             assert 0 < step <= 1000 and row["counter"] == counter + step
             assert now < deadline and now < row["now"] <= deadline + 4295
-            # The final rounded microsecond step adds two ticks over integer truncation.
             difference = row["now"] - now - ((step << 32) // 1000000)
-            assert difference in ((2,) if row is ticks[-1] else (0, 1))
+            assert difference in ((final_rounding,) if row is ticks[-1] else (0, 1))
             counter, now = row["counter"], row["now"]
-    timeout.check_callback(rows, wait, ticks[-1], ticks[-1]["task"])
+    timeout.check_callback(rows, wait, ticks[-1], ticks[-1]["task"], alias=alias)
 
 
 def check_notification(rows: Rows, offer: dict) -> None:

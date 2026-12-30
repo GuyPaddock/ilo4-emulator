@@ -21,6 +21,7 @@ volume_chif=false
 volume_interface=false
 volume_peci=false
 volume_timeout=false
+volume_fan=false
 events=false
 publication=false
 delivery=false
@@ -498,6 +499,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-fan ]]; then
+    volume_fan=true
+    set -- "$1" --through-volume-timeout
+fi
 if [[ ${2:-} == --through-volume-timeout ]]; then
     volume_timeout=true
     set -- "$1" --through-volume-peci
@@ -746,6 +751,10 @@ if [[ $event_return == true ]]; then
                             if [[ $volume_timeout == true ]]; then
                                 probes+=(volume-timeout)
                                 cp offline/{peci_timeout,peci_notification}.py "$scratch/offline/qualification/"
+                                if [[ $volume_fan == true ]]; then
+                                    probes+=(volume-fan)
+                                    cp offline/{fan_startup,peci_domains,peci_peers,thermal_workers}.py "$scratch/offline/qualification/"
+                                fi
                             fi
                         fi
                         cp offline/{health_interface,gpio_queue}.py "$scratch/offline/qualification/"
@@ -1517,6 +1526,9 @@ if [[ $publication == true ]]; then
                         "${REPLAY_PYTHON:-python3}" -B offline/check_volume_peci.py "$log"
                         if [[ $volume_timeout == true ]]; then
                             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_timeout.py "$log"
+                            if [[ $volume_fan == true ]]; then
+                                "${REPLAY_PYTHON:-python3}" -B offline/check_volume_fan.py "$log"
+                            fi
                         fi
                     fi
                 fi

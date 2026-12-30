@@ -19,9 +19,9 @@ ACTIVATE = "HEALTH child activated"
 READY = "CPU ready"
 
 
-def dispatches(rows, previous):
+def dispatches(rows, previous, *, starts_count=721, switches=171):
     starts = [i for i, r in enumerate(rows) if r["event"] == RESUME]
-    assert len(starts) == 721 and len(matching(rows, SWITCH)) == 171
+    assert len(starts) == starts_count and len(matching(rows, SWITCH)) == switches
     assert starts[0] == 0 and rows[0]["task"] == previous["next_task"] and rows[0]["entry"] == previous["pc"]
     for a, b in zip(starts, starts[1:]):
         transitions = [r for r in rows[a:b] if r["event"] in (SWITCH, TICK)]
@@ -31,18 +31,24 @@ def dispatches(rows, previous):
             assert (step["next_task"], step["pc"]) == (rows[b]["task"], rows[b]["entry"])
 
 
-def peers(rows):
+def peers(rows, *, populated=False):
     latch = single(rows, "GPIO modeled latch change")
     assert (latch["physical"], latch["previous"], latch["value"]) == (0xD1000004, 0, 128)
     restart = single(rows, "supervisor restart")
     assert (restart["operation"], restart["prior_r3"], restart["next_r3"]) == (0, 3, 2)
     blocked = single(rows, "CHIF handler blocked after rejected post")
-    assert blocked["selected"] == restart["task"] == single(rows, "CHIF initial task suspended")["task"]
+    assert blocked["selected"] == restart["task"]
+    if populated:
+        single(rows, SWITCH, task=restart["task"], partition=11, operation=98, handle=4, state=5)
+    else:
+        assert restart["task"] == single(rows, "CHIF initial task suspended")["task"]
     assert single(rows, RESUME, task=restart["task"], entry=restart["pc"])["partition"] == 11
-    assert single(rows, SUPERVISOR, partition=11, handle=342, operation=59)["status"] == 9
+    rejected = single(rows, SUPERVISOR, partition=11, handle=348 if populated else 342, operation=59)
+    assert rejected["status"] == 9 and rejected["r3"] == (344 if populated else 338)
     clients = matching(rows, ATTACH)
-    assert [(e["partition"], e["number"], e["first"], e["source_handle"]) for e in clients] == [
+    expected = [(7, 18, 123, 308), (8, 16, 194, 312)] if populated else [
         (7, 18, 123, 365), (8, 16, 194, 369), (34, 17, 202, 373)]
+    assert [(e["partition"], e["number"], e["first"], e["source_handle"]) for e in clients] == expected
     for e in clients:
         assert (e["offset"], e["value"]) == (24, 2)
         single(rows, "runtime resource lookup reply", name=f'CHIF_SVC_MSGQ_{e["number"]}',
@@ -51,13 +57,18 @@ def peers(rows):
     assert [e["task"] for e in busy] == [e["task"] for e in clients[1:]]
     assert all(e["active"] == clients[0]["task"] and e["name"] == "TM_SVC" for e in busy)
     for field in ("server", "worker", "target", "peer", "receive"):
-        assert busy[0][field] == busy[1][field]
+        assert all(item[field] == busy[0][field] for item in busy[1:])
 
 
 def check(rows, first, prior):
     assert len(rows) == 4169
     dispatches(rows, prior[-2])
     peers(rows)
+    check_scan(rows, first, prior, last_step=951, overshoot=0)
+
+
+def check_scan(rows, first, prior, *, last_step, overshoot):
+    """Check the same device and CPU constructor under two idle grids."""
     task = first["task"]
     assert [(r["index"], r["target"], r["gate"], r["status"]) for r in matching(rows, RETURN, task=task)] == [
         (0, 0x30, 1, 5), (1, 0x31, 1, 5)]
@@ -75,19 +86,19 @@ def check(rows, first, prior):
     assert second["alias"] == 193 and second["reference"] != first["reference"]
     for key in ("original", "target", "node", "timer", "pending"):
         assert first[key] == second[key]
-    assert second["now"] == prior[-1]["now"] == first["deadline"]
+    assert second["now"] == prior[-1]["now"] == first["deadline"] + overshoot
     assert second["deadline"] - second["now"] == 1 << 31
     samples = matching(rows, SAMPLE)
-    assert [r["delay"] for r in samples] == [1000]*499 + [951]
+    assert [r["delay"] for r in samples] == [1000] * 499 + [last_step]
     assert all(r["counter"] == r["base"] + r["delay"] and r["health_deadline"] == second["deadline"] for r in samples)
-    assert matching(rows, TICK)[-1]["now"] == second["deadline"]
+    assert matching(rows, TICK)[-1]["now"] == second["deadline"] + overshoot
     frame = single(rows, FRAME)
     assert frame["timer_root"] == 0 and frame["device_root"] == second["node"]
     assert frame["sp"] == single(prior, FRAME)["sp"]
     for event in (QUEUE, RESTORE, RESULT):
         assert matching(rows, event) == matching(prior, event)
     final = single(rows, FINAL)
-    assert final == dict(event=FINAL, task=task, node=second["node"], reference=193 << 6, now=second["deadline"])
+    assert final == dict(event=FINAL, task=task, node=second["node"], reference=193 << 6, now=second["deadline"] + overshoot)
     end = single(rows, FINISHED, count=16, task=task)
     prepared, delivery, reply, active, ready = (single(rows, e) for e in
         (PREPARE, "HEALTH handler delivery", "HEALTH handler reply", ACTIVATE, READY))

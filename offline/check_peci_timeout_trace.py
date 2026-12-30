@@ -111,7 +111,7 @@ def check(rows, wait, pmci, feeder):
     check_callback(rows, wait, ticks[-1], samples[-1]["task"])
 
 
-def check_callback(rows: list[dict], wait: dict, expiry: dict, selected: int) -> None:
+def check_callback(rows: list[dict], wait: dict, expiry: dict, selected: int, *, alias: int = 191) -> None:
     """Check wake, queue cancellation, context restoration and native timeout handling.
 
     Args:
@@ -119,6 +119,7 @@ def check_callback(rows: list[dict], wait: dict, expiry: dict, selected: int) ->
         wait: Parent device and timer nodes at the start of the wait.
         expiry: Final delivered clock before the timer callback.
         selected: Expected task after HEALTH restores its priority.
+        alias: Expected reference number released on this transaction.
     """
     task = wait["task"]
     frame, = matching(rows, FRAME)
@@ -141,7 +142,8 @@ def check_callback(rows: list[dict], wait: dict, expiry: dict, selected: int) ->
     switch, final = rows[-2:]
     assert switch["event"] == SWITCH and switch["task"] == task and switch["next_task"] == selected
     assert (switch["state"], switch["priority"], switch["handle"], switch["operation"]) == (0, 127, 4, 33)
-    assert final == dict(event=FINAL, task=task, node=wait["node"], reference=191 << 6, now=expiry["now"])
+    assert alias in (191, 193)
+    assert final == dict(event=FINAL, task=task, node=wait["node"], reference=alias << 6, now=expiry["now"])
 
 
 if __name__ == "__main__":

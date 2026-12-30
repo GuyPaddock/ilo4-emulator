@@ -1,6 +1,6 @@
 # Populated HEALTH through the first PECI timeout
 
-In the [populated cold run](volume-peci.md) the parent submits a request to IODPECI. We supply no device completion. The [continuation](volume-timeout.diff) follows the scheduler until the stock kernel delivers the timer callback, HEALTH removes the outstanding request and the parent yields. The 16 KiB table still matches its released digest. The register fields are 16–21 followed by zero in the synthetic seventh record. No temperature was obtained.
+In the [populated cold run](volume-peci.md) the parent submits a request to IODPECI. We supply no device completion. The [continuation](volume-timeout.diff) follows the scheduler until the stock kernel delivers the timer callback, HEALTH removes the outstanding request and the parent yields. The 16 KiB table still matches its released digest. The register fields are 16–21 followed by zero in the synthetic seventh record. No temperature was obtained. The [next replay](volume-fan.md) continues through the second timeout to the first fan wait.
 
 ## Device wait and timeout
 
