@@ -15,6 +15,7 @@ volume_wake=false
 volume_retries=false
 volume_stack=false
 volume_naming=false
+volume_sntp=false
 events=false
 publication=false
 delivery=false
@@ -492,6 +493,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-sntp ]]; then
+    volume_sntp=true
+    set -- "$1" --through-volume-naming
+fi
 if [[ ${2:-} == --through-volume-naming ]]; then
     volume_naming=true
     set -- "$1" --through-volume-stack
@@ -698,6 +703,10 @@ if [[ $event_return == true ]]; then
             if [[ $volume_naming == true ]]; then
                 probes+=(volume-naming)
                 cp offline/{stack_naming,network_message}.py "$scratch/offline/qualification/"
+                if [[ $volume_sntp == true ]]; then
+                    probes+=(volume-sntp)
+                    cp offline/{sntp_start,sntp_message}.py "$scratch/offline/qualification/"
+                fi
             fi
             cp offline/{peer_buffer,provider_logs,adr_monitor,log_queue_client,rom_exchange}.py "$scratch/offline/qualification/"
         fi
@@ -1057,7 +1066,7 @@ if [[ $smif_start == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_smif_start "$firmware"
 fi
-if [[ $sntp_start == true ]]; then
+if [[ $sntp_start == true || $volume_sntp == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_sntp_start "$firmware"
 fi
@@ -1441,6 +1450,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_volume.py "$log"
         if [[ $volume_naming == true ]]; then
             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_naming.py "$log"
+            if [[ $volume_sntp == true ]]; then
+                "${REPLAY_PYTHON:-python3}" -B offline/check_volume_sntp.py "$log"
+            fi
         elif [[ $volume_stack == true ]]; then
             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_stack.py "$log"
         elif [[ $volume_retries == true ]]; then

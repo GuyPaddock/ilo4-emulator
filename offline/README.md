@@ -102,6 +102,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow network retries with the released table | Run `python3 -B offline/check_volume_retries.py` or [repeat the populated startup through wait 23](../evidence/lifecycle/volume-retries.md#reproduce). |
 | Check the populated path up to STACKVAS selection | Run `python3 -B offline/check_volume_stack.py` or [repeat the cold startup through the wake](../evidence/lifecycle/volume-stack.md#reproduce). |
 | Compare the populated naming branches | Run `python3 -B offline/check_volume_naming.py` or [repeat from startup with modeled naming](../evidence/lifecycle/volume-naming.md#reproduce). |
+| Follow the populated SNTP client | Run `python3 -B offline/check_volume_sntp.py` or [repeat from startup to SMIF](../evidence/lifecycle/volume-sntp.md#reproduce). |
 | Build the channel index from platform records | Run [the isolated loader and index tests](../evidence/lifecycle/fan-index.md#reproduce) against captured register descriptors and synthetic records. |
 | Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |

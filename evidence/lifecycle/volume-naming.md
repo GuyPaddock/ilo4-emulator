@@ -17,7 +17,7 @@ There are 22 successful client lookups, 19 queued sends and 27 deliveries to the
 
 At counter 42,530,291 µs the released index matches the earlier sample through all seven offsets and register fields. HEALTH reads result zero on retry 70 and obtains handle 97. It also receives 138 for BB_VCOM_MSG_Q. The operation 152 queue record links to request 25 by sender and descriptor. The 860-byte reply reverses the descriptors and matches the digest of the first client's reply. HEALTH resumes with R0 zero and asks for SNTPService, receiving 138.
 
-This run establishes an internal service exchange under the modeled naming conditions. It does not establish an assigned IP address, physical time, seven physical fans, fan dispatch or PWM. The [empty-table SNTP continuation](sntp-start.md) has a different schedule.
+This run establishes an internal service exchange under the modeled naming conditions. It does not establish an assigned IP address, physical time, seven physical fans, fan dispatch or PWM. The [populated continuation](volume-sntp.md) follows the queued client through both HEALTH exchanges. The [empty-table SNTP continuation](sntp-start.md) has a different schedule.
 
 ## Reproduce
 

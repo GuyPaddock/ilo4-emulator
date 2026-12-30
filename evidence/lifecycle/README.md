@@ -87,6 +87,7 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Populated startup through wait 23](volume-retries.md) | Run `python3 -B offline/check_volume_retries.py` to follow 20 more waits, service queue creation, EEPROM and STACKVAS. |
 | [Populated network parent wake](volume-stack.md) | Run `python3 -B offline/check_volume_stack.py` to check 47 retries, seven queues, the ROM reply and timer 45. |
 | [Populated NetworkService exchange](volume-naming.md) | Run `python3 -B offline/check_volume_naming.py` for the wait-72 control and HEALTH’s reply under isolated naming. |
+| [Populated SNTP startup](volume-sntp.md) | Run `python3 -B offline/check_volume_sntp.py` to follow the queued network call, both HEALTH replies and the table at the SMIF lookup. |
 | [Native fan index construction](fan-index.md) | Run [the isolated index test](fan-index.md#reproduce) for stock record reads, publication, lookup and channel output. |
 | [Cold registration](power-registration.md) | Check the queue and linked service with `python3 -B offline/check_power_registration.py`. |
 | [Power API launch](power-api-trial.md) | Check the cold task launch and directory snapshots with `python3 -B offline/check_power_api_trial.py`. |

@@ -1,5 +1,6 @@
 """Check the two task continuations after the first HEALTH SNTPService lookup."""
 
+from collections.abc import Callable
 import json
 from pathlib import Path
 import sys
@@ -11,6 +12,8 @@ from check_stack_naming_trace import EXPECTED as NAMING
 EXPECTED = NAMING.with_name("sntp-start.ndjson.gz")
 LABEL = "SNTP_START "
 SWITCH = "native task switch"
+Rows = list[dict]
+Position = Callable[[dict], int]
 
 
 def read_log(path):
@@ -103,18 +106,29 @@ def check_startup(rows, parent, resumed, registered, index):
     assert thread["task"] not in (parent, worker) and thread["entry"] == 0x109F8
 
 
-def check_retries(previous, rows, first, registration, index):
+def check_retries(previous: Rows, rows: Rows, first: dict, registration: dict,
+                  index: Position, *, waits: int = 3) -> None:
+    """Follow each failed lookup through its descriptor read, timer and retry.
+
+    Args:
+        previous: Preceding NetworkService schedule.
+        rows: Events following the first SNTP lookup.
+        first: First directory result from the preceding schedule.
+        registration: Native publication of the service.
+        index: Event positions by identity.
+        waits: Number of failed lookups expected for this platform schedule.
+    """
     health = first["task"]
     prior, = matching(previous, "HEALTH network timer elapsed", task=health)
     lookups = [first] + matching(rows, LOOKUP, task=health, name="SNTPService")
-    assert [r["response_word"] for r in lookups] == [138, 138, 138, 0]
+    assert [r["response_word"] for r in lookups] == [138] * waits + [0]
     assert lookups[-1]["handle"] == 98 and len({r["descriptor"] for r in lookups}) == 1
     reads = matching(rows, "runtime lookup result read", task=health)
     pending = matching(rows, "HEALTH SNTP timer pending", task=health)
     elapsed = matching(rows, "HEALTH SNTP timer elapsed", task=health)
     armed = matching(rows, "runtime lookup timer armed", task=health)
     code = matching(rows, "HEALTH SNTP retry instruction", task=health)
-    assert len(pending) == 3 and len(code) == 7
+    assert len(pending) == waits and len(code) == 2 * waits + 1
     for i, (read, arm, wait, wake) in enumerate(zip(reads, armed, pending, elapsed, strict=True)):
         compare, after_wait = code[2 * i:2 * i + 2]
         assert (compare["pc"], compare["result"], compare["count"]) == (0x18818BC, 138, i)
@@ -130,15 +144,52 @@ def check_retries(previous, rows, first, registration, index):
         assert wake["counter"] - arm["board_counter"] == 125000
     assert index(pending[-1]) < index(registration) < index(elapsed[-1])
     assert all(r["name"] == 0x8A58C for r in code)
-    assert (code[-1]["pc"], code[-1]["result"], code[-1]["count"]) == (0x18818BC, 0, 3)
+    assert (code[-1]["pc"], code[-1]["result"], code[-1]["count"]) == (0x18818BC, 0, waits)
     assert index(code[-1]) < index(matching(rows, "SNTPService request queued", task=health)[0])
 
 
-def check_messages(rows, name, worker, health, index):
-    """Each queue snapshot, request and reply must describe the same pending calls."""
+def check_messages(rows: Rows, name: str, worker: int, health: int, index: Position) -> None:
+    """Check the empty-table queue depths and switch at the SMIF boundary.
+
+    Args:
+        rows: Continuation ending at the SMIF lookup.
+        name: Published directory name.
+        worker: Receiving worker task.
+        health: Initial HEALTH task.
+        index: Event positions by identity.
+    """
     network_time = name == "SNTPService"
     linked = matching(rows, LOOKUP, name=name, response_word=0)
     assert len(linked) == (11 if network_time else 1)
+    count, waiting, active, completed = check_transfers(rows, name, worker, health, index)
+    assert active is not None and active["sender"] != health
+    if not network_time:
+        assert count == 2 and not completed and not waiting
+        return
+    assert count == 17 and len(waiting) == 5 and health not in waiting
+    check_returns(rows, health, completed, index)
+    switch, last = rows[-2:]
+    assert switch["event"] == SWITCH and (switch["operation"], switch["handle"]) == (152, 5)
+    assert switch["task"] == last["task"] == health and switch["next_task"] != health
+    assert (last["event"], last["name"], last["response_word"]) == (LOOKUP, "smif_service", 138)
+
+
+def check_transfers(rows: Rows, name: str, worker: int, health: int, index: Position
+                    ) -> tuple[int, dict[int, int], dict | None, list[tuple[dict, dict]]]:
+    """Pair queued and direct calls without assuming every delivered call completed.
+
+    Args:
+        rows: Ordered events including service bindings.
+        name: SNTPService or LogService.
+        worker: Receiver of client requests.
+        health: Task whose completed calls should be returned.
+        index: Event positions by identity.
+
+    Returns:
+        Delivery count, waiting senders, current request and completed HEALTH pairs.
+    """
+    network_time = name == "SNTPService"
+    linked = matching(rows, LOOKUP, name=name, response_word=0)
     clients = {r["task"]: r for r in linked}
     assert len(clients) == len(linked) and len({r["target"] for r in linked}) == 1
     waiting, hashes = {}, {}
@@ -148,7 +199,7 @@ def check_messages(rows, name, worker, health, index):
     for pos, r in enumerate(rows):
         if r["event"] == name + " request queued":
             task = r["task"]
-            assert task in clients and task not in waiting
+            assert task in clients and task not in waiting and index(clients[task]) < pos
             assert r["endpoint"] == clients[task]["target"] and r["handle"] == clients[task]["handle"]
             switch = rows[pos - 1]
             assert (switch["event"], switch["task"], switch["handle"]) == (SWITCH, task, r["handle"])
@@ -182,11 +233,18 @@ def check_messages(rows, name, worker, health, index):
             if r["receiver"] == health:
                 completed.append((active, r))
             active = None
-    assert active is not None and active["sender"] != health
-    if not network_time:
-        assert count == 2 and not completed and not waiting
-        return
-    assert count == 17 and len(waiting) == 5 and health not in waiting
+    return count, waiting, active, completed
+
+
+def check_returns(rows: Rows, health: int, completed: list[tuple[dict, dict]], index: Position) -> None:
+    """Require HEALTH to resume successfully for each reply.
+
+    Args:
+        rows: Service schedule including caller returns.
+        health: Initial HEALTH task.
+        completed: Its two paired SNTP exchanges.
+        index: Event positions by identity.
+    """
     assert [(a["length"], b["length"]) for a, b in completed] == [(8, 548), (148, 148)]
     queues = matching(rows, "SNTPService request queued", task=health)
     for n, (queue, (request, reply)) in enumerate(zip(queues, completed, strict=True)):
@@ -195,10 +253,6 @@ def check_messages(rows, name, worker, health, index):
         resumed, = matching(rows[index(reply) + 1:stop], RESUME, task=health)
         returned = rows[index(resumed) + 1]
         assert returned["task"] == health and returned["pc"] == resumed["entry"] and returned["r0"] == 0
-    switch, last = rows[-2:]
-    assert switch["event"] == SWITCH and (switch["operation"], switch["handle"]) == (152, 5)
-    assert switch["task"] == last["task"] == health and switch["next_task"] != health
-    assert (last["event"], last["name"], last["response_word"]) == (LOOKUP, "smif_service", 138)
 
 
 def check_peers(rows, index):
