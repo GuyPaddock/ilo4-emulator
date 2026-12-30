@@ -1,0 +1,274 @@
+--- a/offline/qualification/chif_transfer.py
++++ b/offline/qualification/chif_transfer.py
+@@ -54,20 +54,34 @@
+     expected: dict = field(default_factory=dict)
+
++    media: bool = False
++
++    @property
++    def source(self) -> int:
++        """Expected client-local address of the observed BLACKBOX packet."""
++        return 0x77C9B if self.media else 0x9A3C7
++
++    @property
++    def output(self) -> int:
++        """Expected reply address in this client's namespace."""
++        return 0x77453 if self.media else 0x99B7F
++
+     @classmethod
+-    def capture(cls, cpu, task, request, remote, prefix, low, high, events):
++    def capture(cls, cpu, task, request, remote, prefix, low, high, events, *, media: bool = False):
+         assert word(cpu, remote + 12) == request and word(cpu, request + 60) == (remote + 12) | 1
+         local = word(cpu, request + 36)
+         fields = header(cpu, task, prefix + local, low, high, events)
+-        assert fields[5] == 0x9A3C7
++        queued = cls(task, request, remote, prefix, local, b"", {}, (low, high), media=media)
++        assert fields[5] == queued.source
+         descriptor = read(cpu, prefix + local + 32, 16, low, high)
+-        assert struct.unpack("<4I", descriptor) == (145, 0x99B7F, 2120, 0)
++        assert struct.unpack("<4I", descriptor) == (145, queued.output, 2120, 0)
+         payload = read(cpu, prefix + fields[5], fields[6], low, high)
+-        spans = ((local, 48), (fields[5], fields[6]), (0x99B7F, 8))
++        spans = ((local, 48), (fields[5], fields[6]), (queued.output, 8))
+         pages = {start & ~4095: backing(cpu, start & ~4095, 4096, low, high)
+                  for ptr, length in spans for start, _ in chunks(prefix + ptr, length)}
+         assert len(set(pages.values())) == len(pages)
+-        events.append(dict(event="CHIF log queued", task=task, request=request, remote=remote,
+-                           descriptor=local, digest=hashlib.sha256(payload).hexdigest()))
+-        queued = cls(task, request, remote, prefix, local, payload, pages, (low, high))
++        if not media:
++            events.append(dict(event="CHIF log queued", task=task, request=request, remote=remote,
++                               descriptor=local, digest=hashlib.sha256(payload).hexdigest()))
++        queued.payload, queued.pages = payload, pages
+         return queued
+
+@@ -91,6 +105,6 @@
+         page = address & ~4095
+         assert operation in (59, 66)
+-        spans = ((self.local, 32), (0x9A3C4, 4167)) if operation == 59 else (
+-            (self.local + 32, 16), (0x99B7F, len(self.reply)))
++        spans = ((self.local, 32), (self.source & ~3, len(self.payload) + (self.source & 3))) if operation == 59 else (
++            (self.local + 32, 16), (self.output, len(self.reply)))
+         assert any(self.base + ptr <= address < self.base + ptr + n for ptr, n in spans)
+         physical = backing(cpu, page, 4096, *self.bounds)
+@@ -106,9 +120,10 @@
+         assert fields == (0, 256, 0, 1, 17, 0x1600E8, 4164, 4164)
+         assert read(cpu, prefix + fields[5], fields[6], *self.bounds) == self.payload
+-        assert read(cpu, self.base + 0x9A3C7, 4164, *self.bounds) == self.payload
++        assert read(cpu, self.base + self.source, 4164, *self.bounds) == self.payload
+         for page, data in self.expected.items():
+             assert cpu.mem_read(page, 4096) == data
+         self.rx, self.worker = record, worker
+-        events.append(dict(event="CHIF queued log delivered", task=self.task, request=self.tx,
++        label = "media queued log delivered" if self.media else "CHIF queued log delivered"
++        events.append(dict(event=label, task=self.task, request=self.tx,
+                            worker=worker, receive=record, length=fields[7],
+                            digest=hashlib.sha256(self.payload).hexdigest()))
+@@ -121,7 +136,7 @@
+         self.reply = read(cpu, prefix + pointer, count, *self.bounds)
+         desc = self.base + self.local + 32
+-        assert struct.unpack("<4I", read(cpu, desc, 16, *self.bounds)) == (145, 0x99B7F, 2120, 0)
++        assert struct.unpack("<4I", read(cpu, desc, 16, *self.bounds)) == (145, self.output, 2120, 0)
+         self.expected = {p: bytearray(cpu.mem_read(p, 4096)) for p in self.pages.values()}
+-        for start, data in ((desc + 12, struct.pack("<I", count)), (self.base + 0x99B7F, self.reply)):
++        for start, data in ((desc + 12, struct.pack("<I", count)), (self.base + self.output, self.reply)):
+             addr = backing(cpu, start, len(data), *self.bounds)
+             self.expected[addr & ~4095][addr % 4096:addr % 4096 + len(data)] = data
+@@ -132,5 +147,6 @@
+         for page, data in self.expected.items():
+             assert cpu.mem_read(page, 4096) == data
+-        events.append(dict(event="CHIF queued log reply" if self.endpoint else "CHIF split direct reply", task=self.task, request=self.tx, worker=self.worker,
++        label = "CHIF queued log reply" if self.endpoint else "CHIF split direct reply"
++        events.append(dict(event="media queued log reply" if self.media else label, task=self.task, request=self.tx, worker=self.worker,
+                            receive=self.rx, local=self.local + 32, count=len(self.reply),
+                            lengths=[n for _, n in chunks(self.local + 32, 16)],
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -563,5 +563,5 @@
+     smif_ready = False
+     queued_logs = {}
+-    smif_record = smif = None
++    smif_record = smif = interface = None
+     sntp_clients = {}
+     deferred_repost: tuple[WaitingReceive, int] | None = None
+@@ -729,5 +729,5 @@
+                                        provider_clients=provider_clients, syslog_phase=syslog_phase or usb_starting or (usb_phase and partition != 37), usb_phase=usb_phase, usb_control=usb_control,
+                                        platform_rpc=platform_rpc if platform_rpc and not platform_rpc.released and (active == health or (partition == 46 and not platform_rpc.notification)) else None,
+-                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary or (smif_ready and active == health)), chif_input=chif_input, queued_logs=queued_logs, smif=smif, smif_table=platform_rpc if not smif_boundary else None, sntp_clients=sntp_clients,
++                                       rom_exchange=rom_exchange, network_start=network_start, track_sntp=bool(sntp_boundary), track_smif=bool(smif_boundary or (smif_ready and active == health)), chif_input=chif_input, queued_logs=queued_logs, smif=smif, interface=interface, smif_table=platform_rpc if not smif_boundary or interface is not None and active == health else None, sntp_clients=sntp_clients,
+                                        prior_post=next((r for r in reversed(events) if r.get("task") == active), None)
+                                        if sntp_boundary and partition == 17 else None,
+@@ -802,7 +802,9 @@
+             event_wait, = (r for r in turn if r["event"] == "iLOEvents timer at HEALTH submission")
+             observe_index(cpu, platform_rpc, events, "queued")
+-        if smif is not None and turn[-1]["event"] == "HEALTH interface handoff pending":
+-            observe_index(cpu, platform_rpc, events, "interface handoff")
+-            smif.finish(network_start, events, sntp_boundary, smif_boundary)
++        if interface is not None and turn[-1]["event"] == "HEALTH GPIO request queued":
++            from gpio_queue import waiting_gpio
++            events.append(waiting_gpio(cpu, tasks, interface))
++            observe_index(cpu, platform_rpc, events, "GPIO queue")
++            interface.finish(smif, network_start, events, sntp_boundary, smif_boundary)
+         if smif_boundary and turn[-1]["event"] == "CHIF unmapped record":
+             from chif_whea import report_zero
+@@ -1172,4 +1174,7 @@
+                 continue
+             name, status = row["name"], row["response_word"]
++            if interface is not None and active == health and name == "GpioService":
++                assert row["task"] == active and status == 0 and interface.binding is None
++                interface.binding = row
+             if network_start is not None:
+                 # A synchronous directory result may be used before this turn ends.
+@@ -1197,4 +1202,6 @@
+                         from chif_whea import select_layout
+                         select_layout(asm_sram, events)
++                        from health_interface import Interface
++                        interface = Interface(health, smif.bounds)
+                     assert sntp_boundary and status in (0, 138)
+                     retry_ready = False
+@@ -2305,5 +2312,5 @@
+                             deferred_logs: dict[int, DeferredLog] | None = None,
+                             reload_timing=False, split_arm=None, poll_limit: int = 0, rom_exchange=None,
+-                            network_start=None, track_sntp=False, track_smif=False, smif_table=None, chif_input=None, queued_logs=None, smif=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
++                            network_start=None, track_sntp=False, track_smif=False, smif_table=None, chif_input=None, queued_logs=None, smif=None, interface=None, sntp_clients=None, prior_post=None, observe_stack_poll=False, observe_network_retry=False, released_pages=None, provider_clients=None, syslog_phase=False, usb_phase=False, platform_rpc=None, rtc_checkpoint=None, usb_clock=None, usb_control=None,
+                             provider_posts: dict | None = None,
+                             reply_pages: dict[int, tuple[int, int, int, int]] | None = None,
+@@ -2724,4 +2731,7 @@
+         page = address & ~4095
+         current = word(0x203b5b4c)
++        if interface is not None and interface.exchange is not None and machine is cpu and interface.exchange.map_stack(
++                cpu, prefix, dram, kernel_pages, task, handle, operation, address, access, size):
++            return True
+         if smif is not None and machine is cpu and smif.map_peer(
+                 cpu, task, operation, handle, address, access, size, prefix, dram, kernel_pages, events):
+@@ -4402,7 +4412,13 @@
+     if smif is not None:
+         smif.observe(cpu, guest, prefix, task, events)
++        if task in interface.children:
++            code_start, code_length = struct.unpack_from("<I8xI", image, headers + stride * segment + 4)
++            interface.observe(cpu, guest, task, prefix, events, image[code_start:code_start+code_length])
+     if track_smif and partition in (8, 11):
+         from smif_start import observe
+-        observe(cpu, guest, prefix, task, partition, events, continue_log=chif_input == 0)
++        if interface is not None and task == interface.parent and interface.both_activated():
++            interface.observe_lookup(cpu, guest, prefix, events)
++        else:
++            observe(cpu, guest, prefix, task, partition, events, continue_log=chif_input == 0)
+         if partition == 11 and chif_input == 0:
+             from chif_handler import observe as observe_handler, watch_driver
+@@ -4918,5 +4934,6 @@
+                     and (health_platform or partition == 9 and (cold_i2c is None or handle in (10, 11, 12, 26))
+                          or (partition in (3, 22, 23) and handle == 26))))
+-            if smif is not None and partition == 8 and operation == 21 and handle in (109, 110):
++            if (interface is not None and task == interface.parent and operation == 21
++                    and interface.stack_mapping(cpu, guest.reg_read(UC_ARM_REG_R3), handle)):
+                 is_device_binding = False
+             if is_device_binding:
+@@ -5676,7 +5693,14 @@
+             if smif is not None:
+                 smif.prepare(cpu, guest, prefix, task, handle, operation, events)
+-                if partition == 8 and (handle, operation) == (46, 152):
+-                    smif.pending_child(cpu, guest, task, prefix, events)
+-                    return events
++                if task == interface.parent and interface.binding and (handle, operation) == (interface.binding["handle"], 152):
++                    interface.gpio_request(cpu, guest, prefix, handle, ready_tasks)
++                if task == interface.parent and (handle, operation) == (46, 152):
++                    if not interface.children:
++                        smif.pending_child(cpu, guest, task, prefix, events)
++                    interface.begin(cpu, guest, prefix, events)
++                    if events[-1]["event"] == "HEALTH interface handoff pending":
++                        observe_index(cpu, smif_table, events, "interface handoff")
++                if interface.exchange and task == interface.exchange.handler and (handle, operation) == (53, 66):
++                    interface.exchange.before_reply(cpu, guest, prefix)
+             if queued_logs and (partition, handle) == (34, 127) and operation in (59, 66):
+                 queued, = queued_logs.values()
+@@ -5699,4 +5723,6 @@
+             if smif is not None:
+                 smif.complete(cpu, task, handle, operation, events)
++                if interface.exchange and task == interface.exchange.handler and (handle, operation) == (53, 66):
++                    interface.exchange.check_reply(cpu, events)
+             if queued_copy is not None:
+                 assert cpu.reg_read(UC_ARM_REG_R0) == 0
+@@ -5707,5 +5733,5 @@
+                 else:
+                     reply_bytes = queued_copy.complete(cpu, events)
+-                    reply_span = (queued_copy.base + 0x99b7f, 2120)
++                    reply_span = (queued_copy.base + queued_copy.output, 2120)
+                     assert queued_logs.pop(queued_copy.tx) is queued_copy
+                 queued_copy = None
+@@ -6193,4 +6219,6 @@
+                         assert entry in (0x12cb4, 0x1780a28)
+                         expected_priority = 190
++                    if interface is not None and interface.exchange and selected == interface.exchange.handler:
++                        expected_priority = 190
+                     priority = word(selected + 0x90)
+                     assert word(selected + 0x158) == 0
+@@ -6527,4 +6555,7 @@
+                     if partition == 11:
+                         notice["event"] = "native CHIF startup notice delivered"
++                    if interface is not None and partition == 34:
++                        assert handle == 43 and operation == 152
++                        notice["event"] = "BLACKBOX post-SMIF notice delivered"
+                     events.append(notice)
+                     return events
+@@ -6576,8 +6607,8 @@
+                         and (not after_rdp_reply or events[0]["entry"] == BLACKBOX_HANDLER_ENTRY)):
+                     assert events[0]["entry"] == BLACKBOX_HANDLER_ENTRY and word(task + 0x158) == 21
+-                    assert ready_tasks is not None and ready_tasks[selected] == 46
++                    assert ready_tasks is not None and ready_tasks[selected] == (33 if interface is not None else 46)
+                     calls = [(row["handle"], row["operation"]) for row in events
+                              if row["event"] == "initial task supervisor reply" and row["status"] == 0]
+-                    receives = (122, 121) if after_health_platform_reply else (101, 100)
++                    receives = (155, 154) if interface is not None else (122, 121) if after_health_platform_reply else (101, 100)
+                     assert calls[-6:] == [(receives[0], 59), (receives[1], 59), (50, 66), (1, 56), (50, 64), (50, 59)]
+                     events.append(dict(event="native BLACKBOX handler reposted receives and waited", task=task,
+@@ -7159,4 +7190,9 @@
+                             from provider_clients import queued
+                             assert smif is not None and queued(cpu, remote, ready_tasks)[request] == task
++                            from chif_transfer import QueuedLog
++                            assert not queued_logs and handle == 109
++                            queued_logs[request] = QueuedLog.capture(
++                                cpu, task, request, remote, prefix, dram_base,
++                                dram_base + ctypes.sizeof(dram), events, media=True)
+                         else:
+                             assert word(remote + 12) == request | 1
+@@ -7190,4 +7226,12 @@
+                         assert word(object_record(handle)) == 0x41 and selected == 0x2264b000
+                         assert word(task+0x158) == 0 and word(task+28)==resume and word(task)==0
++                        return events
++                    if (interface is not None and task == interface.parent and interface.binding
++                            and (handle, operation) == (interface.binding["handle"], 152)):
++                        interface.gpio_queued(cpu, ready_tasks, request, events)
++                        return events
++                    if interface is not None and task == interface.parent and (handle, operation) == (46, 152):
++                        assert interface.exchange.handler == selected and interface.exchange.tx == request
++                        interface.exchange.check_delivery(cpu, events)
+                         return events
+                     if smif is not None and smif.sending is not None:
+@@ -7281,4 +7325,8 @@
+                 expected_name, expected_entry, label = (
+                     (b"bb_service", 0x207fc, "service") if after_rdp_reply else (b"AHS Compression", 0x220ac, "compression"))
++                if interface is not None:
++                    assert child not in ready_tasks and handle == 143
++                    expected_name, expected_entry, label = b"bb_chif_daemon", 0x22ba8, "CHIF"
++                    ready_tasks[child] = partition
+                 assert (word(child + 28), word(child + 0x90)) == (expected_entry, 127)
+                 name, length = struct.unpack("<2I", cpu.mem_read(child + 0xc4, 8))
+@@ -7413,4 +7461,7 @@
+                 events.append(dict(event="VSP timeout diagnostic" if partition == 16 else "HEALTH timeout diagnostic", task=task, length=length, message=message))
+             output = cpu.reg_read(UC_ARM_REG_R3)
++            if interface is not None and task == interface.parent and operation == 54:
++                assert result == 0
++                interface.activate(cpu, prefix, handle, ready_tasks, events)
+             if after_rdp_reply and partition == 25 and operation in (24, 54):
+                 local_handle = output if operation == 24 else handle
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -371,4 +371,5 @@
+     def finish(self, smif, network, events: Events, sntp: int, boundary: int) -> None:
+         index, = [i for i, r in enumerate(events) if r["event"] == HANDOFF]
+-        print("HEALTH_INTERFACE", json.dumps(events[index+1:]), flush=True)
+-        smif.finish(network, events[:index+1], sntp, boundary)
++        assert events[index+1]["stage"] == "interface handoff"
++        print("HEALTH_INTERFACE", json.dumps(events[index+2:]), flush=True)
++        smif.finish(network, events[:index+2], sntp, boundary)

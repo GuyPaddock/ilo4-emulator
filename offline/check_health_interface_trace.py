@@ -23,9 +23,19 @@ def verify_references(delivery: dict, source: dict, namespace: int) -> None:
         assert (ref["target"] == ref["slot"]) == (ref["kind"] != 1)
 
 
-def check(rows: Rows) -> None:
+def read_log(path: Path) -> Rows:
+    """Read the single interface report in a fresh cold replay.
+
+    Args:
+        path: Captured runner output.
+    """
+    with path.open() as stream:
+        rows, = (json.loads(line.split(" ", 1)[1]) for line in stream if line.startswith("HEALTH_INTERFACE "))
+    return rows
+
+
+def check(rows: Rows, previous: Rows) -> None:
     preview = [json.loads(line) for line in PREVIEW.read_text().splitlines()]
-    previous = load_rows(SMIF)
     pending = previous[-1]
     assert pending == preview[1] and not preview[0]["qualified"]
     sources = [pending, preview[-1]]
@@ -118,7 +128,7 @@ def check(rows: Rows) -> None:
     queued = single(rows, SWITCH, task=parent, handle=lookup["handle"], operation=152, state=21)
     ordered(delivered[1], sem, activation[1], lookup, allocated, armed, timer, result, queued, final)
 
-def controls(rows: Rows) -> int:
+def controls(rows: Rows, previous: Rows) -> int:
     cases = (
         ("HEALTH handler delivery", "handler", 0), ("HEALTH handler delivery", "frames", [0, 0]),
         ("HEALTH handler reply", "tx", 0), ("HEALTH child activated", "state", 4),
@@ -136,7 +146,7 @@ def controls(rows: Rows) -> int:
 
     def reject(changed: Rows) -> None:
         try:
-            check(changed)
+            check(changed, previous)
         except AssertionError:
             return
         raise AssertionError("altered interface sequence accepted")
@@ -164,11 +174,9 @@ def controls(rows: Rows) -> int:
 if __name__ == "__main__":
     assert __debug__ and len(sys.argv) in (1, 2)
     archive = load_rows(EXPECTED)
-    actual = archive
-    if len(sys.argv) == 2:
-        with Path(sys.argv[1]).open() as stream:
-            actual, = (json.loads(line.split(" ", 1)[1]) for line in stream if line.startswith("HEALTH_INTERFACE "))
-    check(actual)
-    count = controls(actual)
+    actual = read_log(Path(sys.argv[1])) if len(sys.argv) == 2 else archive
+    previous = load_rows(SMIF)
+    check(actual, previous)
+    count = controls(actual, previous)
     assert actual == archive
     print(f"Verified {len(actual)} HEALTH interface events and {count} negative controls.")

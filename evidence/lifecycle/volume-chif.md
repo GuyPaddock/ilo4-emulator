@@ -21,7 +21,7 @@ Both arms start after the successful lookup. They share the synthetic platform r
 
 The second layout is an exploratory input. No physical SRAM layout has been inferred. The [empty-table transfer](smif-transfer.md) includes a third SMIF client. In this schedule media instead has a BLACKBOX request outstanding when HEALTH resumes. The stop is before operation 152 on handle 46 for the suspended child at `0x2a480`.
 
-At registration, timer wake, binding and child handoff the 16 KiB digest, offsets, count and register fields match the [release sample](volume-events.md). Six records carry captured assignments 16–21. The seventh has a synthetic zero field. These are snapshots. They do not establish continuous immutability or seven usable fans. The next check is to follow the interface children and GPIO request on this same schedule.
+At registration, timer wake, binding and child handoff the 16 KiB digest, offsets, count and register fields match the [release sample](volume-events.md). Six records carry captured assignments 16–21. The seventh has a synthetic zero field. These are snapshots. They do not establish continuous immutability or seven usable fans. The [next checkpoint](volume-interface.md) follows both interface children and the GPIO request on this same schedule.
 
 ## Reproduction
 
