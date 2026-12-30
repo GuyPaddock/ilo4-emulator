@@ -16,7 +16,7 @@ WAIT = "task queued on endpoint"
 AVAILABLE = "HEALTH second GPIO response available"
 
 
-def check_pmci(rows: Rows, peer: Rows) -> None:
+def check_pmci(rows: Rows, peer: Rows, *, binding: dict | None = None) -> None:
     """Require two distinct clients on opposite endpoints before the PMCI parent suspends."""
     device, poll, parent, gpio = matching(rows, RESUME)
     assert [device["partition"], poll["partition"], parent["partition"], gpio["partition"]] == [49, 49, 49, 14]
@@ -29,9 +29,16 @@ def check_pmci(rows: Rows, peer: Rows) -> None:
         assert (switch["handle"], switch["operation"], switch["state"]) == call
         assert (switch["next_task"], switch["pc"]) == (following["task"], following["entry"])
 
-    route = single(rows, ROUTE, task=device["task"], name="iLOEvents")
+    if binding is None:
+        route = single(rows, ROUTE, task=device["task"], name="iLOEvents")
+        assert route["original_task"] == parent["task"]
+        assert route["namespace"] == single(peer, "private RAM region mapped")["owner"]
+    else:
+        route = single(rows, "provider binding resolved by endpoint", task=device["task"], name="iLOEvents")
+        assert route["reference"] != binding["reference"] and route["task"] != binding["task"]
+        for key in ("endpoint", "server", "worker", "receive"):
+            assert route[key] == binding[key]
     transfer = single(rows, TRANSFER, client=device["task"])
-    assert route["original_task"] == parent["task"] and route["namespace"] == single(peer, "private RAM region mapped")["owner"]
     assert route["handle"] == 100 and transfer["count"] == 40
     assert (transfer["task"], transfer["receive"]) == (route["worker"], route["receive"])
     sent = single(rows, SEND, task=device["task"], handle=151)

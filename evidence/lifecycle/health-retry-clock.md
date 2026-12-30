@@ -195,6 +195,8 @@ Use `--through-volume-chif` to [continue the zero CHIF input](volume-chif.md) th
 
 Use `--through-volume-interface` for [both child activations and the GPIO queue](volume-interface.md) on the modeled offset branch. The paired caller at this stop is a different task from HEALTH.
 
+Use `--through-volume-peci` to [follow GPIO through IODPECI](volume-peci.md). The idle clock grid is capped at the original GPIO deadline. Only tagged reads and a zero first byte continue to the simulated device wait.
+
 Use `--through-health-reload` to exercise the [UEFI scans and event wait](health-reload.md). This separate continuation uses the existing ASM branch as its reference and runs three sequential cases from the BMC checkpoint. It leaves the 256-flag sweep in the platform command. No real storage device or host settings are used. The full run checks the preceding cold event digest, every recorded continuation event and isolated ARM controls. Run `python3 -B offline/check_reload_trace.py` without firmware or Unicorn to verify the [stored cases](health-reload.ndjson.gz) against the platform reference and each other.
 
 For a quick check without firmware or Unicorn, run `python3 -B offline/test_provider_progress.py` from the extracted root. It checks the archived call sites and the first 198 attempts in order, plus synthetic event sequences with incomplete and inconsistent records. The full command also tests lookup replies on nonadjacent synthetic pages. The continuous replay checks the native replies to three cross-page lookups. A separate ARM probe checks the peripheral loop branch on either side of 130,000,000 iterations. The continuous run stays well below that threshold.

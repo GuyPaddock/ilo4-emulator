@@ -19,6 +19,7 @@ volume_sntp=false
 volume_smif=false
 volume_chif=false
 volume_interface=false
+volume_peci=false
 events=false
 publication=false
 delivery=false
@@ -496,6 +497,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-peci ]]; then
+    volume_peci=true
+    set -- "$1" --through-volume-interface
+fi
 if [[ ${2:-} == --through-volume-interface ]]; then
     volume_interface=true
     set -- "$1" --through-volume-chif
@@ -617,7 +622,7 @@ if [[ $provider_mode_requested == --through-provider-directories ]]; then
     checkpoint=--through-third-directory
     third_mode=prefix
     limit=720
-    if [[ $gpio_index == true ]]; then
+    if [[ $gpio_index == true || $volume_peci == true ]]; then
         limit=1200
     fi
 fi
@@ -730,6 +735,10 @@ if [[ $event_return == true ]]; then
                     probes+=(volume-chif)
                     if [[ $volume_interface == true ]]; then
                         probes+=(volume-interface)
+                        if [[ $volume_peci == true ]]; then
+                            probes+=(volume-peci)
+                            cp offline/{gpio_index,gpio_reply,gpio_scan,peci_start,peci_clients,peci_wait}.py "$scratch/offline/qualification/"
+                        fi
                         cp offline/{health_interface,gpio_queue}.py "$scratch/offline/qualification/"
                     fi
                     cp offline/{chif_log,chif_transfer,chif_whea,smif_transfer}.py "$scratch/offline/qualification/"
@@ -1491,6 +1500,9 @@ if [[ $publication == true ]]; then
                 "${REPLAY_PYTHON:-python3}" -B offline/check_volume_chif.py "$log"
                 if [[ $volume_interface == true ]]; then
                     "${REPLAY_PYTHON:-python3}" -B offline/check_volume_interface.py "$log"
+                    if [[ $volume_peci == true ]]; then
+                        "${REPLAY_PYTHON:-python3}" -B offline/check_volume_peci.py "$log"
+                    fi
                 fi
             fi
         elif [[ $volume_stack == true ]]; then

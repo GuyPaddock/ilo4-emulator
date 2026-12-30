@@ -72,6 +72,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Apply [volume-smif.diff](volume-smif.diff) after volume-sntp. Keep the [paired CHIF observations](volume-smif.md) distinct from the empty schedule. Verify log identities against populated registration and stop before the device write.
 - Apply [volume-chif.diff](volume-chif.diff) to the populated zero-input continuation with the shared CHIF and SMIF models. Keep the [layout comparison](volume-chif.md) after binding. Verify each reply and client resumption before claiming a completed channel.
 - Apply [volume-interface.diff](volume-interface.diff) after volume-chif. Use this branch’s own handoff, guard both media replies and compare [the paired GPIO client](volume-interface.md) separately from the four queued callers.
+- Apply [volume-peci.diff](volume-peci.diff) after volume-interface. Retain timer 47 and the final switch from partition 6, both indexed cases and all three byte cases. Keep the [device wait](volume-peci.md) separate from expiry and verify the platform reply before retaining lengths.
 - For [index production](fan-index.md), distinguish captured channel primitives from the synthetic record stream. Record the stop before later queries and keep partial copies separate from publication.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 

@@ -17,31 +17,41 @@ ACTIVATED = "HEALTH child activated"
 READY = "PECI monitor ready"
 
 
-def check_scan(rows: Rows, prior: Rows, peer: Rows) -> None:
-    """Connect each caller read to its request, register and paired copy."""
+def check_reads(rows: Rows, prior: Rows, backlog: dict | None = None) -> None:
+    """Connect each caller read to its request, register and paired copy.
+
+    Args:
+        rows: GPIO dispatches through monitor creation.
+        prior: Completed second reply before HEALTH consumes the byte.
+        backlog: Earlier BLACKBOX request on the empty-table schedule only.
+    """
     previous = single(prior, REPLY)
     health = previous["task"]
     gpio = prior[-1]["running"]
     receive = single(prior, COPY)["tx"]
-    backlog = single(peer, "BLACKBOX GPIO request queued")
-    poll = single(rows, POLL, task=gpio, physical=0x800000B8, pc=0x10A68)
-    assert poll["tags"] and poll["requested"] == poll["reads"] == 2 and poll["writes"] == 1
+    if backlog is None:
+        assert not matching(rows, POLL)
+    else:
+        poll = single(rows, POLL, task=gpio, physical=0x800000B8, pc=0x10A68)
+        assert poll["tags"] and poll["requested"] == poll["reads"] == 2 and poll["writes"] == 1
     packets, moves = matching(rows, PACKET), matching(rows, COPY)
     loaded = matching(rows, READ)
-    assert len(packets) == len(loaded) == 7 and len(moves) == 14
+    first = 1 if backlog is None else 0
+    assert len(loaded) == 7 and len(packets) == 7 - first and len(moves) == 2 * len(packets)
     assert [r["index"] for r in loaded] == list(range(1, 8))
     assert [r["sample"] for r in loaded] == [previous["sample"]] + [0] * 6
     samples = matching(rows, BYTE)
     assert [r["index"] for r in samples] == list(range(2, 8))
     assert [r["physical"] for r in samples] == [0x80000042, 0x80000043, *range(0x80000060, 0x80000064)]
     positions = {id(row): i for i, row in enumerate(rows)}
-    for index, packet in enumerate(packets):
+    for index, packet in enumerate(packets, start=first):
         client = backlog if not index else prior[-1]
         assert packet["task"] == client["task"] and packet["request"] == client["request"]
         assert packet["direct"] == bool(index)
         request = bytes.fromhex("e10a00000000000002000000") if not index else bytes((225, 3, 1, index + 1)) + bytes(8)
         assert packet["payload"] == request.hex()
-        send, reply = moves[2 * index:2 * index + 2]
+        offset = 2 * (index - first)
+        send, reply = moves[offset:offset + 2]
         for move, returning in ((send, False), (reply, True)):
             pair = packet["request"], receive
             tasks = packet["task"], gpio
@@ -58,6 +68,14 @@ def check_scan(rows: Rows, prior: Rows, peer: Rows) -> None:
         frame = matching(rows[:positions[id(load)]], RESUME)[-1]
         assert frame["task"] == load["task"] == health and frame["prefix"] == load["prefix"]
         assert load["pc"] == 0x84800 and load["local"] == previous["output"] + 1
+
+
+def check_scan(rows: Rows, prior: Rows, peer: Rows) -> None:
+    """Require the extra queued BLACKBOX read and service binding on this path."""
+    check_reads(rows, prior, single(peer, "BLACKBOX GPIO request queued"))
+    positions = {id(row): i for i, row in enumerate(rows)}
+    loaded = matching(rows, READ)
+    health = single(prior, REPLY)["task"]
     route = single(rows, "runtime resource lookup reply", name="BLACKBOX")
     pending = single(rows, "pending peer send", task=route["task"])
     assert (pending["handle"], pending["slot"], pending["endpoint"]) == (route["handle"], route["reference"], route["target"])

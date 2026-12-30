@@ -11,7 +11,7 @@ The [channel 16 handoff](volume-chif.md) ends before the parent sends the first 
 * The GPIO receive record is already paired with partition 5's `gpio_mon`. The GPIO worker waits separately on timer 47. Its remaining 158,926,674 Q32 ticks correspond to about 37.003 simulated milliseconds. The duration describes this service wait only.
 * The parent remains blocked. At counter 43,280,291 µs the platform digest, count, offsets and six captured register assignments plus the zero seventh field still match the handoff sample. No new clock delivery separates those samples.
 
-The synthetic records, isolated naming and modeled SRAM layout remain assumptions. The register read has not occurred at this stop. The first cold PWM output and even the fan task's view of the records remain open. Follow timer 47 and the paired caller before interpreting a later GPIO reply. Check the actual pending callers again when the worker resumes.
+The synthetic records, isolated naming and modeled SRAM layout remain assumptions. The register read has not occurred at this stop. The first cold PWM output and even the fan task's view of the records remain open. The [populated continuation](volume-peci.md) follows timer 47, rechecks the four queued callers and compares GPIO inputs before reaching IODPECI.
 
 ## Reproduction
 

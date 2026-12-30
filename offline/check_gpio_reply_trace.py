@@ -15,6 +15,20 @@ REPLY = "HEALTH GPIO reply checked"
 
 
 def check(traces: list[dict], pair: dict, request: dict) -> None:
+    blackbox, = (m["task"] for m in pair["members"] if m["partition"] == 34)
+    check_transfers(traces, pair, request, [20, 20, 49, 8, 34, 25, 8], blackbox)
+
+
+def check_transfers(traces: list[dict], pair: dict, request: dict, clients: list[int], selected: int) -> None:
+    """Link GPIO copies to original callers across three synthetic input bytes.
+
+    Args:
+        traces: Matched sample runs through the first HEALTH resubmission.
+        pair: Outstanding GPIO receive and queued callers.
+        request: HEALTH's first command and original buffer locations.
+        clients: Expected service order for this schedule.
+        selected: Next scheduled task after the final send.
+    """
     assert [t["sample"] for t in traces] == [165, 255, 0]
     members = {m["partition"]: m for m in pair["members"]}
     assert members[8]["task"] == request["task"] and members[8]["request"] == request["request"]
@@ -23,10 +37,10 @@ def check(traces: list[dict], pair: dict, request: dict) -> None:
         sample = trace["sample"]
         rows = deepcopy(trace["events"])
         packets = matching(rows, PACKET)
-        assert [r["partition"] for r in packets] == [20, 20, 49, 8, 34, 25, 8]
+        assert [r["partition"] for r in packets] == clients
         first, second = packets[3], packets[-1]
         assert first["payload"] == request["payload"] and second["payload"] == "e10301010000000000000000"
-        assert [r["direct"] for r in packets] == [False] * 6 + [True]
+        assert [r["direct"] for r in packets] == [False] * (len(clients) - 1) + [True]
         assert len(matching(rows, "brownout request queued")) == 2
         transfers = iter(matching(rows, COPY))
         positions = {id(r): i for i, r in enumerate(rows)}
@@ -55,14 +69,14 @@ def check(traces: list[dict], pair: dict, request: dict) -> None:
         resume = single(rows, RESUME, task=first["task"])
         instruction = single(rows, "HEALTH event client instruction", task=first["task"])
         assert resume["entry"] == instruction["pc"] == 0x1780A28 and instruction["r0"] == 0
-        path = (first, read, checked, packets[4], packets[5], resume, instruction, second)
+        path = (first, read, checked, *packets[4:-1], resume, instruction, second)
         indexes = [positions[id(r)] for r in path]
         assert indexes == sorted(set(indexes))
         assert rows[-2] is second
         last = rows[-1]
         assert last["event"] == SWITCH and last["task"] == request["task"]
         assert (last["handle"], last["operation"], last["state"]) == (request["handle"], 152, 21)
-        assert last["next_task"] == members[34]["task"]
+        assert last["next_task"] == selected
         read["value"] = checked["sample"] = 0
         if common is None:
             common = rows

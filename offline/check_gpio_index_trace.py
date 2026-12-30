@@ -18,9 +18,24 @@ def check(branches: list[dict], pair: dict) -> None:
     control, tagged = branches
     assert control["tags"] is False and tagged["tags"] is True
     assert control["wake"] == tagged["wake"] and control["wake"]["counter"] == 43106550
+    zero = control["turn"]
+    assert [r["event"] for r in zero] == [RESUME, POLL, SUPERVISOR, SWITCH, WAIT]
+    assert (zero[3]["handle"], zero[3]["operation"], zero[3]["state"]) == (47, 153, 21)
+    assert zero[4]["handle"] == 47 and zero[4]["remaining_q32"] == 214748364
+    check_turns(branches, pair)
+
+
+def check_turns(branches: list[dict], pair: dict) -> None:
+    """Compare the two indexed-read outcomes after a schedule-specific wake.
+
+    Args:
+        branches: Zero and tagged executions sharing the same waiting clients.
+        pair: GPIO worker, paired VRD request and pending tree before dispatch.
+    """
+    control, tagged = branches
+    assert control["tags"] is False and tagged["tags"] is True
     zero, indexed = control["turn"], tagged["turn"]
     assert zero[0] == indexed[0] and zero[0]["task"] == pair["worker"]
-    assert [r["event"] for r in zero] == [RESUME, POLL, SUPERVISOR, SWITCH, WAIT]
     assert [r["event"] for r in indexed] == [
         RESUME, POLL, SUPERVISOR, COPY, SUPERVISOR, COPY, SUPERVISOR, SUPERVISOR, STORE, SUPERVISOR, COPY, SWITCH,
     ]
@@ -30,8 +45,6 @@ def check(branches: list[dict], pair: dict) -> None:
         assert (poll["requested"], poll["writes"], poll["reads"], poll["value"]) == (128, 1, reads, 0)
         assert (poll["pc"], poll["physical"]) == (0x10A9C, 0x800000B8)
     assert (zero[2]["handle"], zero[2]["operation"], zero[2]["status"]) == (47, 70, 0)
-    assert (zero[3]["handle"], zero[3]["operation"], zero[3]["state"]) == (47, 153, 21)
-    assert zero[4]["handle"] == 47 and zero[4]["remaining_q32"] == 214748364
     members = {r["request"]: r for r in pair["members"]}
     assert sorted(members) == control["pending"]
     first = members.pop(pair["head"])
