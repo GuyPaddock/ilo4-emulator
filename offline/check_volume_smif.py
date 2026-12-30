@@ -20,6 +20,22 @@ from check_volume_sntp import (
 EXPECTED = SNTP_TRACE.with_name("volume-smif.ndjson.gz")
 
 
+def redact_xeplat(rows: Rows) -> None:
+    """Keep lengths in place of xeplat bytes in a newly parsed schedule.
+
+    Args:
+        rows: Original cold observations to normalize in place.
+    """
+    for row in rows:
+        for key, length in (("payload_hex", 12), ("reply_hex", 40)):
+            if key in row:
+                assert row["event"].startswith("xeplat ")
+                field = key.removesuffix("_hex") + "_bytes"
+                assert field not in row
+                row[field] = len(bytes.fromhex(row.pop(key)))
+                assert row[field] == length
+
+
 def recording(path: Path) -> Rows:
     """Retain only lengths for xeplat transfers in each input branch.
 
@@ -31,12 +47,7 @@ def recording(path: Path) -> Rows:
     """
     cases = read_log(path)
     for case in cases:
-        for row in case["events"]:
-            for key, length in (("payload_hex", 12), ("reply_hex", 40)):
-                if key in row:
-                    assert row["event"].startswith("xeplat ")
-                    row[key.removesuffix("_hex") + "_bytes"] = len(bytes.fromhex(row.pop(key)))
-                    assert row[key.removesuffix("_hex") + "_bytes"] == length
+        redact_xeplat(case["events"])
     return cases
 
 

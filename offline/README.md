@@ -104,6 +104,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Compare the populated naming branches | Run `python3 -B offline/check_volume_naming.py` or [repeat from startup with modeled naming](../evidence/lifecycle/volume-naming.md#reproduce). |
 | Follow the populated SNTP client | Run `python3 -B offline/check_volume_sntp.py` or [repeat from startup to SMIF](../evidence/lifecycle/volume-sntp.md#reproduce). |
 | Follow populated SMIF retries and CHIF startup | Run `python3 -B offline/check_volume_smif.py` or [replay both inputs from startup](../evidence/lifecycle/volume-smif.md#model-and-reproduction). |
+| Check SMIF binding and channel 16 with populated records | Run `python3 -B offline/check_volume_chif.py` or [replay both record layouts](../evidence/lifecycle/volume-chif.md#reproduction). |
 | Build the channel index from platform records | Run [the isolated loader and index tests](../evidence/lifecycle/fan-index.md#reproduce) against captured register descriptors and synthetic records. |
 | Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |

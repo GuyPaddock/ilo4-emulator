@@ -21,6 +21,8 @@ from verify_processor_query import load_kernel, make_service_machine
 
 
 class HandlerTest(unittest.TestCase):
+    initial_slots = 298
+
     @classmethod
     def setUpClass(cls):
         cls.image = application(firmware)
@@ -67,22 +69,24 @@ class HandlerTest(unittest.TestCase):
         cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
         cpu.mem_map(0x1000, 0x4000)
         namespace, directory, leaf = 0x1000, 0x2000, 0x3000
-        cpu.mem_write(namespace + 0x38, struct.pack("<6I", 298, 0x1100, 53, directory, 2, 245))
+        total = self.initial_slots
+        handle = total + 1
+        cpu.mem_write(namespace + 0x38, struct.pack("<6I", total, 0x1100, 53, directory, 2, total - 53))
         cpu.mem_write(directory + 12, struct.pack("<I", leaf))
         offered = next_record(cpu, namespace, 11, "BLACKBOX")
-        cpu.mem_write(leaf + 53 * 64, b"\x01")
+        cpu.mem_write(leaf + ((total - 53) % 64) * 64, b"\x01")
         with self.assertRaises(AssertionError):
             next_record(cpu, namespace, 11, "BLACKBOX")
         with self.assertRaises(AssertionError):
-            verify_growth(cpu, namespace, 299, offered)
-        cpu.mem_write(namespace + 0x38, struct.pack("<I", 299))
-        cpu.mem_write(namespace + 0x4C, struct.pack("<I", 246))
-        verify_growth(cpu, namespace, 299, offered)
+            verify_growth(cpu, namespace, handle, offered)
+        cpu.mem_write(namespace + 0x38, struct.pack("<I", handle))
+        cpu.mem_write(namespace + 0x4C, struct.pack("<I", handle - 53))
+        verify_growth(cpu, namespace, handle, offered)
         with self.assertRaises(AssertionError):
-            verify_growth(cpu, namespace, 300, offered)
+            verify_growth(cpu, namespace, handle + 1, offered)
         cpu.mem_write(directory + 12, struct.pack("<I", 0x4000))
         with self.assertRaises(AssertionError):
-            verify_growth(cpu, namespace, 299, offered)
+            verify_growth(cpu, namespace, handle, offered)
 
     def test_parent_selects_second_store_on_low_bit(self):
         for sample in (0, 1, 0xFFFE, 0xFFFF):
@@ -138,4 +142,7 @@ class HandlerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     firmware = Path(sys.argv.pop())
+    if "--populated" in sys.argv:
+        sys.argv.remove("--populated")
+        HandlerTest.initial_slots = 300
     unittest.main()

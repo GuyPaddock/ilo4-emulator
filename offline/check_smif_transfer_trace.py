@@ -33,6 +33,18 @@ def check(rows: Rows) -> None:
     bindings = [r for r in matching(previous + rows, LOOKUP, name="smif_service") if r["response_word"] == 0]
     assert [r["partition"] for r in bindings] == [7, 8, 34] and bindings[1] == previous[-1]
     assert len({r["target"] for r in bindings}) == 1
+    check_calls(rows, posted, bindings, populated=False)
+
+
+def check_calls(rows: Rows, posted: dict, bindings: Rows, *, populated: bool) -> None:
+    """Match direct and queued requests to the selected channels and caller resumes.
+
+    Args:
+        rows: Command observations ending at the suspended HEALTH child.
+        posted: Service receive that preceded the first call.
+        bindings: Ordered successful SMIF directory replies.
+        populated: Select the two-client schedule without the extra BLACKBOX call.
+    """
     worker = posted["task"]
     positions = {id(r): i for i, r in enumerate(rows)}
 
@@ -45,23 +57,38 @@ def check(rows: Rows) -> None:
     waiting = matching(rows, "SMIF queued")
     replies = matching(rows, "SMIF reply delivered")
     resumes = matching(rows, "SMIF client resumed")
-    assert [r["name"] for r in calls] == ["embmedia_service", "eh_intf_daemon", "bb_chif_service"]
-    assert len(delivered) == 3 and len(waiting) == len(replies) == len(resumes) == 2
-    check_preview(rows, posted, calls, delivered)
-    ordered(calls[0], delivered[0], calls[1], waiting[0], calls[2], waiting[1], replies[0],
-            delivered[1], resumes[0], replies[1], delivered[2], resumes[1])
-    assert [r["depth"] for r in waiting] == [1, 2]
+    names = ["embmedia_service", "eh_intf_daemon"]
+    if not populated:
+        names.append("bb_chif_service")
+    assert [r["name"] for r in calls] == names
+    assert len(delivered) == len(names) and len(replies) == len(resumes) == 2
+    assert [r["depth"] for r in waiting] == list(range(1, len(names)))
     assert all(r["server"] == posted["peer"] and r["head"] == delivered[1]["request"] for r in waiting)
     peer_maps = matching(rows, "SMIF peer pages")
-    assert [r["operation"] for r in peer_maps] == [152, 66, 59, 66, 59]
-    assert [r["task"] for r in peer_maps] == [calls[0]["task"]] + [worker] * 4
-    for mapping, source in zip(peer_maps[2:], [bindings[1], bindings[1], bindings[2]], strict=True):
+    operations = [152, 66, 59, 66]
+    if populated:
+        ordered(calls[0], delivered[0], calls[1], waiting[0], replies[0], delivered[1], resumes[0],
+                replies[1], resumes[1])
+    else:
+        check_preview(rows, posted, calls, delivered)
+        ordered(calls[0], delivered[0], calls[1], waiting[0], calls[2], waiting[1], replies[0],
+                delivered[1], resumes[0], replies[1], delivered[2], resumes[1])
+        operations.append(59)
+    assert [r["operation"] for r in peer_maps] == operations
+    assert [r["task"] for r in peer_maps] == [calls[0]["task"]] + [worker] * (len(operations) - 1)
+    request_pages = peer_maps[0]["pages"]
+    start = posted["buffer"] & ~4095
+    assert [p[0] for p in request_pages] == [start, start + 4096]
+    assert len({p[1] for p in request_pages}) == 2
+    reply_page, = peer_maps[1]["pages"]
+    assert reply_page[0] == calls[0]["output"] & ~4095
+    for mapping, source in zip(peer_maps[2:], [bindings[1], *bindings[1:]], strict=True):
         assert mapping["pages"] == [[source["cursor"] & ~4095, source["second_page"]]]
     selected = matching(rows, "SMIF channel selected")
     pages = matching(rows, "SMIF channel page initialized")
-    assert len({p["physical"] for p in pages}) == 3
-    assert [s["slot"] for s in selected] == [0x9398C + 76 * i for i in (1, 2, 3)]
-    assert [s["channel"] for s in selected] == [18, 16, 17]
+    assert len({p["physical"] for p in pages}) == len(names)
+    assert [s["slot"] for s in selected] == [0x9398C + 76 * i for i in range(1, len(names) + 1)]
+    assert [s["channel"] for s in selected] == [18, 16, 17][:len(names)]
     for i, (binding, call, copy, slot, page) in enumerate(zip(bindings, calls, delivered, selected, pages, strict=True)):
         task = binding["task"]
         assert (call["task"], call["handle"]) == (task, binding["handle"])

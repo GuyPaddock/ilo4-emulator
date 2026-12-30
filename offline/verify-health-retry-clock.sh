@@ -17,6 +17,7 @@ volume_stack=false
 volume_naming=false
 volume_sntp=false
 volume_smif=false
+volume_chif=false
 events=false
 publication=false
 delivery=false
@@ -494,6 +495,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-chif ]]; then
+    volume_chif=true
+    set -- "$1" --through-volume-smif
+fi
 if [[ ${2:-} == --through-volume-smif ]]; then
     volume_smif=true
     set -- "$1" --through-volume-sntp
@@ -715,6 +720,10 @@ if [[ $event_return == true ]]; then
                 if [[ $volume_smif == true ]]; then
                     probes+=(volume-smif)
                     cp offline/{smif_start,smif_memory,chif_handler}.py "$scratch/offline/qualification/"
+                fi
+                if [[ $volume_chif == true ]]; then
+                    probes+=(volume-chif)
+                    cp offline/{chif_log,chif_transfer,chif_whea,smif_transfer}.py "$scratch/offline/qualification/"
                 fi
             fi
             cp offline/{peer_buffer,provider_logs,adr_monitor,log_queue_client,rom_exchange}.py "$scratch/offline/qualification/"
@@ -1059,17 +1068,21 @@ if [[ $health_interface == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_health_gpio "$firmware"
 fi
-if [[ $smif_transfer == true ]]; then
+if [[ $smif_transfer == true || $volume_chif == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_smif_transfer "$firmware"
 fi
-if [[ $whea == true ]]; then
+if [[ $whea == true || $volume_chif == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_chif_whea "$firmware"
 fi
-if [[ $handler == true ]]; then
+if [[ $handler == true || $volume_chif == true ]]; then
+    handler_flags=()
+    if [[ $volume_chif == true ]]; then
+        handler_flags+=(--populated)
+    fi
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
-        "${REPLAY_PYTHON:-python3}" -B -m check_chif_handler "$firmware"
+        "${REPLAY_PYTHON:-python3}" -B -m check_chif_handler "${handler_flags[@]}" "$firmware"
 fi
 if [[ $smif_start == true || $volume_smif == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
@@ -1464,6 +1477,9 @@ if [[ $publication == true ]]; then
             fi
             if [[ $volume_smif == true ]]; then
                 "${REPLAY_PYTHON:-python3}" -B offline/check_volume_smif.py "$log"
+            fi
+            if [[ $volume_chif == true ]]; then
+                "${REPLAY_PYTHON:-python3}" -B offline/check_volume_chif.py "$log"
             fi
         elif [[ $volume_stack == true ]]; then
             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_stack.py "$log"

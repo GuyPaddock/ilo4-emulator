@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import sys
 
+from check_sntp_trace import Position, Rows
 from check_chif_log import EXPECTED as LOG, LOOKUP, RESUME, SUPERVISOR, SWITCH, load_rows, matching
 
 EXPECTED = LOG.with_name("chif-handler.ndjson.gz")
@@ -92,7 +93,20 @@ def check_handler(rows, parent, index):
     return wait
 
 
-def check_service(rows, parent, wait, index):
+def check_service(
+    rows: Rows, parent: int, wait: dict, index: Position, *, populated: bool = False,
+) -> None:
+    """Check the daemon, namespace growth and service receive through the first wait.
+
+    Args:
+        rows: Handler observations ending with the posted receive.
+        parent: CHIF initial task.
+        wait: Handler's earlier doorbell wait.
+        index: Position of an event in this schedule.
+        populated: Select the handles and registration slot of the populated run.
+    """
+    daemon, server = (237, 290) if populated else (234, 287)
+    blackbox, xeplat, receive = (301, 302, 303) if populated else (299, 300, 301)
     store = single(rows, "CHIF parent register write", task=parent)
     sample = single(rows, "synthetic CHIF parent read", task=parent)
     assert (store["physical"], store["value"]) == (0x802000D4, 0x4000000)
@@ -102,8 +116,8 @@ def check_service(rows, parent, wait, index):
     assert index(wait) < index(store) < index(sample) < index(call) < index(init)
     actor = parent
     previous = index(init)
-    for name, handle, target, stack in (("smif_daemon", 234, 0x183C8, 20480),
-                                         ("smif_service_TASK", 287, 0x17DB8, 8192)):
+    for name, handle, target, stack in (("smif_daemon", daemon, 0x183C8, 20480),
+                                         ("smif_service_TASK", server, 0x17DB8, 8192)):
         constructor = single(rows, "SMIF worker constructor", task=actor, name=name)
         assert constructor["priority"] == 127 and constructor["stack_bytes"] == stack
         activation = single(rows, SUPERVISOR, partition=11, operation=54, handle=handle)
@@ -121,7 +135,7 @@ def check_service(rows, parent, wait, index):
             previous = index(done)
     growth = [r for r in rows if "previous_total" in r]
     assert len(growth) == 2 and growth[0]["leaf"] == growth[1]["leaf"]
-    for row, handle, name in zip(growth, (299, 300), ("BLACKBOX", "xeplat_service"), strict=True):
+    for row, handle, name in zip(growth, (blackbox, xeplat), ("BLACKBOX", "xeplat_service"), strict=True):
         assert row["name"] == name and row["response_word"] == 0 and row["previous_total"] == handle - 1
         assert row["handle"] == row["new_total"] == handle
         assert row["reference"] == row["leaf"] + ((handle - 54) % 64) * 64
@@ -133,12 +147,12 @@ def check_service(rows, parent, wait, index):
     assert registration["response_word"] == 0 and registration["transferred"] == 1
     record = single(rows, "SMIF directory record verified", task=actor)
     assert previous < index(service) < index(removal) < index(registration) < index(record)
-    assert record["index"] == 198 and record["endpoint"] != record["peer"]
+    assert record["index"] == (200 if populated else 198) and record["endpoint"] != record["peer"]
     resumed, post, switch, ready = rows[-4:]
     assert index(record) < index(resumed)
     assert resumed["event"] == RESUME and resumed["task"] == actor
     assert (post["event"], post["partition"], post["operation"], post["status"]) == (SUPERVISOR, 11, 59, 0)
-    assert (post["handle"], post["r3"]) == (301, 304)
+    assert (post["handle"], post["r3"]) == (receive, 304)
     assert (switch["event"], switch["task"], switch["operation"], switch["state"]) == (SWITCH, actor, 56, 21)
     assert ready["event"] == "SMIF receive posted" and ready["task"] == actor
     assert ready["peer"] == record["peer"] and ready["request"] != ready["peer"]

@@ -1,6 +1,6 @@
 # The populated fan table survives three HEALTH wakeups while CHIF starts
 
-The [preceding run](volume-sntp.md) ends when the directory returns 138 for `smif_service`. This [continuation](volume-smif.diff) follows the caller and CHIF through a proposed device store, on both synthetic CHIF inputs. The branch with populated records now reaches the same instruction as the [earlier empty-table replay](smif-start.md). HEALTH is still waiting for SMIF. Neither SMIF registration nor fan creation has been observed on this branch.
+The [preceding run](volume-sntp.md) ends when the directory returns 138 for `smif_service`. This [continuation](volume-smif.diff) follows the caller and CHIF through a proposed device store, on both synthetic CHIF inputs. The branch with populated records now reaches the same instruction as the [earlier empty-table replay](smif-start.md). HEALTH is still waiting for SMIF. This checkpoint stops before registration.
 
 ## What stock code does under these inputs
 
@@ -36,4 +36,4 @@ python3 -B offline/check_volume_smif.py
 REPLAY_PYTHON=/path/to/python bash offline/verify-health-retry-clock.sh /path/to/firmware.bin --through-volume-smif
 ```
 
-The next dependency is [CHIF logging and handler startup](chif-handler.md). Recheck service publication, HEALTH's binding and the table in this schedule before using any downstream results from the empty branch.
+The [populated CHIF continuation](volume-chif.md) follows the zero input through logging, service publication and binding. It compares two record layouts before tracing the first interface handoff.
