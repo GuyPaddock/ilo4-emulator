@@ -24,7 +24,7 @@ def recovered_client(name: str, miss: dict, publication: Rows, clients: Rows, pu
 
     Args:
         name: Exact service name.
-        miss: Unsuccessful directory request on the empty schedule.
+        miss: Unsuccessful directory request on the schedule under test.
         publication: Ordered registration evidence from that schedule.
         clients: Later scheduler observations.
         publisher: Task that creates the service.

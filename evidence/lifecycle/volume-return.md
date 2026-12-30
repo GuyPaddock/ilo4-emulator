@@ -29,7 +29,7 @@ The I²C transport returns zero. Each reply has status 29 under the simulated de
 
 The original ARM instructions, context changes and IPC drive the observations. The populated records, board inputs, GPIO sample values, I²C device behavior and time source remain models. No success code is supplied to the messaging caller. The simulation neither measures physical elapsed time nor exercises the downward hold.
 
-The next dependency is the caller's synchronization child and publication of `iLOService`. Require the populated task's own activation, registration and successful lookup by the host parent. A publication on the empty schedule cannot establish any of these.
+The [indexed service continuation](volume-service.md) follows the caller’s synchronization child, publication of `iLOService` and its first two clients. The host parent is a separate client.
 
 ## Reproduction
 

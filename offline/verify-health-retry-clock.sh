@@ -24,6 +24,7 @@ volume_timeout=false
 volume_fan=false
 volume_retry=false
 volume_i2c=false
+volume_service=false
 volume_return=false
 volume_discovery=false
 events=false
@@ -503,6 +504,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-service ]]; then
+    volume_service=true
+    set -- "$1" --through-volume-return
+fi
 if [[ ${2:-} == --through-volume-return ]]; then
     volume_return=true
     set -- "$1" --through-volume-discovery
@@ -787,6 +792,10 @@ if [[ $event_return == true ]]; then
                                                     probes+=(volume-return)
                                                     cp offline/dhcp6_buffer.py "$scratch/offline/qualification/"
                                                     limit=2100
+                                                    if [[ $volume_service == true ]]; then
+                                                        probes+=(volume-service)
+                                                        cp offline/{host_service,power_gpio,uhci_power,volume_posts}.py "$scratch/offline/qualification/"
+                                                    fi
                                                 fi
                                             fi
                                         fi
@@ -1135,6 +1144,10 @@ if [[ $worker_trials == true ]]; then
         "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$scratch/cold.log"
     exit 0
 fi
+if [[ $volume_service == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_volume_posts
+fi
 if [[ $volume_discovery == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_volume_observer
@@ -1307,6 +1320,9 @@ log=$scratch/run.log
 if [[ $volume_return == true ]]; then
     REPLAY_VOLUME_GPIO=indexed run_cold_schedule "$log"
     "${REPLAY_PYTHON:-python3}" -B offline/check_volume_return.py "$log"
+    if [[ $volume_service == true ]]; then
+        "${REPLAY_PYTHON:-python3}" -B offline/check_volume_service.py "$log"
+    fi
 elif [[ $volume_discovery == true ]]; then
     REPLAY_VOLUME_GPIO=zero run_cold_schedule "$log"
     REPLAY_VOLUME_GPIO=indexed run_cold_schedule "$scratch/indexed.log"

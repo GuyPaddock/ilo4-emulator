@@ -112,6 +112,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Follow fan retries and the pending I²C pair | Run `python3 -B offline/check_volume_retry.py` and `python3 -B offline/check_volume_i2c.py` or [replay the cold schedule](../evidence/lifecycle/volume-i2c.md#reproduction). |
 | Trace service publication dependencies and compare two GPIO inputs | Run `python3 -B offline/check_service_chain.py` and `python3 -B offline/check_volume_discovery.py` or [execute both cold schedules](../evidence/lifecycle/volume-discovery.md#reproduction). |
 | Follow the indexed messaging task through its last five EEPROM attempts | Run `python3 -B offline/check_volume_return.py` or [replay the populated continuation](../evidence/lifecycle/volume-return.md#reproduction). |
+| Check iLOService publication and both receive records on the indexed schedule | Run `python3 -B offline/check_volume_service.py` or [reproduce startup](../evidence/lifecycle/volume-service.md) with `--through-volume-service`. |
 | Build the channel index from platform records | Run [the isolated loader and index tests](../evidence/lifecycle/fan-index.md#reproduce) against captured register descriptors and synthetic records. |
 | Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |
