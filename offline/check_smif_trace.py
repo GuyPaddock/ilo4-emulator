@@ -6,7 +6,7 @@ import sys
 
 from check_event_delivery import load_rows
 from check_health_network_wait import LOOKUP, RESUME, SUPERVISOR, matching
-from check_sntp_trace import EXPECTED as SNTP, SWITCH
+from check_sntp_trace import EXPECTED as SNTP, Position, Rows, SWITCH
 
 EXPECTED = SNTP.with_name("smif-start.ndjson.gz")
 LABEL = "SMIF_START "
@@ -35,7 +35,16 @@ def check_branch(previous, rows, sample):
     check_queues(rows, index)
 
 
-def check_retries(rows, first, prior_wake, index):
+def check_retries(rows: Rows, first: dict, prior_wake: dict, index: Position, *, waits: int = 2) -> None:
+    """Check the shared EH caller, retry reads and deadlines through a pending wait.
+
+    Args:
+        rows: Events following the first directory response.
+        first: Directory response for the initial SMIF lookup.
+        prior_wake: Most recent SNTP timer wake.
+        index: Event positions by identity.
+        waits: Number of posted timers in this schedule.
+    """
     health = first["task"]
     lookups = [first] + matching(rows, LOOKUP, task=health, name="smif_service")
     reads = matching(rows, "runtime lookup result read", task=health)
@@ -60,7 +69,7 @@ def check_retries(rows, first, prior_wake, index):
             assert wake["counter"] - arm["board_counter"] == 125000
             assert (after["pc"], after["count"]) == (0x1881864, i)
             assert index(wait) < index(wake) < index(after) < index(lookups[i + 1])
-    assert len(pending) == 2 and len(elapsed) == 1 and len(code) == 3
+    assert len(pending) == waits and len(elapsed) == waits - 1 and len(code) == 2 * waits - 1
     assert code[1]["result"] == 0 and code[1]["name"] == 0x83CCC
     assert code[0]["prefix"] != code[1]["prefix"] == code[2]["prefix"]
     for site in code:
@@ -80,6 +89,18 @@ def check_chif(previous, rows, sample, index):
     wait = matching(rows, "HEALTH SMIF timer pending")[-1]
     resumed = matching(rows, RESUME, task=task)[0]
     assert index(wait) < index(request) < index(reply) < index(resumed)
+    check_mapping(rows, task, sample, index)
+
+
+def check_mapping(rows: Rows, task: int, sample: int, index: Position) -> None:
+    """Bind all seven CHIF regions to the observed clear and pending store.
+
+    Args:
+        rows: CHIF continuation after its second SNTP reply.
+        task: Initial CHIF task.
+        sample: Synthetic halfword supplied at the conditional read.
+        index: Event positions by identity in the original schedule.
+    """
     resources = matching(rows, LOOKUP, task=task)
     assert [r["name"] for r in resources] == [
         "MR80000", "MR80200", "MRC0000", "MRD1000", "MRSHMW", "MR800F0", "MR82000"]
@@ -108,6 +129,30 @@ def check_chif(previous, rows, sample, index):
 
 
 def check_queues(rows, index):
+    received = check_publication(rows, index)
+    for client, expected in zip(received, ((36, 91, 104), (37, 84, 102)), strict=True):
+        handoff, = matching(rows, "log client yielded", task=client["task"])
+        sleep, = matching(rows, "aliased semaphore wait", task=client["task"])
+        assert (client["partition"], handoff["handle"], sleep["handle"]) == expected
+        assert index(client) < index(handoff) < index(sleep)
+    retained, = matching(rows, "json_dsp FYI binding retained")
+    progress, = matching(rows, "FYI mapping progress", task=retained["task"])
+    assert progress["mapped"] == 4 and progress["handle"] == 84
+    assert retained["status"] == 37 and progress["local"] == retained["local"] == 0x20F000
+    board, = matching(rows, "modeled peer board read")
+    assert (board["partition"], board["pc"], board["physical"], board["value"]) == (48, 0x10DCC, 0xC00000A0, 0)
+
+
+def check_publication(rows: Rows, index: Position) -> Rows:
+    """Verify six producer pages and the reads through both client mappings.
+
+    Args:
+        rows: Ordered scheduler observations.
+        index: Event positions by identity.
+
+    Returns:
+        The two consumer records in order.
+    """
     sent = matching(rows, "log queue publish")
     assert [r["name"] for r in sent] == [
         "lcq_health", "lcq_ahs", "lcq_amail", "lcq_syslog", "lcq_live_logs", "lcq_snmp"]
@@ -118,27 +163,28 @@ def check_queues(rows, index):
         assert record["before"] != record["after"]
     received = matching(rows, "log queue consume")
     assert [r["name"] for r in received] == ["lcq_amail", "lcq_syslog"]
-    for client, send, expected in zip(received, sent[2:4], ((36, 91, 104), (37, 84, 102)), strict=True):
+    for client, send in zip(received, sent[2:4], strict=True):
         assert (client["pc"], client["stages"], client["stores"]) == (0x1C32F5C, [1], 2)
         assert client["before"] == send["after"] != client["after"]
         assert client["physical"] == send["physical"] and client["source"] == send["source"]
         assert client["view"] != send["view"]
-        handoff, = matching(rows, "log client yielded", task=client["task"])
-        sleep, = matching(rows, "aliased semaphore wait", task=client["task"])
-        assert (client["partition"], handoff["handle"], sleep["handle"]) == expected
-        assert index(send) < index(client) < index(handoff) < index(sleep)
-    retained, = matching(rows, "json_dsp FYI binding retained")
-    progress, = matching(rows, "FYI mapping progress", task=retained["task"])
-    assert progress["mapped"] == 4 and progress["handle"] == 84
-    assert retained["status"] == 37 and progress["local"] == retained["local"] == 0x20F000
-    board, = matching(rows, "modeled peer board read")
-    assert (board["partition"], board["pc"], board["physical"], board["value"]) == (48, 0x10DCC, 0xC00000A0, 0)
+        assert index(send) < index(client)
+    return received
 
 
 def check(previous, runs):
     assert [run["sample"] for run in runs] == [1, 0]
     for run in runs:
         check_branch(previous, run["events"], run["sample"])
+    compare_inputs(runs)
+
+
+def compare_inputs(runs: Rows) -> None:
+    """Limit divergence to the conditional call, returned registers and extra page.
+
+    Args:
+        runs: Matched high and low CHIF cases in execution order.
+    """
     high, low = [run["events"] for run in runs]
     pos = next(i for i, r in enumerate(low) if r["event"] == "CHIF register read")
     assert high[:pos] == low[:pos] and len(high) == len(low) + 1

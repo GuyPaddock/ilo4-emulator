@@ -69,6 +69,7 @@ This directory owns [checkpoint reports, traces and ordered Python diffs](README
 - Apply [volume-stack.diff](volume-stack.diff) after volume-retries. The [stop at STACKVAS selection](volume-stack.md) precedes the next user instruction. Keep the monitored register model explicit and retain both log client orders in their respective checks.
 - Apply [volume-naming.diff](volume-naming.diff) after volume-stack. Keep the two fork reports and control schedule separate. Preserve the [unanswered request and queued sender](volume-naming.md) at the SNTP lookup.
 - Apply [volume-sntp.diff](volume-sntp.diff) after volume-naming. Verify the [queued parent and the two HEALTH exchanges](volume-sntp.md) against the populated schedule. Keep the sample immediately after the SMIF lookup separate from the later caller read.
+- Apply [volume-smif.diff](volume-smif.diff) after volume-sntp. Keep the [paired CHIF observations](volume-smif.md) distinct from the empty schedule. Verify log identities against populated registration and stop before the device write.
 - For [index production](fan-index.md), distinguish captured channel primitives from the synthetic record stream. Record the stop before later queries and keep partial copies separate from publication.
 - For the [fan deadline](provider-config.md#time-to-the-next-fan-retry), use the last observed clock delivery on the chosen schedule. Check intervening dispatches and rearming before reporting a remaining interval.
 

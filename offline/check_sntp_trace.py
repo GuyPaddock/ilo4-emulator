@@ -174,8 +174,9 @@ def check_messages(rows: Rows, name: str, worker: int, health: int, index: Posit
     assert (last["event"], last["name"], last["response_word"]) == (LOOKUP, "smif_service", 138)
 
 
-def check_transfers(rows: Rows, name: str, worker: int, health: int, index: Position
-                    ) -> tuple[int, dict[int, int], dict | None, list[tuple[dict, dict]]]:
+def check_transfers(
+    rows: Rows, name: str, worker: int, health: int, index: Position, *, log_handle: int = 283,
+) -> tuple[int, dict[int, int], dict | None, list[tuple[dict, dict]]]:
     """Pair queued and direct calls without assuming every delivered call completed.
 
     Args:
@@ -184,6 +185,7 @@ def check_transfers(rows: Rows, name: str, worker: int, health: int, index: Posi
         worker: Receiver of client requests.
         health: Task whose completed calls should be returned.
         index: Event positions by identity.
+        log_handle: LogService receive handle on the chosen schedule.
 
     Returns:
         Delivery count, waiting senders, current request and completed HEALTH pairs.
@@ -226,7 +228,7 @@ def check_transfers(rows: Rows, name: str, worker: int, health: int, index: Posi
             assert r["length"] == {8: 548, 148: 148, 280: 280}[active["length"]] and r["pages"] == 2
             select, sent = rows[pos - 1], rows[pos + 1]
             assert (select["operation"], sent["operation"]) == (106, 66)
-            assert select["handle"] == sent["handle"] == (71 if network_time else 283)
+            assert select["handle"] == sent["handle"] == (71 if network_time else log_handle)
             assert select["status"] == sent["status"] == 0 and select["r3"] == r["source"] == sent["r3"]
             if network_time:
                 assert r["sha256"] == hashes.setdefault(("reply", r["length"]), r["sha256"])

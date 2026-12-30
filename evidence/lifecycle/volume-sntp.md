@@ -18,6 +18,8 @@ The [2,745-event suffix](volume-sntp.ndjson.gz) contains two timer wakes at 42,6
 
 Partitions 23, 40, 44 and 8 each complete two SNTP requests. All eight replies have arrived at this boundary. Partition 11, the CHIF candidate, has only two failed lookups for SNTPService so far. In the empty schedule it had already queued a second call. Follow its actual lookup and send sequence here before assuming it can publish SMIF.
 
+The [populated SMIF continuation](volume-smif.md) follows CHIF through both replies and HEALTH through three more timer wakeups.
+
 ## Scope
 
 The stock ARM code runs with the earlier synthetic board inputs, modeled storage and isolated naming transport. The emulator permits longer instruction slices for partitions 19, 40 and 44 without advancing simulated time merely because a slice is longer. The two observed board reads return modeled zero at 0xc00000a0 for partition 29 and 0xd1000000 for partition 19. The archived xeplat message retains its length only. The directory names refer to local services. These messages establish neither time synchronization with a network server nor a physical fan response.
