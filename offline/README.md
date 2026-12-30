@@ -100,6 +100,7 @@ The shell runners use Bash, GNU coreutils, tar, gzip, patch and diff. The compil
 | Verify the third build and lock release | Run `python3 -B offline/check_volume_events.py` or [replay the populated event sequence](../evidence/lifecycle/volume-events.md#reproduce). |
 | Check event 128 receipt and all 30 platform logs | Run `python3 -B offline/check_volume_wake.py` or [repeat the cold run through three network waits](../evidence/lifecycle/volume-wake.md#reproduce). |
 | Follow network retries with the released table | Run `python3 -B offline/check_volume_retries.py` or [repeat the populated startup through wait 23](../evidence/lifecycle/volume-retries.md#reproduce). |
+| Check the populated path up to STACKVAS selection | Run `python3 -B offline/check_volume_stack.py` or [repeat the cold startup through the wake](../evidence/lifecycle/volume-stack.md#reproduce). |
 | Build the channel index from platform records | Run [the isolated loader and index tests](../evidence/lifecycle/fan-index.md#reproduce) against captured register descriptors and synthetic records. |
 | Check the [registration result](../evidence/lifecycle/power-registration.md) | `python3 -B offline/check_power_registration.py` |
 | Check the [API launch](../evidence/lifecycle/power-api-trial.md) | `python3 -B offline/check_power_api_trial.py` |

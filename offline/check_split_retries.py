@@ -1,6 +1,7 @@
 """Follow HEALTH across dispatches between service lookup, result consumption and sleep."""
 
 from pathlib import Path
+from typing import Literal
 import sys
 
 from check_eeprom_retry import EXPECTED as EEPROM, SWITCH, after_queue
@@ -46,8 +47,35 @@ def check_peer(rows):
     assert positions == sorted(set(positions))
 
 
-def check_dispatch(part, task, attempt, timer, descriptor, counter, resume, *, expected_prefixes=None):
-    """The switch before the result read occurs before any timer arm for this retry."""
+def check_dispatch(part: list[dict], task: int, attempt: int, timer: int, descriptor: int,
+                   counter: int, resume: int, *, expected_prefixes: tuple[int, int] | None = None) -> None:
+    """Apply the recorded empty-table schedule to one lookup and wait."""
+    check_lookup_wait(part, task, attempt, timer, descriptor, counter, resume,
+                      synchronous=attempt == 11,
+                      handoff="idle" if attempt + 1 in (12, 13, 19, 31, 37, 50, 67, 69) else "checkpoint",
+                      expected_prefixes=expected_prefixes)
+
+
+def check_lookup_wait(part: list[dict], task: int, attempt: int, timer: int, descriptor: int,
+                      counter: int, resume: int, *, synchronous: bool,
+                      handoff: Literal["idle", "peer", "checkpoint"],
+                      expected_prefixes: tuple[int, int] | None = None) -> None:
+    """Follow the reply through timer setup on a specified scheduling path.
+
+    Args:
+        part: Events between the old wait and the next pending observation.
+        task: HEALTH initial task.
+        attempt: Number of the expired wait.
+        timer: Kernel record backing handle 66.
+        descriptor: Local address of the original directory request.
+        counter: Simulated microsecond counter at wake.
+        resume: Saved timer return PC.
+        synchronous: Require the lookup to finish within one dispatch.
+        handoff: Expected timer wait through Idle, a direct peer switch,
+            or the earlier peer switch followed by a reload checkpoint.
+        expected_prefixes: Required translation prefixes for a split lookup.
+            If omitted the two prefixes must agree.
+    """
     index = {id(row): i for i, row in enumerate(part)}
     frames = matching(part, RESUME, task=task)
     before, after = matching(part, RETRY, task=task)
@@ -60,7 +88,8 @@ def check_dispatch(part, task, attempt, timer, descriptor, counter, resume, *, e
     assert index[id(frames[0])] < index[id(before)] < index[id(lookup)] < index[id(after)]
     setup, = matching(part, SUPERVISOR, partition=8, operation=70, handle=66)
     assert setup["status"] == 0 and index[id(after)] < index[id(setup)]
-    if attempt == 11:
+    blocked = part[-1] if handoff == "peer" else part[-2]
+    if synchronous:
         assert len(frames) == 1
         synchronous, = matching(part, SUPERVISOR, partition=8, operation=152, handle=5)
         assert synchronous["status"] == 0 and synchronous["r3"] == descriptor
@@ -83,20 +112,23 @@ def check_dispatch(part, task, attempt, timer, descriptor, counter, resume, *, e
         assert read["response_word"] == lookup["response_word"]
         assert (arm["handle"], arm["record"], arm["remaining_q32"]) == (66, timer, INTERVAL)
         assert arm["board_counter"] == counter
-        order = [before, switched, lookup, second, read, after, setup, arm, part[-2]]
+        order = [before, switched, lookup, second, read, after, setup, arm, blocked]
         positions = [index[id(row)] for row in order]
         assert positions == sorted(set(positions))
 
-    blocked, dispatch = part[-2:]
+    dispatch = part[-1]
     assert blocked["task"] == task and blocked["handle"] == 66 and blocked["resume"] == resume
-    if attempt + 1 in (12, 13, 19, 31, 37, 50, 67, 69):
+    if handoff == "idle":
         assert blocked["event"] == "timer blocked into idle" and blocked["record"] == timer
         assert blocked["remaining_q32"] == INTERVAL and dispatch["event"] == "idle clock delivery"
         assert dispatch["task"] == task and dispatch["operation"] == 153
     else:
         assert blocked["event"] == SWITCH and (blocked["operation"], blocked["state"]) == (153, 21)
-        assert dispatch["event"] == "exploratory reload checkpoint" and dispatch["released"]
-        assert dispatch["task"] == task and dispatch["counter"] == counter
+        if handoff == "checkpoint":
+            assert dispatch["event"] == "exploratory reload checkpoint" and dispatch["released"]
+            assert dispatch["task"] == task and dispatch["counter"] == counter
+        else:
+            assert handoff == "peer" and blocked["next_task"] not in (0, task)
 
 
 def check_retries(previous, rows):

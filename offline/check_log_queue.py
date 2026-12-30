@@ -147,8 +147,15 @@ def check_schedule(previous, rows):
     assert 0 < end["remaining_q32"] < pending["deadline"] - pending["now"]
 
 
-def check_adr(dispatch, rows):
-    """Join the monitor's first dispatch to its wait and the other task's ROM transfer."""
+def check_adr(dispatch: dict, rows: list[dict], *, synchronous_restart: bool = False) -> None:
+    """Join the monitor's wait to the other task's ROM transfer.
+
+    Args:
+        dispatch: Selection of the ADR monitor.
+        rows: Execution from monitor entry through the ROM request copy.
+        synchronous_restart: Require operation 91 to return to its own caller
+            after restart. The empty-table control switches tasks instead.
+    """
     child = dispatch["selected"]
     assert rows[0]["event"] == RESUME and rows[0]["entry"] == dispatch["entry"]
     assert rows[0]["task"] == child and rows[0]["partition"] == 47
@@ -172,9 +179,17 @@ def check_adr(dispatch, rows):
     index = rows.index(restart)
     same, frame, switched = rows[index + 1:index + 4]
     assert same["event"] == "native same-task restart" and frame["event"] == RESUME
-    assert same["task"] == same["next_task"] == frame["task"] == switched["task"] == client
+    assert same["task"] == same["next_task"] == frame["task"] == client
     assert restart["pc"] == same["resume"] == same["pc"] == frame["entry"]
-    assert switched["event"] == "native task switch" and switched["resume"] == restart["pc"] + 4
+    assert switched["resume"] == restart["pc"] + 4
+    if synchronous_restart:
+        assert switched["event"] == SUPERVISOR and switched["status"] == 0
+        assert switched["partition"] == frame["partition"] == 47 and switched["r3"] == restart["next_r3"]
+        following = rows[index + 4]
+        assert following["event"] == "native task switch" and following["task"] == client
+        assert (following["handle"], following["operation"]) == (5, 152)
+    else:
+        assert switched["event"] == "native task switch" and switched["task"] == client
     assert switched["handle"] == same["handle"] == 71 and switched["operation"] == same["operation"] == 91
     pair, switch, delivered = rows[-3:]
     assert pair["event"] == "NVDIMM ROM request paired" and switch["event"] == "native task switch"

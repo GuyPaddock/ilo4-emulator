@@ -20,7 +20,7 @@ The partition 49 client obtains iLOEvents on handle 101, receives its reply, the
 
 ## Remaining path to PWM
 
-All 20 wake samples and the final wait match the full table digest at release, with six captured register fields and the synthetic zero. These are discrete observations. They establish neither continuous immutability nor how the fan task will use that entry. The populated branch still needs [STACKVAS initialization](health-stack-poll.md) and [service publication](stack-naming.md). The older route used modeled transport for two naming calls. Later dependencies on that route include SNTP, the host interface, GPIO and PECI before [fan task creation](fan-startup.md). Their ordering on this route remains open.
+All 20 wake samples and the final wait match the full table digest at release, with six captured register fields and the synthetic zero. These are discrete observations. They establish neither continuous immutability nor how the fan task will use that entry. The [populated continuation](volume-stack.md) follows STACKVAS through its startup sleep. The earlier [service publication](stack-naming.md) used empty platform storage. The older route used modeled transport for two naming calls. Later dependencies on that route include SNTP, the host interface, GPIO and PECI before [fan task creation](fan-startup.md). Their ordering on this route remains open.
 
 A successful comparison requires startup-created fan execution, arbitration and a register write tied to grounded inputs. Wait counts, elapsed simulator time and trace length are unsuitable as completion percentages. The staged PWM and five-second hold tests remain separate.
 

@@ -79,9 +79,17 @@ def check_response(previous, rows):
     assert (queued["endpoint"], queued["peer"]) == (ref["object_link"], ref["record"])
 
 
-def check_queue_clients(queue, rows):
+def check_queue_clients(queue: list[dict], rows: list[dict], *,
+                        order: tuple[str, str] = ("lcq_syslog", "lcq_amail")) -> None:
+    """Verify each client's page, store and wait in the scheduled order.
+
+    Args:
+        queue: Original registration trace.
+        rows: Later client mappings and receive waits.
+        order: Expected order of syslog and alert mail on this schedule.
+    """
     indexes = [i for i, r in enumerate(rows) if r["event"] == "log queue client mapping"]
-    assert [rows[i]["name"] for i in indexes] == ["lcq_syslog", "lcq_amail"]
+    assert tuple(rows[i]["name"] for i in indexes) == order
     for i in indexes:
         link = rows[i]
         submitted, = matching(queue, "service queue registration submitted", name=link["name"])

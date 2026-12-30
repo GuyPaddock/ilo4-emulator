@@ -59,7 +59,14 @@ def check_health(previous, rows, last, *, first=23, prefixes=CHANGED_PREFIXES):
         wait, start = following, end + 1
 
 
-def check_logs(rows, count):
+def check_logs(rows: list[dict], count: int, *, complete: bool = False) -> None:
+    """Verify the requests from each initializer in observed call order.
+
+    Args:
+        rows: Schedule containing requests, delivery and completion.
+        count: Number of log initializers reached.
+        complete: Require the final reply instead of an outstanding command.
+    """
     pos = {id(r): i for i, r in enumerate(rows)}
     opens = matching(rows, "log open arguments")
     assert len(opens) == count
@@ -67,8 +74,12 @@ def check_logs(rows, count):
     requests = matching(rows, CALL, task=task)
     replies = matching(rows, PREPARED)
     completions = matching(rows, COMPLETED, task=task)
-    assert len(requests) == len(replies) + 1 == len(completions) + 1
-    assert len(requests) == (76 if count == 2 else 110)
+    if complete:
+        assert count == 3 and len(requests) == len(replies) == len(completions) == 115
+        assert [r["command"] for r in requests[109:]] == [13, 13, 14, 13, 14, 14]
+    else:
+        assert len(requests) == len(replies) + 1 == len(completions) + 1
+        assert len(requests) == (76 if count == 2 else 110)
     starts = [i for i, row in enumerate(requests) if row["command"] == 8]
     assert starts == [0, 41, 98][:count]
     for index, start in enumerate(starts):
@@ -101,7 +112,8 @@ def check_logs(rows, count):
         assert delivery["path_bytes"] == (21 if command == 8 else 0)
         assert delivery["worker"] == prep["task"] == done["worker"]
         assert command == prep["command"] and done["status"] == 0 and done["first_bytes"] == 16
-        assert pos[id(prep)] < pos[id(done)] < pos[id(requests[i + 1])]
+        next_call = pos[id(requests[i + 1])] if i + 1 < len(requests) else len(rows)
+        assert pos[id(prep)] < pos[id(done)] < next_call
         if command == 13:
             data = rows[pos[id(request)] - 1]
             assert data["event"] == "PJFS request payload captured" and data["task"] == task

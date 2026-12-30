@@ -13,6 +13,7 @@ fan_volume=false
 volume_events=false
 volume_wake=false
 volume_retries=false
+volume_stack=false
 events=false
 publication=false
 delivery=false
@@ -490,6 +491,10 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-stack ]]; then
+    volume_stack=true
+    set -- "$1" --through-volume-retries
+fi
 if [[ ${2:-} == --through-volume-retries ]]; then
     volume_retries=true
     set -- "$1" --through-volume-wake
@@ -682,6 +687,10 @@ if [[ $event_return == true ]]; then
         if [[ $volume_retries == true ]]; then
             probes+=(volume-retries)
             cp offline/{region_store,eeprom_reply}.py "$scratch/offline/qualification/"
+        fi
+        if [[ $volume_stack == true ]]; then
+            probes+=(volume-stack)
+            cp offline/{peer_buffer,provider_logs,adr_monitor,log_queue_client,rom_exchange}.py "$scratch/offline/qualification/"
         fi
         export PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline"
     fi
@@ -1051,15 +1060,15 @@ if [[ $stack_naming == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_stack_naming "$firmware"
 fi
-if [[ $rom_reply == true ]]; then
+if [[ $rom_reply == true || $volume_stack == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_rom_exchange "$firmware"
 fi
-if [[ $adr == true ]]; then
+if [[ $adr == true || $volume_stack == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_adr_monitor "$firmware"
 fi
-if [[ $stack_poll == true ]]; then
+if [[ $stack_poll == true || $volume_stack == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
         "${REPLAY_PYTHON:-python3}" -B -m check_provider_logs "$firmware"
 fi
@@ -1421,7 +1430,9 @@ if [[ $publication == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_health_network_wait.py "$log"
     elif [[ $volume_events == true ]]; then
         "${REPLAY_PYTHON:-python3}" -B offline/check_fan_volume.py "$log"
-        if [[ $volume_retries == true ]]; then
+        if [[ $volume_stack == true ]]; then
+            "${REPLAY_PYTHON:-python3}" -B offline/check_volume_stack.py "$log"
+        elif [[ $volume_retries == true ]]; then
             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_retries.py "$log"
         elif [[ $volume_wake == true ]]; then
             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_wake.py "$log"
