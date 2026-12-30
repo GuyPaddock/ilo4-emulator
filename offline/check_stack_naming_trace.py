@@ -26,6 +26,19 @@ def verify_pair(cases, previous):
     assert woke["attempt"] == 67
     parent = woke["task"]
     original = previous[previous.index(woke) + 1:]
+    child = verify_start(branch, control, original, parent)
+    check_service(branch["events"], child, previous)
+
+
+def verify_start(branch: dict, control: dict, original: list[dict], parent: int) -> dict:
+    """Compare the two naming paths through activation of the native worker.
+
+    Args:
+        branch: Isolated naming case.
+        control: Unmodified naming observations.
+        original: Control schedule beginning at the parent resume.
+        parent: Task selected at the end of the startup sleep.
+    """
     rows = branch["events"]
     active = original[0]
     assert active["event"] == RESUME and active["task"] == parent and active["partition"] == 2
@@ -79,10 +92,16 @@ def verify_pair(cases, previous):
     assert activation["status"] == 0 and rows.index(activation) < rows.index(child)
     assert not matching(original, "cold startup peer scheduled", name=child["name"])
     assert not matching(original, "NetworkService registration reply")
-    check_service(rows, child, previous)
+    return child
 
 
-def check_service(rows, child, previous):
+def check_registration(rows: list[dict], child: dict) -> dict:
+    """Verify native queue publication and the following endpoint transfer.
+
+    Args:
+        rows: Events since the parent resumed.
+        child: Worker activation record.
+    """
     worker = child["task"]
     positions = {id(row): i for i, row in enumerate(rows)}
 
@@ -100,6 +119,17 @@ def check_service(rows, child, previous):
     assert registration["transferred"] == 1 and queue["response_word"] == registration["response_word"] == 0
     assert submitted["name"] == registration["name"] == "NetworkService"
     assert registration["cursor"] == submitted["descriptor"] + 32
+    return registration
+
+
+def check_service(rows, child, previous):
+    worker = child["task"]
+    positions = {id(row): i for i, row in enumerate(rows)}
+
+    def index(row):
+        return positions[id(row)]
+
+    registration = check_registration(rows, child)
     lookups = matching(rows, LOOKUP, name="NetworkService")
     failed = [r for r in lookups if index(r) < index(registration)]
     linked = [r for r in lookups if index(r) > index(registration)]
@@ -154,24 +184,7 @@ def check_service(rows, child, previous):
     assert (read["pc"], read["count"], read["result"]) == (0x18818BC, 67, 0)
     assert requests[3]["sender"] == linked[2]["task"]
     assert index(read) < index(requests[3]) < index(later[0])
-    waiting = {}
-    for pos, event in enumerate(rows):
-        if event["event"] == "network request queued":
-            task = event["task"]
-            client = clients[task]
-            assert index(client) < pos and task not in waiting
-            waiting[task] = event["request"]
-            assert event["senders"] == sorted(waiting)
-            assert event["handle"] == client["handle"] and event["server"] == pending["server"]
-            assert event["endpoint"] == client["target"]
-            switch = rows[pos - 1]
-            assert switch["event"] == "native task switch" and switch["task"] == task
-            assert (switch["state"], switch["operation"], switch["handle"]) == (21, 152, client["handle"])
-        elif event["event"] == "NetworkService request delivered":
-            queued = waiting.pop(event["sender"], None)
-            assert rows[pos + 1]["operation"] == (59 if queued is not None else 152)
-            if queued is not None:
-                assert event["tx"] == queued
+    waiting = check_queue(rows, clients, pending)
     assert not waiting
     health = result["task"]
     assert later[7]["task"] == requests[11]["sender"] == health
@@ -199,7 +212,37 @@ def check_service(rows, child, previous):
     assert not matching(rows, "HEALTH network timer pending")
 
 
-def controls(cases, previous):
+def check_queue(rows: list[dict], clients: dict, pending: dict) -> dict:
+    """Return senders still waiting after accounting for native deliveries.
+
+    Args:
+        rows: Ordered worker and client events.
+        clients: Successful NetworkService lookups by task.
+        pending: First queue record identifying the server.
+    """
+    positions = {id(row): i for i, row in enumerate(rows)}
+    waiting = {}
+    for pos, event in enumerate(rows):
+        if event["event"] == "network request queued":
+            task = event["task"]
+            client = clients[task]
+            assert positions[id(client)] < pos and task not in waiting
+            waiting[task] = event["request"]
+            assert event["senders"] == sorted(waiting)
+            assert event["handle"] == client["handle"] and event["server"] == pending["server"]
+            assert event["endpoint"] == client["target"]
+            switch = rows[pos - 1]
+            assert switch["event"] == "native task switch" and switch["task"] == task
+            assert (switch["state"], switch["operation"], switch["handle"]) == (21, 152, client["handle"])
+        elif event["event"] == "NetworkService request delivered":
+            queued = waiting.pop(event["sender"], None)
+            assert rows[pos + 1]["operation"] == (59 if queued is not None else 152)
+            if queued is not None:
+                assert event["tx"] == queued
+    return waiting
+
+
+def controls(cases, previous, verify=verify_pair):
     # Corrupt an observation without changing the source firmware, then rerun
     # the semantic checks without relying on a byte-for-byte archive comparison.
     probes = (
@@ -232,7 +275,7 @@ def controls(cases, previous):
         trial = cases.copy()
         trial[which] = {**case, group: altered}
         try:
-            verify_pair(trial, previous)
+            verify(trial, previous)
         except AssertionError:
             continue
         raise AssertionError(f"Accepted a changed {event} field {key}")
