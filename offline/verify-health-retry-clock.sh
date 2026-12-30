@@ -22,6 +22,8 @@ volume_interface=false
 volume_peci=false
 volume_timeout=false
 volume_fan=false
+volume_retry=false
+volume_i2c=false
 events=false
 publication=false
 delivery=false
@@ -499,6 +501,14 @@ if [[ ${2:-} == --through-health-network-wait ]]; then
     network_wait=true
     set -- "$1" --through-health-event-return
 fi
+if [[ ${2:-} == --through-volume-i2c ]]; then
+    volume_i2c=true
+    set -- "$1" --through-volume-retry
+fi
+if [[ ${2:-} == --through-volume-retry ]]; then
+    volume_retry=true
+    set -- "$1" --through-volume-fan
+fi
 if [[ ${2:-} == --through-volume-fan ]]; then
     volume_fan=true
     set -- "$1" --through-volume-timeout
@@ -754,6 +764,14 @@ if [[ $event_return == true ]]; then
                                 if [[ $volume_fan == true ]]; then
                                     probes+=(volume-fan)
                                     cp offline/{fan_startup,peci_domains,peci_peers,thermal_workers}.py "$scratch/offline/qualification/"
+                                    if [[ $volume_retry == true ]]; then
+                                        probes+=(volume-retry)
+                                        cp offline/{fan_retry,volume_retry}.py "$scratch/offline/qualification/"
+                                        if [[ $volume_i2c == true ]]; then
+                                            probes+=(volume-i2c)
+                                            cp offline/eeprom_queue.py "$scratch/offline/qualification/"
+                                        fi
+                                    fi
                                 fi
                             fi
                         fi
@@ -1097,6 +1115,10 @@ if [[ $worker_trials == true ]]; then
     timeout --foreground 3600 "${REPLAY_PYTHON:-python3}" -Bu "$scratch/offline/qualification/check_kernel_network_boot.py" \
         "$firmware" eeprom --through-health-network --svcsilo-board-word 0 > "$scratch/cold.log"
     exit 0
+fi
+if [[ $volume_retry == true ]]; then
+    PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
+        "${REPLAY_PYTHON:-python3}" -B -m check_volume_retry_queue
 fi
 if [[ $volume_timeout == true ]]; then
     PYTHONPATH="$scratch/offline/qualification:$scratch/offline/recovery:$PWD/offline" \
@@ -1528,6 +1550,12 @@ if [[ $publication == true ]]; then
                             "${REPLAY_PYTHON:-python3}" -B offline/check_volume_timeout.py "$log"
                             if [[ $volume_fan == true ]]; then
                                 "${REPLAY_PYTHON:-python3}" -B offline/check_volume_fan.py "$log"
+                                if [[ $volume_retry == true ]]; then
+                                    "${REPLAY_PYTHON:-python3}" -B offline/check_volume_retry.py "$log"
+                                    if [[ $volume_i2c == true ]]; then
+                                        "${REPLAY_PYTHON:-python3}" -B offline/check_volume_i2c.py "$log"
+                                    fi
+                                fi
                             fi
                         fi
                     fi

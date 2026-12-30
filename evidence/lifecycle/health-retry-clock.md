@@ -201,6 +201,8 @@ Use `--through-volume-timeout` for the [first populated PECI timeout](volume-tim
 
 Use `--through-volume-fan` to [follow the populated platform through fan startup](volume-fan.md). The worker writes to seven table records and waits for a power service with semaphore 87 held.
 
+Use `--through-volume-retry` for the [first fan rearm and pending I²C pair](volume-retry.md). Use `--through-volume-i2c` to include [six more retries and the EEPROM reply](volume-i2c.md). Both commands keep the populated records and verify the preceding startup. The power service remains unresolved.
+
 Use `--through-health-reload` to exercise the [UEFI scans and event wait](health-reload.md). This separate continuation uses the existing ASM branch as its reference and runs three sequential cases from the BMC checkpoint. It leaves the 256-flag sweep in the platform command. No real storage device or host settings are used. The full run checks the preceding cold event digest, every recorded continuation event and isolated ARM controls. Run `python3 -B offline/check_reload_trace.py` without firmware or Unicorn to verify the [stored cases](health-reload.ndjson.gz) against the platform reference and each other.
 
 For a quick check without firmware or Unicorn, run `python3 -B offline/test_provider_progress.py` from the extracted root. It checks the archived call sites and the first 198 attempts in order, plus synthetic event sequences with incomplete and inconsistent records. The full command also tests lookup replies on nonadjacent synthetic pages. The continuous replay checks the native replies to three cross-page lookups. A separate ARM probe checks the peripheral loop branch on either side of 130,000,000 iterations. The continuous run stays well below that threshold.

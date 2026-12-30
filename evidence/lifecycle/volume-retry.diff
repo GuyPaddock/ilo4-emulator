@@ -1,0 +1,193 @@
+--- a/offline/qualification/chif_handler.py
++++ b/offline/qualification/chif_handler.py
+@@ -200,5 +200,6 @@
+     """Recognize only a one-slot extension within the already backed last leaf."""
+     total, inline, count, directory = struct.unpack("<4I", cpu.mem_read(namespace + 0x38, 16))
+-    assert partition == 11 and (name, total) in (("BLACKBOX", 300), ("xeplat_service", 301), ("uefi_api", 306))
++    assert (name, total) in {11: (("BLACKBOX", 300), ("xeplat_service", 301), ("uefi_api", 306)),
++                             8: (("BLACKBOX", 407),)}[partition]
+     assert count == 53 and word(cpu, namespace + 0x4C) == total - count
+     index, offset = divmod(total - count, 64)
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -13,4 +13,7 @@
+
+ from fan_volume import FanVolume
++import fan_retry
++from fan_startup import observe_fan_wait
++from volume_retry import sample_queue
+ from volume_wake import inspect_provider_timer, observe_index, observe_wake, platform_record
+ from provider_tasks import MONITOR, STOP, observe_provider, verify_queue
+@@ -860,4 +863,10 @@
+                 assert active == health and health_platform_reply is not None
+                 health_platform_reply = None
++            elif interface.retry_start is not None:
++                if fan_retry.after_turn(cpu, interface, active, turn, events):
++                    observe_fan_wait(cpu, platform_rpc, active, events)
++                    events.append(sample_queue(cpu, tasks, events[smif_boundary:], "rearm"))
++                    print("FAN_RETRY", json.dumps(events[interface.retry_start:]), flush=True)
++                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+             elif interface.thermal_start is not None:
+                 if turn[-1]["event"] == "HEALTH thermal child ready" and turn[-1]["name"] == "drvtemp":
+@@ -873,8 +882,8 @@
+                                    and r.get("operation") == 93 and r.get("r3") == 87 and r.get("status") == 0]
+                     assert len(allocations) == 1 and allocations[0]["handle"] == 1
+-                    from fan_startup import observe_fan_wait
+                     observe_fan_wait(cpu, platform_rpc, active, events)
+                     print("FAN_STARTUP", json.dumps(events[interface.fan_start:]), flush=True)
+-                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                    fan_retry.begin(cpu, interface, active, turn[-1], len(events))
++                    events.append(sample_queue(cpu, tasks, events[smif_boundary:], "initial"))
+             elif hasattr(interface, "domain_start"):
+                 from peci_domains import advance
+@@ -897,5 +906,5 @@
+                 interface.domain_start = len(events)
+                 interface.in_device_wait = False
+-            assert len(events) - interface.peer_start < (21000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
++            assert len(events) - interface.peer_start < (27000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
+         if smif_boundary and turn[-1]["event"] == "CHIF unmapped record":
+             from chif_whea import report_zero
+@@ -935,5 +944,5 @@
+                 retry_intervals["smif_service"] = 1 << 29
+                 prior = first
+-        if (platform_rpc and (not platform_rpc.released or active == health)
++        if (platform_rpc and (interface is None or interface.retry_start is None) and (not platform_rpc.released or active == health)
+                 and platform_rpc.after_turn(cpu, turn, events, active, partition, dispatched_since_tick)):
+             assert platform_rpc.notification and active == health and prior["name"] in ("iLOEvents", "NetworkService", "SNTPService", "smif_service")
+@@ -1122,5 +1131,5 @@
+                 assert turn[0]["entry"] == deferred_repost[1]
+             deferred_repost = waiting_receive, switch["resume"]
+-        if after_rdp_reply and active == health and any(
++        if after_rdp_reply and active == health and (interface is None or interface.retry_start is None) and any(
+                 entry["event"] == "native task switch" and entry["operation"] == 153 and entry["handle"] == 66
+                 for entry in turn):
+@@ -2872,5 +2881,5 @@
+                 cpu, task, operation, handle, address, access, size, prefix, dram, kernel_pages, events):
+             return True
+-        if (thermal and partition == 8 and task in interface.children and interface.children[task].name == "drvtemp" and machine is guest and current == task
++        if (thermal and partition == 8 and task in interface.children and interface.children[task].name in ("drvtemp", "DIMM SPD bbx") and machine is guest and current == task
+                 and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x834b4):
+             assert address == prefix + 0x1f02070 and size == 4 and page_descriptor(cpu, page) == 0x80200ff2
+@@ -2879,5 +2888,5 @@
+                 pc = uc.reg_read(UC_ARM_REG_PC)
+                 assert (pc, offset, width) == (0x834b4, 0x70, 4)
+-                events.append(dict(event="HEALTH drive worker selector read", task=task, pc=pc,
++                events.append(dict(event="HEALTH drive worker selector read" if interface.children[task].name == "drvtemp" else "HEALTH SPD selector read", task=task, pc=pc,
+                                    physical=0x80200070, value=RTC_SAMPLE))
+                 return RTC_SAMPLE
+@@ -3165,5 +3174,6 @@
+                 assert size == 1 and offset == 4
+                 if domains:
+-                    assert machine.reg_read(UC_ARM_REG_PC) == 0x10b44 and gpio.board_byte == 0 and value == 128
++                    assert machine.reg_read(UC_ARM_REG_PC) == 0x10b44
++                    assert (gpio.board_byte, value) == ((128, 0) if interface.retry_start is not None else (0, 128))
+                     events.append(dict(event="GPIO modeled latch change", task=task, physical=0xd1000004,
+                                        previous=gpio.board_byte, value=value))
+@@ -3768,5 +3778,10 @@
+             kernel_pages.append(page)
+             return True
+-        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 301, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
++        if (thermal and machine is cpu and (partition, handle, operation) == (8, 408, 152)
++                and current != task and page & ~0x1ffffff == prefix):
++            from fan_retry import map_tsod
++            map_tsod(cpu, dram, dram_base, kernel_pages, task, current, prefix, address, access, size)
++            return True
++        if after_rdp_reply and machine is cpu and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a8 and page & ~0x1ffffff != prefix and ((partition == 5 and not (usb_phase and provider_clients.resolve(cpu, task, handle))) or usb_phase and (partition, handle, operation) in ((26, 124, 152), (2, 103, 152), (2, 119, 152), (39, 64, 152), (11, 110, 152), (11, 113, 152), (11, 301, 152), (41, 63, 152), (7, 109, 152)) or timed and (partition, handle, operation) == (49, 168, 152) or (partition, handle, operation) in ((8, 368, 152), (8, 408, 152), (8, 79, 152), (25, 174, 152), (25, 183, 152), (43, 60, 152))):
+             rx, tx = (machine.reg_read(r) for r in (UC_ARM_REG_R6, UC_ARM_REG_R7))
+             owner = (word(rx+32)<<9) & 0xffffffff
+@@ -4027,4 +4042,10 @@
+             assert word(remote + 0x124) == rx and word(rx + 40) == tx and word(tx + 40) == rx
+             assert access == UC_MEM_READ_UNMAPPED and size == 4
++            if thermal and interface.retry_start is not None and remote in interface.children:
++                assert partition == 34
++                expected = {"DIMM TSOD bbx": (0x61c8000, 0x22a08ffe), "mc_poll": (0x61d7000, 0x229f8ffe)}
++                assert (page, page_descriptor(cpu, page)) == expected[interface.children[remote].name]
++                assert word(remote + 0x1ec) <= word(rx + 36) <= word(remote + 0x1f0) - 16
++                remote_prefix = address & ~0x1ffffff
+             if thermal and remote == interface.parent:
+                 assert partition == 34 and page_descriptor(cpu, page) == 0x22928FFE and page == remote_prefix + 0x156000
+@@ -4757,4 +4778,7 @@
+             print("FAN_PUBLICATION", task, pc, handle, record, word(record + 28), word(record + 32), flush=True)
+         guest.hook_add(UC_HOOK_CODE, publication, begin=0x64468, end=0x64468)
++    if thermal and interface.retry_start is not None and partition in (8, 17, 20):
++        from fan_retry import observe as observe_retry
++        observe_retry(cpu, guest, task, partition, prefix, events)
+     if track_smif and partition in (8, 11):
+         from smif_start import observe
+@@ -4778,4 +4802,6 @@
+             from peci_start import observe_lookup
+             observe_lookup(cpu, guest, prefix, task, events)
++        elif thermal and interface.retry_start is not None and task in interface.children and interface.children[task].name in ("DIMM TSOD bbx", "mc_poll"):
++            assert interface.children[task].activated  # BLACKBOX callers observed above.
+         elif thermal and (task == interface.parent or
+                           task in interface.children and interface.children[task].name in ("ocsd", "fan")):
+@@ -6342,5 +6368,5 @@
+                     from gpio_queue import rtc_pending
+                     events.append(rtc_pending(cpu, ready_tasks, task, request, handle))
+-                elif following_gpio and (partition, handle, operation) in ((7, 58, 152), (34, 131, 152), (45,87,152)):
++                elif following_gpio and (partition, handle, operation) in ((8, 90, 152), (7, 58, 152), (34, 131, 152), (45,87,152)):
+                     assert word(task + 0x158) == 21 and word(task + 0x124) == request
+                     events.append(provider_clients.sent(cpu, task, handle, request, ready_tasks))
+@@ -6675,4 +6701,9 @@
+                         assert entry == 0x1780a70
+                         expected_priority = 190
++                    if thermal and selected in interface.children and interface.children[selected].name in ("DIMM TSOD bbx", "DIMM SPD bbx"):
++                        child = interface.children[selected]
++                        assert ready_tasks[selected] == 8 and child.activated and child.name.encode() == bytes(cpu.mem_read(word(selected + 0xc4), word(selected + 0xc8)))
++                        assert (child.handle, child.entry) in ((244, 0x46434), (281, 0x46570))
++                        expected_priority = 126
+                     priority = word(selected + 0x90)
+                     assert word(selected + 0x158) == 0
+--- a/offline/qualification/fan_retry.py
++++ b/offline/qualification/fan_retry.py
+@@ -35,5 +35,16 @@
+     assert (word(cpu, slot + 28), word(cpu, slot + 32)) == (1, fan)
+     now = q32(cpu, 0x200EF3DC)
+-    assert now <= interface.retry_deadline
++    # The fan can arm a new timer and yield directly to Idle in the same turn.
++    idle = task == fan and turn[-1]["event"] == "idle clock delivery"
++    if idle:
++        block, delivery = turn[-2:]
++        assert block["event"] == "timer blocked into idle" and block["record"] == interface.retry_timer
++        assert block["task"] == delivery["task"] == fan and block["handle"] == delivery["handle"] == 407
++        assert delivery["operation"] == 153 and delivery["now"] == now
++        armed_at = block["deadline"] - block["remaining_q32"]
++        assert 0 < now - armed_at <= 4295
++    else:
++        armed_at = now
++    assert armed_at <= interface.retry_deadline + 4295
+     if now < interface.retry_deadline:
+         assert task != fan and word(cpu, fan + 0x158) == 21
+@@ -43,11 +54,13 @@
+     if task != fan:
+         return False
+-    done = turn[-1]["event"] == "native peer timer wait"
++    done = idle or turn[-1]["event"] == "native peer timer wait"
+     events.append(dict(event="fan retry ownership", task=fan, slot=slot, depth=word(cpu, slot + 28),
+                        owner=word(cpu, slot + 32), now=now, deadline=interface.retry_deadline,
+                        timer=interface.retry_timer, blocked=done))
+     if done:
+-        assert turn[-1]["handle"] == 407 and turn[-1]["remaining_q32"] == 1 << 29
+-        assert q32(cpu, interface.retry_timer + 32) == now + (1 << 29)
++        wait = turn[-2] if idle else turn[-1]
++        assert wait["handle"] == 407 and wait["remaining_q32"] == 1 << 29
++        assert word(cpu, fan + 0x158) == 21
++        assert q32(cpu, interface.retry_timer + 32) == armed_at + (1 << 29)
+     return done
+
+@@ -68,5 +81,5 @@
+              address: int, access: int, size: int) -> None:
+     """Expose only the observed TSOD descriptor and source pages to the kernel copy."""
+-    assert task == 0x22A07000 and current == 0x24C05000 and prefix == 0xC000000
++    assert task == 0x22A07000 and current == 0x24C05000 and prefix == 0x6000000
+     pc = cpu.reg_read(UC_ARM_REG_PC)
+     assert access == UC_MEM_READ_UNMAPPED
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -258,4 +258,6 @@
+         self.thermal_start: int | None = None
+         self.fan_start: int | None = None
++        self.retry_start: int | None = None
++        self.retry_timer = self.retry_fan = self.retry_deadline = 0
+         self.bounds = bounds
+         self.exchange: Exchange | None = None

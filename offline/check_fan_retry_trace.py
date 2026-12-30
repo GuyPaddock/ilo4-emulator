@@ -21,7 +21,8 @@ DELAY = 1 << 29
 COMMON = [0x1881E14, 0x18821E0, 0x1882258]
 
 
-def workers(rows: Rows, thermal: Rows, prior: Rows, parent: int) -> None:
+def workers(rows: Rows, thermal: Rows, prior: Rows, parent: int, *,
+            references: tuple[int, int] = (230, 231)) -> None:
     """Check the priority-126 handoffs and service work before timer expiry."""
     tsod = single(thermal, READY, name="DIMM TSOD bbx")
     spd = single(thermal, READY, name="DIMM SPD bbx")
@@ -39,8 +40,32 @@ def workers(rows: Rows, thermal: Rows, prior: Rows, parent: int) -> None:
     latch = single(rows, GPIO, physical=0xD1000004, previous=128, value=0)
     mc = single(prior, READY, name="mc_poll")["child"]
     transfers = matching(rows, TRANSFER, task=mc)
-    assert [(r["offered"], r["acquired"], r["length"]) for r in transfers] == [(368, 230, 40), (411, 231, 40)]
+    assert [(r["offered"], r["acquired"], r["length"]) for r in transfers] == [
+        (368, references[0], 40), (411, references[1], 40)]
     ordered(rows, switch, reply, selector, sleeping, done, latch, *transfers)
+
+
+def service_retries(rows: Rows) -> tuple[dict, ...]:
+    """Identify the two upstream service callers independently of scheduling order.
+
+    Args:
+        rows: Turns during a fan discovery interval.
+
+    Returns:
+        Host and power caller stacks, lookup replies and the power retry wait.
+    """
+    host = single(rows, LOOKUP, partition=17, name="iLOService", response_word=138)
+    host_start, host_end = matching(rows, STACK, task=host["task"])
+    assert host_start["pc"] == 0x1881864 and host_end["pc"] == 0x18818BC and host_end["result"] == 138
+    assert host_start["returns"] == host_end["returns"] == COMMON + [
+        0x23894, 0x17138, 0x1720C, 0x1729C, 0x15BA0, 0x15F00, 0x100B4, 0x17A3EE4]
+    power = single(rows, LOOKUP, partition=20, name="hostService", response_word=138)
+    before, after = matching(rows, STACK, task=power["task"])
+    assert before["pc"] == 0x1881864 and after["pc"] == 0x18818BC and after["result"] == 138
+    assert before["returns"] == after["returns"] == COMMON + [
+        0x59570, 0x1D544, 0x3EB04, 0x22704, 0x10630, 0x17A3EE4]
+    delay = single(rows, WAIT, task=power["task"], handle=47, remaining_q32=DELAY)
+    return host_start, host, host_end, before, power, after, delay
 
 
 def check(rows: Rows, prior: Rows, thermal: Rows) -> None:
@@ -54,17 +79,7 @@ def check(rows: Rows, prior: Rows, thermal: Rows) -> None:
     assert parent_frame["returns"] == COMMON + [0x83544, 0x3F04C, 0x157AC, 0x17A3EE4]
     first = single(rows, RESULT, task=parent, name="pwrmgr_api", result=138)
     waiting = single(rows, WAIT, task=parent, handle=66, remaining_q32=DELAY)
-    host = single(rows, LOOKUP, partition=17, name="iLOService", response_word=138)
-    host_start, host_end = matching(rows, STACK, task=host["task"])
-    assert host_start["pc"] == 0x1881864 and host_end["pc"] == 0x18818BC and host_end["result"] == 138
-    assert host_start["returns"] == host_end["returns"] == COMMON + [
-        0x23894, 0x17138, 0x1720C, 0x1729C, 0x15BA0, 0x15F00, 0x100B4, 0x17A3EE4]
-    power = single(rows, LOOKUP, partition=20, name="hostService", response_word=138)
-    before, after = matching(rows, STACK, task=power["task"])
-    assert before["pc"] == 0x1881864 and after["pc"] == 0x18818BC and after["result"] == 138
-    assert before["returns"] == after["returns"] == COMMON + [
-        0x59570, 0x1D544, 0x3EB04, 0x22704, 0x10630, 0x17A3EE4]
-    delay = single(rows, WAIT, task=power["task"], handle=47, remaining_q32=DELAY)
+    host_start, host, host_end, before, power, after, delay = service_retries(rows)
     wakes = matching(rows, OWNER)
     assert [row["blocked"] for row in wakes] == [False, True]
     deadline = wakes[0]["deadline"]

@@ -22,7 +22,9 @@ READY = "CPU ready"
 def dispatches(rows, previous, *, starts_count=721, switches=171):
     starts = [i for i, r in enumerate(rows) if r["event"] == RESUME]
     assert len(starts) == starts_count and len(matching(rows, SWITCH)) == switches
-    assert starts[0] == 0 and rows[0]["task"] == previous["next_task"] and rows[0]["entry"] == previous["pc"]
+    assert starts[0] == 0
+    if previous is not None:
+        assert rows[0]["task"] == previous["next_task"] and rows[0]["entry"] == previous["pc"]
     for a, b in zip(starts, starts[1:]):
         transitions = [r for r in rows[a:b] if r["event"] in (SWITCH, TICK)]
         assert len(transitions) == 1 and transitions[0]["task"] == rows[a]["task"]

@@ -35,7 +35,7 @@ On the **empty-platform schedule**, the [power manager eventually resolves hostS
 
 This branch retains synthetic storage, naming and CHIF layout, modeled board and GPIO reads, simulated peripheral writes, the idle-clock grid and missing PECI completions. Only the six register primitives in the synthetic fan records come from a [captured diagnostic table](../approved-ilo-reset/fan-info-p.txt). No physical temperatures or RPM are inferred. The observer maps the released page from its existing translation and checks the first store at the unmapped access, then checks every following store on the page. It never supplies fan duty values to the worker.
 
-The next dependency is the service lookup and its timer. Follow the actual owner of semaphore 87 across the wake, then observe the mode decision and independent channel count at the output loop. A live inventory cannot by itself supply an iLO task's missing service registration.
+The [first rearm](volume-retry.md) and [next six retries](volume-i2c.md) retain the lock at the sampled boundaries. The mode decision and independent channel count at the output loop remain unobserved. A live inventory cannot by itself supply an iLO task's missing service registration.
 
 ## Reproduction
 

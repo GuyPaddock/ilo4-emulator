@@ -1,0 +1,223 @@
+--- a/offline/qualification/dispatched_startup.py
++++ b/offline/qualification/dispatched_startup.py
+@@ -13,4 +13,5 @@
+
+ from fan_volume import FanVolume
++import eeprom_queue
+ import fan_retry
+ from fan_startup import observe_fan_wait
+@@ -863,4 +864,11 @@
+                 assert active == health and health_platform_reply is not None
+                 health_platform_reply = None
++            elif interface.eeprom_start is not None:
++                eeprom_queue.advance(cpu, interface, active, turn, events)
++                if active == interface.poll_client and turn[-1]["event"] == "native peer timer wait":
++                    assert turn[-1]["handle"] == 214
++                    observe_fan_wait(cpu, platform_rpc, interface.retry_fan, events)
++                    print("VOLUME_I2C", json.dumps(events[interface.eeprom_start:]), flush=True)
++                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
+             elif interface.retry_start is not None:
+                 if fan_retry.after_turn(cpu, interface, active, turn, events):
+@@ -868,5 +876,8 @@
+                     events.append(sample_queue(cpu, tasks, events[smif_boundary:], "rearm"))
+                     print("FAN_RETRY", json.dumps(events[interface.retry_start:]), flush=True)
+-                    interface.finish(smif, network_start, events[:interface.queue_start], sntp_boundary, smif_boundary)
++                    queue = events[-1]
++                    interface.eeprom_start = len(events)
++                    interface.poll_client = queue["client"]
++                    interface.device_limit = interface.poll_deadline = queue["deadline"]
+             elif interface.thermal_start is not None:
+                 if turn[-1]["event"] == "HEALTH thermal child ready" and turn[-1]["name"] == "drvtemp":
+@@ -906,5 +917,5 @@
+                 interface.domain_start = len(events)
+                 interface.in_device_wait = False
+-            assert len(events) - interface.peer_start < (27000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
++            assert len(events) - interface.peer_start < (46000 if interface.fan_start is not None else 18000 if hasattr(interface, "timeout") else 1800)
+         if smif_boundary and turn[-1]["event"] == "CHIF unmapped record":
+             from chif_whea import report_zero
+@@ -991,5 +1002,5 @@
+         idle_clocks = [row for row in turn if row["event"] == "idle clock delivery"]
+         inline_event = prior if prior and any(r is prior for r in turn) else None
+-        if active == health and idle_clocks and platform_rpc and platform_rpc.notification and not queued_health:
++        if active == health and idle_clocks and platform_rpc and platform_rpc.notification and not queued_health and (interface is None or interface.eeprom_start is None):
+             # With no other runnable client the lookup, timer arm and sleep can share one dispatch.
+             assert not retry_deadline
+@@ -2466,4 +2477,5 @@
+     domains = hasattr(interface, "domain_start")
+     thermal = domains and interface.thermal_start is not None
++    polling = thermal and interface.eeprom_start is not None
+     rom_clients = {166: "PECI SMBIOS update monitor"}
+     if thermal:
+@@ -2881,5 +2893,7 @@
+                 cpu, task, operation, handle, address, access, size, prefix, dram, kernel_pages, events):
+             return True
+-        if (thermal and partition == 8 and task in interface.children and interface.children[task].name in ("drvtemp", "DIMM SPD bbx") and machine is guest and current == task
++        if (thermal and partition == 8 and task in interface.children and machine is guest and current == task
++                and (interface.children[task].name in ("drvtemp", "DIMM SPD bbx") or
++                     polling and interface.children[task].name in ("cpu", "cpu_crash"))
+                 and access == UC_MEM_READ_UNMAPPED and guest.reg_read(UC_ARM_REG_PC) == 0x834b4):
+             assert address == prefix + 0x1f02070 and size == 4 and page_descriptor(cpu, page) == 0x80200ff2
+@@ -2888,5 +2902,6 @@
+                 pc = uc.reg_read(UC_ARM_REG_PC)
+                 assert (pc, offset, width) == (0x834b4, 0x70, 4)
+-                events.append(dict(event="HEALTH drive worker selector read" if interface.children[task].name == "drvtemp" else "HEALTH SPD selector read", task=task, pc=pc,
++                label = {"drvtemp": "HEALTH drive worker selector read", "DIMM SPD bbx": "HEALTH SPD selector read"}
++                events.append(dict(event=label.get(interface.children[task].name, "HEALTH CPU selector read"), task=task, pc=pc,
+                                    physical=0x80200070, value=RTC_SAMPLE))
+                 return RTC_SAMPLE
+@@ -2962,4 +2977,10 @@
+             usb.bind(cpu, guest, page)
+             return True
++        if (polling and machine is cpu and (partition, handle, operation) == (26, 137, 152)
++                and machine.reg_read(UC_ARM_REG_PC) == 0x200a38a0):
++            from eeprom_queue import network_source
++            network_source(cpu, task, handle, object_record(handle), network_start.references,
++                           address, access, size, dram, dram_base, kernel_pages, events)
++            return True
+         gpio_late = (machine is cpu and (task, handle, operation, current) == (0x22613000, 133, 152, 0x23240000)
+                      and machine.reg_read(UC_ARM_REG_PC) in (0x200a38a0, 0x200a38a8))
+@@ -3000,5 +3021,5 @@
+                     expected = (25, 14, 12)
+                 elif timed and partition == 14:
+-                    expected = (14, 34 if getattr(interface,"bb_pending",None) else 25 if domains else 9, 515)
++                    expected = (14, 34 if interface.bb_pending else 25 if domains else 9, 515)
+                 elif gpio_replies and (partition == 14 or (partition, handle, operation) == (8, 143, 152)):
+                     expected = (scan or gpio_replies).expected(operation)
+@@ -3121,4 +3142,8 @@
+                 bind_parent(cpu, guest, prefix, task, events, 0)
+             return True
++        if polling and machine is guest and partition == 22 and page - prefix == 0x9000:
++            from eeprom_queue import map_rom_view
++            map_rom_view(cpu, guest, task, object_record(97), page, address, access, size, dram, dram_base, events)
++            return True
+         if track_smif and machine is guest and partition == 11 and 0x1000 <= page-prefix < 0x9000:
+             off = page - prefix - 0x1000
+@@ -3175,5 +3200,8 @@
+                 if domains:
+                     assert machine.reg_read(UC_ARM_REG_PC) == 0x10b44
+-                    assert (gpio.board_byte, value) == ((128, 0) if interface.retry_start is not None else (0, 128))
++                    if polling:
++                        assert gpio.board_byte in (0, 128) and value == gpio.board_byte ^ 128
++                    else:
++                        assert (gpio.board_byte, value) == ((128, 0) if interface.retry_start is not None else (0, 128))
+                     events.append(dict(event="GPIO modeled latch change", task=task, physical=0xd1000004,
+                                        previous=gpio.board_byte, value=value))
+@@ -4751,4 +4779,10 @@
+     if rom_exchange and partition == 25:
+         def ack_witness(machine, pc, size, user):
++            import json
++            from health_route import stack_words
++            frames = stack_words(cpu, task, prefix, machine.reg_read(UC_ARM_REG_R11))
++            print("EEPROM_FRAMES", json.dumps(dict(
++                task=task, pc=pc, count=machine.reg_read(UC_ARM_REG_R5),
++                frames=frames, sp=machine.reg_read(UC_ARM_REG_SP))), flush=True)
+             events.append(dict(event="EEPROM poll instruction", task=task, pc=pc,
+                                r0=machine.reg_read(UC_ARM_REG_R0), count=machine.reg_read(UC_ARM_REG_R5),
+@@ -6086,5 +6120,6 @@
+             if usb_phase and (partition, handle, operation) == (9, 191, 66):
+                 eeprom_reply = EepromReply.before(cpu, ready_tasks, task, object_record(handle))
+-                events.append(dict(event="EEPROM reply started", task=task, client=eeprom_reply.client,
++                label = "RTC I2C reply started" if ready_tasks[eeprom_reply.client] == 4 else "EEPROM reply started"
++                events.append(dict(event=label, task=task, client=eeprom_reply.client,
+                                    sender=eeprom_reply.sender, receiver=eeprom_reply.receiver))
+             preparing_rom = (rom_exchange is not None and not rom_exchange.completed
+@@ -6367,5 +6402,8 @@
+                 elif following_gpio and (partition, handle, operation) == (4, 94, 152):
+                     from gpio_queue import rtc_pending
+-                    events.append(rtc_pending(cpu, ready_tasks, task, request, handle))
++                    queued_rtc = rtc_pending(cpu, ready_tasks, task, request, handle)
++                    if polling:
++                        queued_rtc["event"] = "RTC returns to I2C queue"
++                    events.append(queued_rtc)
+                 elif following_gpio and (partition, handle, operation) in ((8, 90, 152), (7, 58, 152), (34, 131, 152), (45,87,152)):
+                     assert word(task + 0x158) == 21 and word(task + 0x124) == request
+@@ -6389,5 +6427,6 @@
+                         assert word(task + 0x124) == request and word(request + 40) == 127
+                         assert word(request + 60) & ~3 == server + 12
+-                        events.append(dict(event="I2C client queued during PECI wait", task=task, request=request))
++                        label = "EEPROM poll requeued" if polling else "I2C client queued during PECI wait"
++                        events.append(dict(event=label, task=task, request=request))
+                     else:
+                         assert (handle, operation) == (1, 56) or operation == 153
+@@ -7218,5 +7257,7 @@
+                     else:
+                         assert ready_tasks is not None and wait["owner"] in ready_tasks
+-                    if gpio is not None and not any(r["event"] == "modeled GPIO indexed read" for r in events):
++                    if gpio is not None and polling:
++                        assert any(r["event"] == "modeled GPIO sample" and r["offset"] == 0xb8 for r in events)
++                    elif gpio is not None and not any(r["event"] == "modeled GPIO indexed read" for r in events):
+                         assert gpio.writes == 1 and gpio.reads - prior_gpio_reads == 256 and wait["remaining_q32"] == 214748364
+                         events.append(dict(event="modeled GPIO polling before native sleep", task=task, reads=gpio.reads,
+@@ -7770,4 +7811,7 @@
+                         assert events[-2]["worker"] == selected
+                         return events
++                    if polling and (partition, handle, operation) == (34, 196, 152):
++                        assert events[-2]["worker"] == selected and events[-2]["tx"] == request
++                        return events
+                     if (following_gpio and (partition, handle, operation) == (34, 196, 152)
+                             and word(object_record(handle) + 32) == interface.binding["target"]):
+--- a/offline/qualification/eeprom_reply.py
++++ b/offline/qualification/eeprom_reply.py
+@@ -30,5 +30,6 @@
+         assert (word(cpu, sender + 32) << 9) & 0xFFFFFFFF == server
+         client = (word(cpu, receiver + 32) << 9) & 0xFFFFFFFF
+-        assert (tasks[server], tasks[client]) == (9, 25)
++        assert (tasks[server], tasks[client]) == (9, 25) or (
++            tasks[server] == 9 and tasks[client] == 4 and client == 0x225A2000)
+         assert word(cpu, client + 0x124) == receiver and word(cpu, client + 0x158) == 21
+         assert not word(cpu, client + 0x118)
+@@ -56,5 +57,9 @@
+         assert table + 16 <= output and table // 4096 == output // 4096
+         assert len({origin // 4096, payload // 4096, table // 4096}) == 3
+-        check_payload(cpu.mem_read(output + length, 1116))
++        if self.client == 0x225A2000:
++            from eeprom_queue import check_rtc
++            check_rtc(cpu.mem_read(output + length, 1116))
++        else:
++            check_payload(cpu.mem_read(output + length, 1116))
+         copy = ServiceCopy(self.sender, self.receiver, self.server, self.client, src & 0x1FFFFFF,
+                            address & 0x1FFFFFF, table, bytes(cpu.mem_read(payload, length)),
+--- a/offline/qualification/health_interface.py
++++ b/offline/qualification/health_interface.py
+@@ -259,4 +259,6 @@
+         self.fan_start: int | None = None
+         self.retry_start: int | None = None
++        self.eeprom_start: int | None = None
++        self.poll_client = self.poll_deadline = 0
+         self.retry_timer = self.retry_fan = self.retry_deadline = 0
+         self.bounds = bounds
+--- a/offline/qualification/peci_timeout.py
++++ b/offline/qualification/peci_timeout.py
+@@ -138,5 +138,7 @@
+                 and pc == (0x135F0 + 2 * (offset - 0xB0) if offset < 0xF8 else 0x13600 + 2 * (offset - 0xF8)))
+         else:
+-            assert width == 1 and (pc, offset, store, value) in (
++            assert (pc, offset, width, store, value) in (
++                (0x10A68, 0xB8, 2, True, 0), (0x10A9C, 0xB8, 2, True, 0),
++                (0x10A78, 0xB8, 2, False, 0)) or width == 1 and (pc, offset, store, value) in (
+                 (0x100B0, 0x40, False, 0), (0x10184, 0x11F, False, 0), (0x1018C, 0x11F, True, 255),
+                 (0x10190, 0xFF, False, 0), (0x101A0, 0xFF, True, 64), (0x101A4, 0x11F, True, 0))
+@@ -159,5 +161,6 @@
+         assert access == UC_MEM_READ_UNMAPPED and size == 4 and address == (src if rtc else dst)
+         self.sender, self.receiver = ((word(cpu, node + 32) << 9) & 0xFFFFFFFF for node in (self.tx, self.rx))
+-        assert (tasks[self.sender], tasks[self.receiver]) == ((4, 9) if rtc else (25, 45))
++        self.poll = rtc and tasks[self.sender] == 25
++        assert (tasks[self.sender], tasks[self.receiver]) == ((25 if self.poll else 4, 9) if rtc else (25, 45))
+         assert word(cpu, 0x203B5B4C) == task == (self.receiver if rtc else self.sender)
+         assert word(cpu, self.tx + 40) == self.rx and word(cpu, self.rx + 40) == self.tx
+@@ -178,4 +181,8 @@
+         self.output = backing(cpu, dst - self.dest + out, length, base, high)
+         self.payload = bytes(cpu.mem_read(source, length))
++        if self.poll:
++            from check_provider_i2c import check_payload
++            check_payload(self.payload)
++            assert self.payload[1044:1067] == b"eeprom/eeprom_ack_poll\0"
+         physical = (origin if rtc else self.table) & ~4095
+         cpu.mem_map_ptr(address & ~4095, 4096, 1 if rtc else 3, ctypes.addressof(dram) + physical - base)
+@@ -188,5 +195,5 @@
+         assert word(cpu, self.rx + 40) == (self.tx if self.rtc else 0)
+         assert cpu.mem_read(self.output, len(self.payload)) == self.payload
+-        return dict(event="RTC queued transfer" if self.rtc else "JSON notification transfer",
++        return dict(event="ACK queued transfer" if self.poll else "RTC queued transfer" if self.rtc else "JSON notification transfer",
+                     sender=self.sender, receiver=self.receiver, tx=self.tx, rx=self.rx,
+                     size=len(self.payload), digest=sha256(self.payload).hexdigest())

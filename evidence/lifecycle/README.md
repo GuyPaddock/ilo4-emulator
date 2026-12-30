@@ -94,6 +94,8 @@ For the GPIO, PECI and fan startup runs, [verify-health-retry-clock.sh](../../of
 | [Populated GPIO and PECI](volume-peci.md) | Run `python3 -B offline/check_volume_peci.py` to check the GPIO wake, modeled comparisons, child entries and pending device wait. |
 | [Populated device timeout](volume-timeout.md) | Run `python3 -B offline/check_volume_timeout.py` to check notification ownership, callback delivery, queue cleanup and the retained table. |
 | [Populated fan startup](volume-fan.md) | Run `python3 -B offline/check_volume_fan.py` for the second timeout, child registrations, 14 record stores and ownership at timer 407. |
+| [Populated fan rearm](volume-retry.md) | Run `python3 -B offline/check_volume_retry.py` to match the fan wake to its timer, lock and the pending I²C clients. |
+| [Populated EEPROM reply](volume-i2c.md) | Run `python3 -B offline/check_volume_i2c.py` for both power-service callers and the queued clock request. |
 | [Native fan index construction](fan-index.md) | Run [the isolated index test](fan-index.md#reproduce) for stock record reads, publication, lookup and channel output. |
 | [Cold registration](power-registration.md) | Check the queue and linked service with `python3 -B offline/check_power_registration.py`. |
 | [Power API launch](power-api-trial.md) | Check the cold task launch and directory snapshots with `python3 -B offline/check_power_api_trial.py`. |
